@@ -58,7 +58,13 @@
 3. 启动游戏并进入摄影模式，打开 **GakuStage** 面板即可使用外部舞台示例或接入已就绪的内置舞台。
 
 > **关于内置 Live 完整演出资源**：  
-> 为避免基础安装包体积过大，1.0 极简包（约 10 MB）不含离线预编译的演出时间轴包（`tln_live_*-stage-performance.bundle`）、演出配置（`*.performance.json`）及封面图（`covers/`）。如需体验全部内置 Live 的完整动作/镜头/灯光演出，请将对应的独立演出资源包放入 `GakuStage.Assets/`。
+> 为避免基础安装包体积过大，1.0 极简包（约 10 MB）不含离线预编译的演出时间轴包、演出配置及封面图。  
+> 请前往独立附属资源仓库 **[GakuStage-Assets Releases](https://github.com/54yq/GakuStage-Assets/releases)** 按需下载（每个包均默认包含对应封面图）：
+> - `GakuStage-v1.0.12-assets-full.7z`（全量曲库包）
+> - `GakuStage-v1.0.12-assets-all-live.7z`（全员 Live 舞台包）
+> - `GakuStage-v1.0.12-assets-solo-unit.7z`（角色个人曲与小队曲舞台包）
+>
+> 下载后直接解压覆盖到 `GakuLoader/plugins/` 目录即可。
 
 ---
 
