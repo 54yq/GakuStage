@@ -194,6 +194,9 @@ inline std::string ReadStageActorParameters(UnityIl2CppBridge& il, void* control
     };
     std::string json = "{\"body\":" + descriptorAsset("get_body") + ",\"face\":" + descriptorAsset("get_face") +
         ",\"hair\":" + descriptorAsset("get_hair");
+    const auto getCommonHeight = descriptorClass ? il.classGetMethod(descriptorClass, "get_correctSkeletonToCmmnHeight", 0) : nullptr;
+    json += std::string(",\"correctSkeletonToCmmnHeight\":") +
+        (getCommonHeight ? (il.ReadBool(getCommonHeight, descriptor) ? "true" : "false") : "null");
 
     const auto gameObject = il.Invoke(il.mComponentGetGo, controller);
     const auto go = il.FindClass("UnityEngine", "GameObject");
@@ -235,6 +238,10 @@ inline std::string ReadStageActorParameters(UnityIl2CppBridge& il, void* control
     };
     enum HumanBone { Hips = 0, LeftFoot = 5, RightFoot = 6, Neck = 9, Head = 10, LeftEye = 21, RightEye = 22 };
     const auto humanScale = animatorClass ? il.classGetMethod(animatorClass, "get_humanScale", 0) : nullptr;
+    const auto getAvatar = animatorClass ? il.classGetMethod(animatorClass, "get_avatar", 0) : nullptr;
+    const auto avatar = animator && getAvatar ? il.Invoke(getAvatar, animator) : nullptr;
+    const auto instanceId = objectClass ? il.classGetMethod(objectClass, "GetInstanceID", 0) : nullptr;
+    json += ",\"avatarId\":" + (avatar && instanceId ? std::to_string(il.ReadValue<int>(instanceId, avatar)) : "null");
     json += ",\"humanScale\":" + Number(humanoid ? il.ReadValue<float>(humanScale, animator, NAN) : NAN);
     json += ",\"leftFootWorldPosition\":" + ReadVector<3>(il, getWorldPosition, bone(LeftFoot)) +
         ",\"rightFootWorldPosition\":" + ReadVector<3>(il, getWorldPosition, bone(RightFoot));

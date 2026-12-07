@@ -2175,6 +2175,7 @@ public:
             auto* target = director && track ? il.Invoke(getBinding, director, args) : nullptr;
             auto* player = actor.player ? il.gcTarget(actor.player) : nullptr;
             auto* locator = isBound ? liveLayout.Locator(il, index) : nullptr;
+            auto* photoLocator = isBound ? liveLayout.PhotographyLocator(il, index) : nullptr;
             const auto id = [&](void* object) {
                 return object ? std::to_string(il.ReadValue<int>(getInstanceId, object)) : std::string("null");
             };
@@ -2190,6 +2191,8 @@ public:
                 ",\"liveLocatorId\":" + id(locator) +
                 ",\"liveLocatorPosition\":" + actor_parameter_probe::ReadVector<3>(il, getPosition, locator) +
                 ",\"liveLocatorRotation\":" + actor_parameter_probe::ReadVector<4>(il, getRotation, locator) +
+                ",\"photographyLocatorId\":" + id(photoLocator) +
+                ",\"photographyLocatorPosition\":" + actor_parameter_probe::ReadVector<3>(il, getPosition, photoLocator) +
                 ",\"playerId\":" + id(player) + ",\"timelineBindingId\":" + id(target) +
                 ",\"timelineBindingMatchesPlayer\":" + (target && player ? (target == player ? "true" : "false") : "null") +
                 ",\"swingBridge\":" + (isBound ? motionPhysics.Inspect(index) : "null") +

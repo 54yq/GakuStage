@@ -196,6 +196,7 @@ public:
     bool Active(size_t slot) const { return leases[slot].active; }
     bool CorrectsHeight() const { return correctHeight; }
     void* Locator(UnityIl2CppBridge& il, size_t slot) const { return Target(il, locators[slot]); }
+    void* PhotographyLocator(UnityIl2CppBridge& il, size_t slot) const { return Target(il, leases[slot].photoLocator); }
     void* Controller(UnityIl2CppBridge& il, size_t slot) const { return Target(il, leases[slot].controller); }
 
     const char* Acquire(UnityIl2CppBridge& il, size_t slot, void* controller, void* animation, void* player,
