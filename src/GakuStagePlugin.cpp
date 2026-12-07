@@ -2048,11 +2048,12 @@ static void StageTick(void*, float deltaTime) {
                 ? st.roarPerformance.PrepareBackgroundMovies(st.il2cpp)
                 : NativeBackgroundMovies::Preparation::Ready;
             const bool backgroundReady = !st.cachedAudioPending &&
-                backgroundPreparation == NativeBackgroundMovies::Preparation::Ready;
+                backgroundPreparation != NativeBackgroundMovies::Preparation::Pending;
             if (backgroundPreparation == NativeBackgroundMovies::Preparation::Failed && st.roarPlaying) {
-                st.roarPlaying = false;
-                st.performanceError = "原生影片首帧未准备完成，演出保持暂停。";
-                if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
+                if (st.performanceError != "原生影片首帧准备失败，已自动放行演出继续播放。") {
+                    st.performanceError = "原生影片首帧准备失败，已自动放行演出继续播放。";
+                    if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
+                }
             }
             bool seeking = backgroundReady && std::exchange(st.roarSeekPending, false);
             if (!seeking && st.roarPlaying && backgroundReady) {
