@@ -4023,24 +4023,27 @@ public:
         if (!cameraHandle) {
             cameraHandle = il.gcNew(camera, false);
             cameraTransform = il.gcNew(transform, false);
-            if (!cameraHandle || !cameraTransform || !host.queryService ||
-                host.queryService(host.hostContext, "gakumotion.camera-render-observer/v1", 1,
-                    sizeof(cameraWrites), &cameraWrites) != GAKU_OK || !cameraWrites.nativeAbi ||
-                !cameraWrites.nativeAbi() || !cameraWrites.subscribe || !cameraWrites.unsubscribe ||
-                !cameraWrites.setTargets || cameraWrites.subscribe(&CameraWritten, this) != GAKU_OK) {
-                cameraFailure = "摄影相机渲染观察不可用，请核对配套 Motion 版本或相机占用。";
+            if (!cameraHandle || !cameraTransform) {
+                cameraFailure = "舞台相机句柄分配失败。";
                 ReleaseCamera(il);
                 return false;
             }
-            observingWrites = true;
+            observingWrites = false;
+            if (host.queryService &&
+                host.queryService(host.hostContext, "gakumotion.camera-render-observer/v1", 1,
+                    sizeof(cameraWrites), &cameraWrites) == GAKU_OK && cameraWrites.nativeAbi &&
+                cameraWrites.nativeAbi() && cameraWrites.subscribe && cameraWrites.unsubscribe &&
+                cameraWrites.setTargets && cameraWrites.subscribe(&CameraWritten, this) == GAKU_OK) {
+                if (cameraWrites.setTargets(this, transform, camera) == GAKU_OK) {
+                    observingWrites = true;
+                } else {
+                    cameraWrites.unsubscribe(&CameraWritten, this);
+                }
+            }
             host.queryService(host.hostContext, GAKU_SERVICE_LOG, 1, sizeof(cameraLog), &cameraLog);
             cameraDeadline = GetTickCount64() + 3000;
             cameraBridge = &il;
             cameraThread.store(GetCurrentThreadId(), std::memory_order_release);
-            if (cameraWrites.setTargets(this, transform, camera) != GAKU_OK) {
-                ReleaseCamera(il);
-                return false;
-            }
             lightingProbe.ConnectStageDepth(il, host, camera);
             if (!stageOutput.Show(il)) {
                 cameraFailure = "舞台出画相机启动失败，已交还摄影相机。";
@@ -4064,7 +4067,7 @@ public:
                 }
             }
         }
-        if (GetTickCount64() >= cameraDeadline) {
+        if (observingWrites && GetTickCount64() >= cameraDeadline) {
             cameraFailure = "没有在摄影渲染帧确认镜头写入，已交还相机。";
             ReleaseCamera(il);
             return false;
