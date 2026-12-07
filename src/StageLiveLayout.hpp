@@ -83,9 +83,9 @@ public:
         getHandle = Method(il, il.FindClass("UnityEngine.Animations", "AnimationScriptPlayable"), "GetHandle");
         isHandleValid = Method(il, il.FindClass("UnityEngine.Playables", "PlayableHandle"), "IsValid");
         auto* getHeight = Method(il, timelineType, "get_IsCmmnHeightCorrectionNeededForActorSwing");
-        auto* layout = il.Invoke(Method(il, timelineType, "get_actorLayout"), timeline);
-        auto* player = il.Invoke(Method(il, layoutType, "get_player"), layout);
-        auto* layoutGo = il.Invoke(il.mComponentGetGo, layout);
+        auto* layout = timeline ? il.Invoke(Method(il, timelineType, "get_actorLayout"), timeline) : nullptr;
+        auto* player = layout ? il.Invoke(Method(il, layoutType, "get_player"), layout) : nullptr;
+        auto* layoutGo = layout ? il.Invoke(il.mComponentGetGo, layout) : nullptr;
         auto* playerType = il.FindClass("VL.Animation", "MotionDefinePlayer");
         if (!getLocators || !setLayout || !getBinding || !setBinding || !clearBinding || !setActive || !getActive ||
             !getActiveInHierarchy || !alive || !getPosition || !getRotation || !setPose || !getBuilderPlayable ||
@@ -103,7 +103,7 @@ public:
             auto** items = reinterpret_cast<void**>(static_cast<char*>(il.gcTarget(clipPin)) + 32);
             auto* layoutMotion = il.FindClass("Campus.Common", "LayoutMotionDefine");
             for (uintptr_t i = 0, count = il.arrayLength(clips); i < count; ++i) {
-                auto* motion = reflect.Object(il.Invoke(getAsset, items[i]), "motion");
+                auto* motion = items[i] ? reflect.Object(il.Invoke(getAsset, items[i]), "motion") : nullptr;
                 if (Alive(il, motion) && reflect.objectClass(motion) == layoutMotion) hasMotion = true;
             }
             il.gcFree(clipPin);
@@ -167,9 +167,10 @@ public:
             il.gcFree(pin);
         }
         if (!presenter) return slots;
+        // Photography teardown can leave the presenter alive while its scene layout is already gone.
         auto* photo = il.Invoke(getPhotoLayout, presenter);
-        auto* layout = il.Invoke(getLayout, photo);
-        auto* array = il.Invoke(getLocators, layout);
+        auto* layout = photo ? il.Invoke(getLayout, photo) : nullptr;
+        auto* array = layout ? il.Invoke(getLocators, layout) : nullptr;
         auto* pin = array ? il.gcNew(array, true) : nullptr;
         auto** items = pin ? reinterpret_cast<void**>(static_cast<char*>(il.gcTarget(pin)) + 32) : nullptr;
         const actor_parameter_probe::Reflection reflect;
