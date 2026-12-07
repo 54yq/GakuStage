@@ -205,7 +205,9 @@ public:
         frame.version = GBB_API_VERSION;
         // Stage already supplies the pose through the native Timeline.
         // Use the same Swing bridge without replacing that authored pose.
+#if __has_include(<GbbEvaluationTrace.h>)
         frame.flags = GBB_FRAME_FILTER_AUTHORED_SCENE_FORCES;
+#endif
         frame.actor = controller;
         frame.animator = animator;
         frame.clip_time = static_cast<float>(seconds);

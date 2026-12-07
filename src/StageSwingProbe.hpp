@@ -2,6 +2,7 @@
 #include "UnityStageRuntime.hpp"
 #include "ExternalPackages.hpp"
 #include <GakuBurstBridge.h>
+#if __has_include(<GbbEvaluationTrace.h>)
 #include <limits>
 
 namespace GakuStage {
@@ -342,3 +343,19 @@ public:
     }
 };
 }
+#else
+namespace GakuStage {
+class StageSwingProbe {
+public:
+    bool Arm(int, double, double, int, const std::wstring&, bool) { return false; }
+    int Actor() const { return 0; }
+    bool Active() const { return false; }
+    void Stop(UnityIl2CppBridge&, const char*) {}
+    void BeforeEvaluate(UnityIl2CppBridge&, void*, void*, double, bool) {}
+    void AfterTimeline(UnityIl2CppBridge&, void*) {}
+    void BeforeReset(UnityIl2CppBridge&) {}
+    void AfterEvaluate(UnityIl2CppBridge&, void*) {}
+    std::string Report(size_t, size_t) const { return R"({"status":"bridge_headers_unavailable"})"; }
+};
+}
+#endif

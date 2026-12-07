@@ -2,6 +2,8 @@
 #include "UnityStageRuntime.hpp"
 #include "ExternalPackages.hpp"
 #include "StageEvaluationGraph.hpp"
+#include <GakuBurstBridge.h>
+#if __has_include(<GbbEvaluationTrace.h>)
 #include <GbbEvaluationTrace.h>
 #include <filesystem>
 
@@ -332,3 +334,19 @@ public:
     }
 };
 }
+#else
+namespace GakuStage {
+class StageFirstEvaluation {
+public:
+    bool Arm(int, bool, float) { return false; }
+    int PendingActor() const { return 0; }
+    void InspectGraphs(UnityIl2CppBridge&, void*, void*, void*, const std::wstring&, bool) {}
+    void Prepare(UnityIl2CppBridge&, void*) {}
+    void Begin(UnityIl2CppBridge&, GbbContext, const std::wstring&) {}
+    void Finish(UnityIl2CppBridge&, bool) {}
+    void Clear(UnityIl2CppBridge&) {}
+    void BindingFailed(UnityIl2CppBridge&) {}
+    std::string Report() const { return R"({"status":"bridge_headers_unavailable"})"; }
+};
+}
+#endif

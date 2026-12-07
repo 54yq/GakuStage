@@ -1,4 +1,5 @@
 #pragma once
+#if __has_include(<GbbEvaluationTrace.h>)
 #include "StageActorParameters.hpp"
 #include <GbbEvaluationTrace.h>
 
@@ -222,3 +223,4 @@ public:
     }
 };
 }
+#endif

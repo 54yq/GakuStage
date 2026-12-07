@@ -1,8 +1,11 @@
 #pragma once
 #include "ActorLayout.hpp"
 #include "StageEvaluationGraph.hpp"
+#include "UnityStageRuntime.hpp"
+#include <GakuBurstBridge.h>
 #include <bit>
 
+#if __has_include(<GbbEvaluationTrace.h>)
 namespace GakuStage {
 
 class StageSwingTime {
@@ -161,4 +164,19 @@ public:
 };
 
 } // namespace GakuStage
+#else
+namespace GakuStage {
+class StageSwingTime {
+public:
+    struct Actor { void* player{}; bool imported{}; };
+    static int Preflight(const std::wstring&) { return GBB_E_UNAVAILABLE; }
+    void CastChanged() {}
+    bool FindJobs(UnityIl2CppBridge&, const std::array<Actor, nativeActorSlots>&, const std::wstring&) { return false; }
+    float Delta(double, bool, bool) { return 0.f; }
+    template<class Evaluate> bool SamplePose(Evaluate) { return false; }
+    template<class Evaluate> bool Sample(float, Evaluate evaluate, bool) { return evaluate(); }
+    std::string Report() const { return R"({"status":"bridge_headers_unavailable"})"; }
+};
+}
+#endif
 

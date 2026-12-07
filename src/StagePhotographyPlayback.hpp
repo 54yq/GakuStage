@@ -47,6 +47,11 @@ class StagePhotographyPlayback {
     };
 
     struct Graph {
+        struct ScopedHandle {
+            UnityIl2CppBridge& il;
+            void* handle;
+            ~ScopedHandle() { il.gcFree(handle); }
+        };
         UnityIl2CppBridge& il;
         void* pin{};
         void* klass{};
@@ -96,8 +101,7 @@ class StagePhotographyPlayback {
                 if (!boxed || depth > 24 || seen.size() >= 256 || reflect.objectClass(boxed) != type) return;
                 auto* pin = il.gcNew(boxed, true);
                 if (!pin) return;
-                const auto release = [this, pin] { il.gcFree(pin); };
-                struct Scope { const decltype(release)& finish; ~Scope() { finish(); } } scope{release};
+                ScopedHandle scope{il, pin};
                 boxed = il.gcTarget(pin);
                 auto* handle = il.objectUnbox(boxed);
                 if (!handle || !il.ReadBool(valid, handle)) return;

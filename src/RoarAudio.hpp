@@ -84,7 +84,7 @@ public:
         }
         const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         const bool canOpen = SUCCEEDED(apartment) || apartment == RPC_E_CHANGED_MODE;
-        const bool opened = canOpen && SUCCEEDED(XAudio2Create(engine.GetAddressOf())) &&
+        const bool opened = canOpen && SUCCEEDED(XAudio2Create(engine.GetAddressOf(), 0, XAUDIO2_DEFAULT_PROCESSOR)) &&
                             SUCCEEDED(engine->CreateMasteringVoice(&master));
         if (SUCCEEDED(apartment)) CoUninitialize();
         if (!opened) {
