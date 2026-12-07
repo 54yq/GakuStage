@@ -1,0 +1,15 @@
+{
+  "tln_live_all-001": [
+    ["RealLight", "Spot Light_C"],
+    ["RealLight", "Spot Light_L"],
+    ["RealLight", "Spot Light_R"]
+  ],
+  "tln_live_fktn-001": [
+    ["RealLight", "Spot Light_C"],
+    ["RealLight", "Spot Light_L"]
+  ],
+  "tln_live_shro-001": [
+    ["RealLight", "Spot Light_L"],
+    ["RealLight", "Spot Light_R"]
+  ]
+}

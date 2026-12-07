@@ -1,0 +1,33 @@
+<svg width="256" height="256" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172036"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="stageBeamL" x1="4" y1="3" x2="14" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stageBeamR" x1="20" y1="3" x2="10" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c084fc" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stageArc" x1="3" y1="19" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+    <linearGradient id="stageStar" x1="12" y1="5" x2="12" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="23" height="23" rx="5.5" fill="url(#bgGrad)" stroke="#60a5fa" stroke-opacity="0.35"/>
+  <polygon points="4.5,3.5 14.5,17.5 8.5,18.2 3.5,4.5" fill="url(#stageBeamL)"/>
+  <polygon points="19.5,3.5 9.5,17.5 15.5,18.2 20.5,4.5" fill="url(#stageBeamR)"/>
+  <circle cx="4.5" cy="3.8" r="1.35" fill="#93c5fd"/>
+  <circle cx="19.5" cy="3.8" r="1.35" fill="#d8b4fe"/>
+  <path d="M12 5.4L13.35 8.85L16.8 10.2L13.35 11.55L12 15L10.65 11.55L7.2 10.2L10.65 8.85L12 5.4Z" fill="url(#stageStar)"/>
+  <path d="M2.8 19.2C5.8 17.2 8.9 16.3 12 16.3C15.1 16.3 18.2 17.2 21.2 19.2" stroke="url(#stageArc)" stroke-width="2.1" stroke-linecap="round"/>
+  <ellipse cx="12" cy="19.8" rx="6.2" ry="1.2" fill="url(#stageArc)" opacity="0.32"/>
+</svg>

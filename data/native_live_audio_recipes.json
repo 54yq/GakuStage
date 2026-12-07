@@ -1,0 +1,1840 @@
+{
+  "env_3d_live_all001-00-noon": {
+    "audioResource": "sud_music_live_all-001-ttmr_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-001",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-001-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-001-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-001-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-hkne": {
+        "audioResource": "sud_music_live_all-001-hkne_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-001-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-001-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-001-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-001-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-001-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-001-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-001-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-001-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-001-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-001-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-001",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all002-00-noon": {
+    "audioResource": "sud_music_live_all-002-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-002",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-002-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-002-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-002-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-002-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-002-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-002-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-002-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-002-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-002-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-002-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-002-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-002-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-002",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all003-00-noon": {
+    "audioResource": "sud_music_live_all-003-ssmk_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-003",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-003-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-003-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-003-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-003-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-003-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-003-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-003-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-003-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-003-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-003-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-003-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-003-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-003-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-003",
+        "vocalOverride": true
+      }
+    },
+    "vocalOverride": false
+  },
+  "env_3d_live_all004-00-noon": {
+    "audioResource": "sud_music_live_all-004-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-004",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-004-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-004-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-004-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-004-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-004-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-004-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-004-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-004-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-004-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-004-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-004-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-004-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-004-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-004",
+        "vocalOverride": true
+      }
+    },
+    "vocalOverride": false
+  },
+  "env_3d_live_all005-00-noon": {
+    "audioResource": "sud_music_live_all-005-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-005",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-005-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-005-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-005-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-005-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-005-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-005-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-005-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-005-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-005-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-005-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-005-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-005-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-005-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-005",
+        "vocalOverride": true
+      }
+    },
+    "vocalOverride": true
+  },
+  "env_3d_live_all006-00-night": {
+    "audioResource": "sud_music_live_all-006-hume_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-006",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-006-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-006-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-006-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-006-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-006-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-006-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-006-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-006-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-006-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-006-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-006-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-006-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-006-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-006",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all007-00-noon": {
+    "audioResource": "sud_music_live_all-007-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-007",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-007-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-007-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-007-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-007-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-007-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-007-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-007-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-007-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-007-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-007-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-007-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-007-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-007-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-007",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all008-00-noon": {
+    "audioResource": "sud_music_live_all-008-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-008",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-008-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-008-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-008-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-008-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-008-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-008-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-008-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-008-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-008-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-008-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-nasr": {
+        "audioResource": "sud_music_live_all-008-nasr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-008-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-008-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-008-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-008",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all009-00-noon": {
+    "audioResource": "sud_music_live_all-009-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-009",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-009-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-009-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-009-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-009-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-009-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-009-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-009-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-009-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-009-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-009-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-009-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-009-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-009-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-009",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all010-00-noon": {
+    "audioResource": "sud_music_live_all-010-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-010",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-010-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-010-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-010-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-010-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-010-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-010-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-010-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-010-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-010-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-010-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-nasr": {
+        "audioResource": "sud_music_live_all-010-nasr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-010-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-010-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-010-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-010",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all011-00-night": {
+    "audioResource": "sud_music_live_all-011-kllj_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-011",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-011-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-011-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-011-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-011-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-011-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-011-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-011-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-011-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-011-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-011-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-011-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-011-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-011-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-011",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all012-00-night": {
+    "audioResource": "sud_music_live_all-012-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-012",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-012-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-012-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-012-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-012-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-012-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-012-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-012-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-012-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-012-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-012-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-012-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-012-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-012-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-012",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all013-00-noon": {
+    "audioResource": "sud_music_live_all-013-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-013",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-013-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-013-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-013-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-013-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-013-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-013-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-013-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-013-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-kari": {
+        "audioResource": "sud_music_live_all-013-kari_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-013-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-013-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-013-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-013-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-013-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-013",
+        "vocalOverride": true
+      }
+    },
+    "vocalOverride": false
+  },
+  "env_3d_live_all014-00-night": {
+    "audioResource": "sud_music_live_all-014-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-014",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-014-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-014-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-014-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-014-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-014-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-014-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-014-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-014-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-014-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-014-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-014-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-014-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-014-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-014",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all015-00-noon": {
+    "audioResource": "sud_music_live_all-015-kcna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-015",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-015-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-015",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-015-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-015",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-015-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-015",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all016-00-noon": {
+    "audioResource": "sud_music_live_all-016-ttmr_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-016",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-016-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-016-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-016-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-016-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-016-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-016-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-016-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-016-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-016-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-016-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-016-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-016-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-016-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-016",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all017-00-noon": {
+    "audioResource": "sud_music_live_all-017-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-017",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-017-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-017-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-017-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-017-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-017-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-017-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-017-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-017-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-017-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-017-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-017-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-017-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-017-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-017",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all018-00-noon": {
+    "audioResource": "sud_music_live_all-018-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-018",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-018-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-018-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-018-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-018-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-018-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-018-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-018-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-018-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-018-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-018-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-018-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-018-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-018-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-018",
+        "vocalOverride": true
+      }
+    }
+  },
+  "env_3d_live_all019-00-noon": {
+    "audioResource": "sud_music_live_all-019-hmsz_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_all-019",
+    "versions": {
+      "vocal-amao": {
+        "audioResource": "sud_music_live_all-019-amao_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-atbm": {
+        "audioResource": "sud_music_live_all-019-atbm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-fktn": {
+        "audioResource": "sud_music_live_all-019-fktn_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-hmsz": {
+        "audioResource": "sud_music_live_all-019-hmsz_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "audioResource": "sud_music_live_all-019-hrnm_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-hski": {
+        "audioResource": "sud_music_live_all-019-hski_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-hume": {
+        "audioResource": "sud_music_live_all-019-hume_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-jsna": {
+        "audioResource": "sud_music_live_all-019-jsna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-kcna": {
+        "audioResource": "sud_music_live_all-019-kcna_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-kllj": {
+        "audioResource": "sud_music_live_all-019-kllj_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-shro": {
+        "audioResource": "sud_music_live_all-019-shro_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-ssmk": {
+        "audioResource": "sud_music_live_all-019-ssmk_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      },
+      "vocal-ttmr": {
+        "audioResource": "sud_music_live_all-019-ttmr_true-001",
+        "fetchMissing": true,
+        "timeline": "tln_live_all-019",
+        "vocalOverride": true
+      }
+    },
+    "vocalOverride": true
+  },
+  "env_3d_live_amao001-00-noon": {
+    "audioResource": "sud_music_live_amao-001-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_amao-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_amao002-00-night": {
+    "audioResource": "sud_music_live_amao-002-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_amao-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_amao004-00-noon": {
+    "audioResource": "sud_music_live_amao-004-amao_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_amao-004"
+  },
+  "env_3d_live_atbm001-00-noon": {
+    "audioResource": "sud_music_live_atbm-001-atbm_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_atbm-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_atbm004-00-noon": {
+    "audioResource": "sud_music_live_atbm-004-atbm_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_atbm-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_fktn001-00-noon": {
+    "audioResource": "sud_music_live_fktn-001-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_fktn-001"
+  },
+  "env_3d_live_fktn002-00-noon": {
+    "audioResource": "sud_music_live_fktn-002-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_fktn-002"
+  },
+  "env_3d_live_fktn004-00-noon": {
+    "audioResource": "sud_music_live_fktn-004-fktn_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_fktn-004"
+  },
+  "env_3d_live_hkne001-00-noon": {
+    "audioResource": "sud_music_live_hkne-001-hkne_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hkne-001"
+  },
+  "env_3d_live_hmsz001-00-noon": {
+    "audioResource": "sud_music_live_hmsz-001-hmsz_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hmsz-001"
+  },
+  "env_3d_live_hmsz002-00-night": {
+    "audioResource": "sud_music_live_hmsz-002-hmsz_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hmsz-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_hmsz004-00-noon": {
+    "audioResource": "sud_music_live_hmsz-004-hmsz_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hmsz-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_hrnm001-00-noon": {
+    "audioResource": "sud_music_live_hrnm-001-hrnm_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hrnm-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_hrnm002-00-evening": {
+    "audioResource": "sud_music_live_hrnm-002-hrnm_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hrnm-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_hrnm004-00-noon": {
+    "audioResource": "sud_music_live_hrnm-004-hrnm_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hrnm-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_hski001-00-noon": {
+    "audioResource": "sud_music_live_hski-001-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hski-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_hski002-00-evening": {
+    "audioResource": "sud_music_live_hski-002-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hski-002"
+  },
+  "env_3d_live_hski004-00-noon": {
+    "audioResource": "sud_music_live_hski-004-hski_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hski-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_hume001-00-noon": {
+    "audioResource": "sud_music_live_hume-001-hume_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hume-001"
+  },
+  "env_3d_live_hume002-00-noon": {
+    "audioResource": "sud_music_live_hume-002-hume_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hume-002"
+  },
+  "env_3d_live_hume004-00-noon": {
+    "audioResource": "sud_music_live_hume-004-hume_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_hume-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_jsna001-00-noon": {
+    "audioResource": "sud_music_live_jsna-001-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_jsna-001"
+  },
+  "env_3d_live_jsna002-00-evening": {
+    "audioResource": "sud_music_live_jsna-002-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_jsna-002"
+  },
+  "env_3d_live_jsna004-00-noon": {
+    "audioResource": "sud_music_live_jsna-004-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_jsna-004"
+  },
+  "env_3d_live_jsna006-00-noon": {
+    "audioResource": "sud_music_live_jsna-006-jsna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_jsna-006"
+  },
+  "env_3d_live_kcna001-00-noon": {
+    "audioResource": "sud_music_live_kcna-001-kcna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kcna-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_kcna002-00-noon": {
+    "audioResource": "sud_music_live_kcna-002-kcna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kcna-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_kcna004-00-noon": {
+    "audioResource": "sud_music_live_kcna-004-kcna_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kcna-004"
+  },
+  "env_3d_live_kllj001-00-noon": {
+    "audioResource": "sud_music_live_kllj-001-kllj_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kllj-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_kllj002-00-night": {
+    "audioResource": "sud_music_live_kllj-002-kllj_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kllj-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_kllj004-00-noon": {
+    "audioResource": "sud_music_live_kllj-004-kllj_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_kllj-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_shro001-00-noon": {
+    "audioResource": "sud_music_live_shro-001-shro_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_shro-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_shro002-00-night": {
+    "audioResource": "sud_music_live_shro-002-shro_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_shro-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_shro004-00-noon": {
+    "audioResource": "sud_music_live_shro-004-shro_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_shro-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_shro006-00-noon": {
+    "audioResource": "sud_music_live_shro-006-shro_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_shro-006",
+    "vocalOverride": false
+  },
+  "env_3d_live_ssmk001-00-noon": {
+    "audioResource": "sud_music_live_ssmk-001-ssmk_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ssmk-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_ssmk002-00-night": {
+    "audioResource": "sud_music_live_ssmk-002-ssmk_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ssmk-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_ssmk004-00-noon": {
+    "audioResource": "sud_music_live_ssmk-004-ssmk_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ssmk-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_ttmr001-00-noon": {
+    "audioResource": "sud_music_live_ttmr-001-ttmr_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ttmr-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_ttmr002-00-night": {
+    "audioResource": "sud_music_live_ttmr-002-ttmr_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ttmr-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_ttmr004-00-night": {
+    "audioResource": "sud_music_live_ttmr-004-ttmr_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_ttmr-004",
+    "vocalOverride": false
+  },
+  "env_3d_live_unit001-00-night": {
+    "audioResource": "sud_music_live_unit-001-unit_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_unit-001",
+    "vocalOverride": false
+  },
+  "env_3d_live_unit002-00-night": {
+    "audioResource": "sud_music_live_unit-002-unit_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_unit-002",
+    "vocalOverride": false
+  },
+  "env_3d_live_unit003-00-noon": {
+    "audioResource": "sud_music_live_unit-003-unit_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_unit-003",
+    "vocalOverride": false
+  },
+  "env_3d_live_unit004-00-noon": {
+    "audioResource": "sud_music_live_unit-004-unit_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_unit-004"
+  },
+  "env_3d_live_unit005-00-noon": {
+    "audioResource": "sud_music_live_unit-005-unit_true-001",
+    "fetchMissing": true,
+    "timeline": "tln_live_unit-005"
+  }
+}

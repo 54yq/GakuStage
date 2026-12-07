@@ -1,0 +1,434 @@
+{
+  "capturedAt": "2026-12-03 02:12:14",
+  "stageStatus": {
+    "v": 1,
+    "type": "response",
+    "id": 1,
+    "ok": true,
+    "result": {
+      "mountStatus": 1,
+      "sourceKind": 1,
+      "activeStageId": "env_3d_live_all001-00-noon",
+      "meni": false,
+      "playing": true,
+      "nativeTimeline": true,
+      "photographyLightingReady": true,
+      "preservePhotography": false,
+      "originalEnvironmentLightingReady": true,
+      "suppressOriginalEnvironment": true,
+      "audioReady": true,
+      "muted": false,
+      "loop": true,
+      "volume": 1.0,
+      "enabledTracks": 255,
+      "suppressedTracks": 0,
+      "follow": false,
+      "time": 139.20665,
+      "duration": 155.300003,
+      "actorSweatValue": -1.0,
+      "actorSweatReady": false,
+      "actorSweatEnabled": true,
+      "actorPropsReady": 1,
+      "actorMotionVariantsActive": 0,
+      "actorPropsFailed": 0,
+      "actorPropsSampled": 1,
+      "actorPropsStatus": "prop_sampled",
+      "actorPropLeftHandDistance": 0.0,
+      "actorPropsEnabled": true,
+      "actorRigDiagnostic": [
+        false,
+        false
+      ],
+      "actorPhysicsHandoff": [
+        "idle",
+        "idle"
+      ],
+      "actorMotionBridge": [
+        "idle",
+        "idle"
+      ],
+      "actorRigMotions": [
+        "unavailable",
+        "unavailable"
+      ],
+      "actorRigMotionDetails": [
+        "",
+        ""
+      ],
+      "freezePausedHead": true,
+      "stagePupils": true,
+      "pupilLateWrites": 0,
+      "pupilMaxLateDegrees": 0.0,
+      "pausedHeadsHeld": 0,
+      "actorEyeHandoffs": 1,
+      "actorPhotographyGazeHandoffs": 1,
+      "actorPresetReady": true,
+      "performanceActorSlots": [
+        true,
+        false
+      ],
+      "availableStageTracks": 127,
+      "failedStageTracks": 0,
+      "cameraPresetReady": true,
+      "presetCameraRequested": true,
+      "presetCameraUseLiveZoom": true,
+      "presetCameraUseLiveDepth": true,
+      "presetCameraLetterboxRequested": false,
+      "presetCameraLetterboxActive": false,
+      "presetCameraLetterboxStatus": "off",
+      "presetCameraLetterboxParent": "unbound",
+      "presetCameraLetterboxNativeSurfaces": 0,
+      "presetCameraNativeFilmGate": false,
+      "presetCameraLensSource": "live",
+      "presetCameraHorizontalMagnification": 2.34375,
+      "presetCameraActive": true,
+      "stageCameraOutput": true,
+      "nativePresetCameraActive": true,
+      "presetCameraRenderWrites": 29390,
+      "presetCameraShot": 73,
+      "presetFocusConfirmed": true,
+      "presetVolumeFocusConfirmed": true,
+      "monitorTextureReady": true,
+      "stageActorRenderers": 0,
+      "stageActorCasters": 0,
+      "stageActorRendererLayers": 0,
+      "directionalLightStatus": "authored",
+      "actorLightAnchorsReady": 0,
+      "actorLightAnchorsFollowing": 0,
+      "actorLightRefreshFailed": false,
+      "directionalLightActive": true,
+      "directionalLightExpected": 0.6,
+      "directionalLightIntensity": 0.6,
+      "directionalLightShadowStrength": 0.6,
+      "availableLightingGroups": 123,
+      "enabledLightingGroups": 123,
+      "nativeLightingClock": true,
+      "lightDirectorTime": 139.20665,
+      "equipmentDirectorTime": 139.20665,
+      "goboDirectorTime": 139.20665,
+      "equipmentReceiverBound": true,
+      "equipmentBindingCount": 177,
+      "stageFogOverrides": 127,
+      "stageFogSuppressedOverrides": 0,
+      "activeLaserLengths": 0,
+      "lightShaftActive": false,
+      "lightShaftIntensity": -1.0,
+      "backgroundCameraBound": false,
+      "titanOverlayActive": false,
+      "stageSubtitleActive": false,
+      "subtitlesReady": true,
+      "subtitlesEnabled": true,
+      "currentSubtitle": "たとえ苦しくて諦めそうでも",
+      "backgroundPlaneDistance": -1.0,
+      "blackSceneSkyActive": false,
+      "backgroundViewport": [
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0
+      ],
+      "backgroundMovieStatus": "unavailable",
+      "backgroundExpectedFrame": -1,
+      "backgroundActivePlayer": -1,
+      "backgroundMovies": [],
+      "backgroundPreparedMovies": 0,
+      "backgroundPreparation": "failed",
+      "backgroundStatus": "unavailable",
+      "offscreenMonitorTrackAvailable": true,
+      "presetFocusTargetCount": 74,
+      "presetFocusDistance": 3.165308,
+      "presetFocusStatus": "stage_volume",
+      "photographyCameraShadowsEnabled": true,
+      "actorShadowRendererFeature": 1,
+      "actorShadowPassSupports": 1,
+      "actorShadowMapAllocated": 1,
+      "actorShadowFilterMask": 4352,
+      "actorShadowPassStrength": 1.0,
+      "nativeScreenSourceCount": 0,
+      "photographyVolumeMask": 266240,
+      "originalBackgroundCollidersReady": false,
+      "suppressOriginalColliders": false,
+      "presetActorsActive": true,
+      "presetCast": [
+        -72230,
+        0
+      ],
+      "performancePlacements": [
+        {
+          "ready": true,
+          "hasLayout": true,
+          "followLayout": true,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0,
+          "yaw": 0.0
+        },
+        {
+          "ready": false,
+          "hasLayout": false,
+          "followLayout": true,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0,
+          "yaw": 0.0
+        }
+      ],
+      "performers": [
+        {
+          "id": -72230,
+          "label": "ttmr | CampusActorController[0]",
+          "actorsAdded": false,
+          "leftEyeMapped": true,
+          "rightEyeMapped": true
+        }
+      ],
+      "performanceError": ""
+    }
+  },
+  "actorParameters": {
+    "ok": true,
+    "result": {
+      "time": 139.226639,
+      "actors": [
+        {
+          "id": -72230,
+          "actorsAdded": false,
+          "slot": 0,
+          "parameters": {
+            "body": "mdl_chr_ttmr-cstm-0000_body",
+            "face": "mdl_chr_ttmr-base-0000_face",
+            "hair": "mdl_chr_ttmr-base-0000_hair",
+            "rootWorldPosition": [
+              0.0,
+              2.0,
+              0.0
+            ],
+            "rootWorldRotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "rootWorldScale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "animatorSpeed": 1.0,
+            "hipsWorldPosition": [
+              0.195604,
+              2.995457,
+              19.320116
+            ],
+            "neckLocalRotation": [
+              0.031694,
+              -0.000795,
+              -0.069572,
+              0.997073
+            ],
+            "headLocalRotation": [
+              -0.009757,
+              -0.021674,
+              -0.053218,
+              0.9983
+            ],
+            "leftEyeLocalRotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "rightEyeLocalRotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "gazeEffector": {
+              "eyesWeight": 0.0,
+              "isEnableLookAt": false,
+              "useCustomTargetPosition": false
+            },
+            "actorAnimationRigPresent": true,
+            "animationParameters": null,
+            "dynamicBoneCount": 195,
+            "dynamicBoneSamples": [
+              {
+                "bone": "LeftArmSleeve1_S",
+                "localPosition": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "localRotation": [
+                  0.0,
+                  -0.0,
+                  -0.0,
+                  1.0
+                ],
+                "worldPosition": [
+                  0.04307,
+                  3.195034,
+                  19.377211
+                ],
+                "parameters": {
+                  "damping": 0.4,
+                  "stiffness": 0.005,
+                  "spring": 0.4,
+                  "mass": 0.8,
+                  "wind": 1.0,
+                  "useWindGlobalForce": true,
+                  "rootWeight": 0.3
+                }
+              },
+              {
+                "bone": "CenterBackHair1_S",
+                "localPosition": [
+                  -0.0,
+                  0.0,
+                  0.0
+                ],
+                "localRotation": [
+                  -0.403828,
+                  -0.568361,
+                  0.383191,
+                  0.60585
+                ],
+                "worldPosition": [
+                  0.13624,
+                  3.471001,
+                  19.23912
+                ],
+                "parameters": {
+                  "damping": 0.4,
+                  "stiffness": 0.005,
+                  "spring": 0.0,
+                  "mass": 0.0,
+                  "wind": 1.0,
+                  "useWindGlobalForce": true,
+                  "rootWeight": 0.75
+                }
+              },
+              {
+                "bone": "LeftHair1_S",
+                "localPosition": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "localRotation": [
+                  -0.335351,
+                  -0.344547,
+                  0.388817,
+                  0.785906
+                ],
+                "worldPosition": [
+                  0.042936,
+                  3.46134,
+                  19.332926
+                ],
+                "parameters": {
+                  "damping": 0.5,
+                  "stiffness": 0.0045,
+                  "spring": 0.0,
+                  "mass": 0.0,
+                  "wind": 1.0,
+                  "useWindGlobalForce": true,
+                  "rootWeight": 0.75
+                }
+              },
+              {
+                "bone": "RightHair1_S",
+                "localPosition": [
+                  -0.0,
+                  0.0,
+                  -0.0
+                ],
+                "localRotation": [
+                  0.322378,
+                  0.788738,
+                  -0.240327,
+                  -0.464981
+                ],
+                "worldPosition": [
+                  0.253133,
+                  3.452657,
+                  19.299774
+                ],
+                "parameters": {
+                  "damping": 0.5,
+                  "stiffness": 0.0045,
+                  "spring": 0.0,
+                  "mass": 0.0,
+                  "wind": 1.0,
+                  "useWindGlobalForce": true,
+                  "rootWeight": 0.75
+                }
+              },
+              {
+                "bone": "RightArmSleeve1_S",
+                "localPosition": [
+                  3e-06,
+                  0.0,
+                  0.0
+                ],
+                "localRotation": [
+                  0.0,
+                  -0.0,
+                  -0.0,
+                  1.0
+                ],
+                "worldPosition": [
+                  0.359155,
+                  3.265488,
+                  19.296829
+                ],
+                "parameters": {
+                  "damping": 0.4,
+                  "stiffness": 0.005,
+                  "spring": 0.4,
+                  "mass": 0.8,
+                  "wind": 1.0,
+                  "useWindGlobalForce": true,
+                  "rootWeight": 0.3
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "faceProbe": {
+    "arm": {
+      "ok": true,
+      "result": {
+        "actor": -72230,
+        "framesLeft": 20,
+        "timelineSamples": 0,
+        "evaluationChanges": 0,
+        "evaluationMaxDelta": 0.0,
+        "photographySamples": 0,
+        "photographyChanges": 0,
+        "returnedToPreTimeline": 0,
+        "photographyMaxDelta": 0.0
+      }
+    },
+    "report": {
+      "ok": true,
+      "result": {
+        "actor": -72230,
+        "framesLeft": 0,
+        "timelineSamples": 20,
+        "evaluationChanges": 0,
+        "evaluationMaxDelta": 0.0,
+        "photographySamples": 20,
+        "photographyChanges": 0,
+        "returnedToPreTimeline": 0,
+        "photographyMaxDelta": 0.0
+      }
+    }
+  }
+}

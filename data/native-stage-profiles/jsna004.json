@@ -1,0 +1,19 @@
+{
+  "stage": "env_3d_live_jsna004-00-noon",
+  "sourceTimeline": "tln_live_jsna-004",
+  "layoutSource": "mot_live_jsna-004_in_layout",
+  "actorTracks": ["Actor_00"],
+  "actorRigMotionBundles": [],
+  "actorTongueOverrides": [
+    {"slot": 0, "character": "jsna", "motion": "mot_live_chr_jsna_jsna-004_00_in"}
+  ],
+  "expectedCameraShots": 59,
+  "audio": "jsna004-live.wav",
+  "cameraRenderShadows": true,
+  "directionalController": "Directional Light",
+  "mixedDirector": {
+    "source": "Other",
+    "output": "PropPresentation",
+    "branches": {"Deco": ["GroupTrack", "AnimationTrack"]}
+  }
+}

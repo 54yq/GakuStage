@@ -1,0 +1,4189 @@
+#pragma once
+#include "NativeActorProps.hpp"
+#include "NativeActorRigMotions.hpp"
+#include "NativeActorMotionVariants.hpp"
+#include "StageHeadHold.hpp"
+#include "StageFaceOwnership.hpp"
+#include "StageVocalCamera.hpp"
+#include "StagePortraitFocus.hpp"
+#include "AuthoredActorFocus.hpp"
+#include "StagePupilControl.hpp"
+#include "StageActorParameters.hpp"
+#include "StageVirtualActorEffect.hpp"
+#include "StageSwingProbe.hpp"
+#include "StageFirstEvaluation.hpp"
+#include "StagePhotographyPlayback.hpp"
+#include "StagePhotographySettling.hpp"
+#include "StageSwingTime.hpp"
+#include "StageMotionBridge.hpp"
+#include "UnityStageRuntime.hpp"
+#include "ActorLayout.hpp"
+#include "ActorProportion.hpp"
+#include "EndlessDanceRailLegs.hpp"
+#include "NativeFocusVolume.hpp"
+#include "NativeBackgroundCanvas.hpp"
+#include "NativeTitanOverlay.hpp"
+#include "StageCasterAudit.hpp"
+#include "StageActorLightLookAt.hpp"
+#include "StageCameraSpotlights.hpp"
+#include "StageOutputCamera.hpp"
+#include "StageLensProjection.hpp"
+#include "StageLetterbox.hpp"
+#include "StagePresentationFit.hpp"
+#include "NativeDirectionalLighting.hpp"
+#include "../include/GakuStageMotionInput.h"
+#include "../include/GkJsonLite.hpp"
+#include <GakuActorsCamera.h>
+#include <atomic>
+#include <chrono>
+#include <optional>
+
+namespace GakuStage {
+class NativePerformance {
+    using Vec = std::array<float, 3>;
+    using Quat = std::array<float, 4>;
+    struct Actor { int id; std::wstring label; void* player; void* root; void* head; void* controller; void* animation; bool actorsAdded; unsigned eyeBoneMask; std::array<void*, 2> eyes; void* rightHand; void* leftHand; float humanScale; void* seatPelvis; std::string character; void* movementRoot{}; };
+    bool endlessDancePlacement{};
+    ActorProportion actorProportion{};
+    std::string_view proportionReferenceCharacter{};
+    bool proportionAllSlots{};
+    bool actorProportionEnabled = true, nativeCameraHeightEnabled = true;
+    void *getBoneLocalScale{}, *getBoneWorldScale{}, *setBoneLocalScale{}, *proportionGetParent{};
+    struct RailLegRotation { void* bone{}; Quat original{}, applied{}; };
+    std::array<RailLegRotation, 6> railLegRotations{};
+    void *railGetLocalRotation{}, *railSetLocalRotation{}, *railSetWorldRotation{};
+    struct HiddenActorRenderer { int actor; void* handle; void* getter; void* setter; bool original; };
+    std::vector<HiddenActorRenderer> hiddenActorRenderers;
+    std::vector<void*> actorOcclusionOverrides;
+    std::array<int, nativeActorSlots> actorOcclusionCast{};
+    ULONGLONG nextActorOcclusionScan{};
+    void* actorOcclusionSetter{};
+    void* rendererCachedPointerField{};
+    void (*readRendererField)(void*, void*, void*){};
+    bool (*readNativeDynamicOcclusion)(void*){};
+    unsigned actorOcclusionRestoreFailures{};
+    std::array<int, 3> visibilityCast{};
+    ULONGLONG nextActorVisibilityScan{};
+    enum class FocusAnchor { Stage, Head, Eyes, RightHand, LeftHand };
+    struct Shot {
+        double start, end;
+        float fov, focalLength;
+        void* transform;
+        void* lensComponent;
+        void* focusTarget;
+        float focusOffset;
+        int focusSlot;
+        FocusAnchor focusAnchor;
+        void* focusReference;
+        bool relativeFocus, portraitMarker;
+        bool virtualActorFocus;
+        AuthoredScalarCurve focalCurve{};
+        std::array<AuthoredScalarCurve, 7> poseCurves{};
+        double focalClipIn{}, focalSpeed{1.};
+        Vec actorFocusWorldOffset{};
+    };
+    struct Handoff {
+        uint32_t abiVersion, structSize;
+        uint32_t (*request)(uint32_t);
+        uint32_t (*isReleased)();
+    } handoff{};
+    using WriteCallback = void (*)(void*, uint32_t, void*);
+    struct CameraWrites {
+        uint32_t abiVersion, structSize;
+        uint32_t (*nativeAbi)();
+        GakuStatus (*subscribe)(WriteCallback, void*);
+        GakuStatus (*unsubscribe)(WriteCallback, void*);
+        GakuStatus (*setTargets)(void*, void*, void*);
+    } cameraWrites{};
+    struct CameraPose { Vec position; Quat rotation; float fov; };
+    std::vector<Actor> actors;
+    void *actorBoundsChildren{}, *actorBoundsType{}, *actorBoundsMask{}, *actorBoundsEnabled{};
+    std::vector<Shot> shots;
+    std::array<void*, nativeActorSlots> tracks{};
+    std::array<int, nativeActorSlots> bound{};
+    std::array<bool, nativeActorSlots> forceAuthoredMotion{}, boundAuthoredMotion{};
+    ActorLayout layout;
+    NativeActorProps actorProps;
+    NativeActorRigMotions actorRigMotions;
+    NativeActorMotionVariants actorMotionVariants, actorFaceVariants;
+    std::array<std::wstring, nativeActorSlots> selectedFaces{L"auto", L"auto", L"auto"}, boundFaces{};
+    std::array<std::wstring, nativeActorSlots> nativeVocalFaces{}, boundVocalFaces{};
+    enum class PhysicsHandoff { Idle, Pending, Initialized, Unavailable, Failed, SkippedForComparison };
+    std::array<PhysicsHandoff, nativeActorSlots> actorPhysicsHandoffs{};
+    struct InitialResetComparison {
+        int actor{};
+        bool skip{};
+        bool complete{};
+        std::string beforeBinding, afterBinding, beforeTimeline, afterTimeline, beforeReset, afterReset;
+    } initialResetComparison;
+    StageFirstEvaluation firstEvaluation;
+    StagePhotographyPlayback photographyPlayback;
+    StageSwingTime swingTime;
+    const char* swingOriginStatus{"idle"};
+    enum class PhotographyPreparation { Ready, Waiting, Failed };
+    struct PausedActorSample {
+        double seconds{};
+        std::array<PerformerPlacement, nativeActorSlots> settings{};
+        Vec alignment{};
+        bool stagePupils{};
+        bool operator==(const PausedActorSample&) const = default;
+    };
+    std::optional<PausedActorSample> lastActorSample;
+    StageHeadHold headHold;
+    StageFaceOwnership stageFace;
+    struct LiveFace {
+        int actor{};
+        void* model{};
+        const NativeActorMotionVariants::FaceCurves* curves{};
+        struct Weight { int index; float saved, sampled; };
+        std::vector<Weight> weights;
+    };
+    std::array<LiveFace, nativeActorSlots> liveFaces{};
+    struct FaceProbe {
+        int actor{}, frame{-1};
+        unsigned framesLeft{}, timelineSamples{}, photoSamples{}, evaluatedChanges{}, photoChanges{}, returnedToPreTimeline{};
+        float evaluationDelta{}, photographyDelta{};
+        std::vector<float> before, after;
+    } faceProbe;
+    void* faceProbeFrame{};
+    struct ActorLightAnchor {
+        std::vector<std::wstring> path;
+        size_t slot{};
+        void* target{};
+        Vec localPosition{};
+        Quat localRotation{};
+        float headPositionOffsetY = NAN;
+        bool moved{};
+    };
+    std::vector<ActorLightAnchor> actorLightAnchors;
+    unsigned actorLightMovementSlots{};
+    bool probeCostumeRhapsodySpotlight{};
+
+    static unsigned ActorLightMovementSlots(std::string_view timeline) {
+        // Original root-targeted light cues overlapping a nontrivial authored Root_Body/Move translation.
+        constexpr std::pair<std::string_view, unsigned> slots[]{
+            {"roar-stage-performance.bundle", 1u},
+            {"tln_live_all-002-stage-performance.bundle", 1u},
+            {"tln_live_all-003-stage-performance.bundle", 1u},
+            {"tln_live_all-004-stage-performance.bundle", 1u},
+            {"tln_live_all-005-stage-performance.bundle", 1u},
+            {"tln_live_all-006-stage-performance.bundle", 1u},
+            {"tln_live_all-007-stage-performance.bundle", 1u},
+            {"tln_live_all-008-stage-performance.bundle", 1u},
+            {"tln_live_all-009-stage-performance.bundle", 1u},
+            {"tln_live_all-010-stage-performance.bundle", 1u},
+            {"tln_live_all-012-stage-performance.bundle", 1u},
+            {"tln_live_all-015-stage-performance.bundle", 1u},
+            {"tln_live_all-018-stage-performance.bundle", 2u},
+            {"tln_live_all-019-stage-performance.bundle", 1u},
+            {"tln_live_amao-001-stage-performance.bundle", 1u},
+            {"tln_live_amao-002-stage-performance.bundle", 1u},
+            {"tln_live_amao-004-stage-performance.bundle", 1u},
+            {"tln_live_atbm-001-stage-performance.bundle", 1u},
+            {"tln_live_atbm-004-stage-performance.bundle", 1u},
+            {"tln_live_hkne-001-stage-performance.bundle", 1u},
+            {"tln_live_hmsz-002-stage-performance.bundle", 1u},
+            {"tln_live_hrnm-002-stage-performance.bundle", 1u},
+            {"tln_live_hrnm-004-stage-performance.bundle", 1u},
+            {"tln_live_hski-004-stage-performance.bundle", 7u},
+            {"tln_live_hume-001-stage-performance.bundle", 1u},
+            {"tln_live_hume-002-stage-performance.bundle", 1u},
+            {"tln_live_hume-004-stage-performance.bundle", 1u},
+            {"tln_live_jsna-001-stage-performance.bundle", 1u},
+            {"tln_live_kcna-002-stage-performance.bundle", 1u},
+            {"tln_live_kllj-002-stage-performance.bundle", 1u},
+            {"tln_live_shro-002-stage-performance.bundle", 1u},
+            {"tln_live_shro-004-stage-performance.bundle", 1u},
+            {"tln_live_shro-006-stage-performance.bundle", 1u},
+            {"tln_live_ssmk-002-stage-performance.bundle", 1u},
+            {"tln_live_ssmk-004-stage-performance.bundle", 1u},
+            {"tln_live_ttmr-002-stage-performance.bundle", 1u},
+            {"tln_live_unit-001-stage-performance.bundle", 7u},
+            {"tln_live_unit-002-stage-performance.bundle", 7u},
+            {"tln_live_unit-004-stage-performance.bundle", 3u},
+            {"tln_live_unit-005-stage-performance.bundle", 3u},
+        };
+        const auto found = std::find_if(std::begin(slots), std::end(slots),
+            [timeline](const auto& binding) { return binding.first == timeline; });
+        return found == std::end(slots) ? 0u : found->second;
+    }
+    StageActorLightLookAt actorLightLookAt;
+    void *actorLightSetPosition{}, *actorLightSetLocalPose{}, *actorLightAnimatorType{}, *actorLightFindAnimator{}, *actorLightGetBone{};
+
+    void RestoreActorLightAnchor(UnityIl2CppBridge& il, ActorLightAnchor& anchor) {
+        auto* target = anchor.target ? il.gcTarget(anchor.target) : nullptr;
+        if (target && anchor.moved) {
+            void* args[]{anchor.localPosition.data(), anchor.localRotation.data()};
+            il.InvokeSetter(actorLightSetLocalPose, target, args);
+        }
+        anchor.moved = false;
+    }
+
+    void BindActorLightAnchors(UnityIl2CppBridge& il, int scene, const GakuMotion::jsonlite::Value* anchors) {
+        if ((!anchors || !anchors->IsArray()) && !actorLightMovementSlots) return;
+        auto* tr = il.FindClass("UnityEngine", "Transform");
+        auto* go = il.FindClass("UnityEngine", "GameObject");
+        auto* animator = il.FindClass("UnityEngine", "Animator");
+        if (!tr || !getPosition || !getRotation || !setPose) return;
+        auto* parent = il.classGetMethod(tr, "get_parent", 0);
+        auto* localPosition = il.classGetMethod(tr, "get_localPosition", 0);
+        auto* localRotation = il.classGetMethod(tr, "get_localRotation", 0);
+        actorLightSetLocalPose = il.FindMethodWithParams(tr, "SetLocalPositionAndRotation", 2, "Vector3", "Quaternion");
+        actorLightSetPosition = il.classGetMethod(tr, "set_position", 1);
+        if (!parent || !localPosition || !localRotation || !actorLightSetLocalPose) return;
+        if (go && animator) {
+            actorLightAnimatorType = il.typeGetObject(il.classGetType(animator));
+            actorLightFindAnimator = il.FindMethodWithParams(go, "GetComponentInChildren", 1, "System.Type");
+            actorLightGetBone = il.FindMethodWithParams(animator, "GetBoneTransform", 1, "HumanBodyBones");
+        }
+        if (anchors && anchors->IsArray()) for (const auto& row : anchors->arrayItems) {
+            const auto* path = row.Find("virtualActorPath");
+            if (!path || !path->IsArray() || !path->Size() || path->Size() > 2) continue;
+            const auto name = path->At(0)->AsString("");
+            const int slot = name == "VirtualActor_00" ? 0 : name == "VirtualActor_01" ? 1 : name == "VirtualActor_02" ? 2 : -1;
+            if (slot < 0) continue;
+            ActorLightAnchor anchor;
+            anchor.slot = static_cast<size_t>(slot);
+            for (const auto& part : path->arrayItems) {
+                const auto segment = part.AsString("");
+                anchor.path.emplace_back(segment.begin(), segment.end());
+            }
+            if (anchor.path.size() == 2 && anchor.path.back() == L"Head")
+                anchor.headPositionOffsetY = row.FloatPath("headPositionOffsetY", NAN);
+            if (std::none_of(actorLightAnchors.begin(), actorLightAnchors.end(),
+                [&](const auto& existing) { return existing.path == anchor.path; }))
+                actorLightAnchors.push_back(std::move(anchor));
+        }
+        constexpr std::array names{L"VirtualActor_00", L"VirtualActor_01", L"VirtualActor_02"};
+        for (size_t slot = 0; slot < names.size(); ++slot) {
+            if (!(actorLightMovementSlots & (1u << slot))) continue;
+            if (std::any_of(actorLightAnchors.begin(), actorLightAnchors.end(), [slot](const auto& anchor) {
+                return anchor.slot == slot && anchor.path.size() == 1;
+            })) continue;
+            ActorLightAnchor anchor;
+            anchor.path.emplace_back(names[slot]);
+            anchor.slot = slot;
+            actorLightAnchors.push_back(std::move(anchor));
+        }
+        std::stable_sort(actorLightAnchors.begin(), actorLightAnchors.end(),
+            [](const auto& a, const auto& b) { return a.path.size() < b.path.size(); });
+        Visit(il, tr, scene, [&](void* component, void* owner) {
+            const auto name = Name(il, owner);
+            for (auto& anchor : actorLightAnchors) {
+                if (anchor.target || anchor.path.back() != name) continue;
+                auto* ancestor = component;
+                bool exact = true;
+                for (auto part = anchor.path.rbegin(); part != anchor.path.rend(); ++part) {
+                    auto* go = ancestor ? il.Invoke(il.mComponentGetGo, ancestor) : nullptr;
+                    if (!go || Name(il, go) != *part) { exact = false; break; }
+                    ancestor = il.Invoke(parent, ancestor);
+                }
+                if (!exact || ancestor) continue;
+                anchor.localPosition = il.ReadValue<Vec>(localPosition, component, {NAN,NAN,NAN});
+                anchor.localRotation = il.ReadValue<Quat>(localRotation, component, {NAN,NAN,NAN,NAN});
+                if (!std::all_of(anchor.localPosition.begin(), anchor.localPosition.end(), [](float x) { return std::isfinite(x); }) ||
+                    !std::all_of(anchor.localRotation.begin(), anchor.localRotation.end(), [](float x) { return std::isfinite(x); }))
+                    continue;
+                anchor.target = il.gcNew(component, false);
+            }
+        }, true);
+    }
+    StagePupilControl pupilControl;
+    AuthoredScalarCurve sweat;
+    void *sweatType{}, *sweatGetComponent{}, *sweatGet{}, *sweatSet{}, *sweatTarget{};
+    float previousSweat{}, activeSweat = -1.f;
+    int sweatSlot = -1;
+    struct PlacementLease {
+        int id{};
+        void* root{};
+        Vec position{};
+        Quat rotation{};
+        Vec lastPosition{};
+        bool hasLastPosition{};
+        Quat lastRotation{};
+        void* proportionBone{};
+        Vec originalBoneScale{}, writtenBoneScale{};
+        Vec proportionPlacementOffset{};
+        float proportionFactor{1.f};
+    };
+    using PlacementLeases = std::array<PlacementLease, nativeActorSlots>;
+    PlacementLeases placementLeases{}, preparingPlacements{};
+    std::array<StagePhotographySettling, nativeActorSlots> settlingPhotography{};
+    std::array<int, nativeActorSlots> preparingCast{};
+    std::array<PerformerPlacement, nativeActorSlots> preparingSettings{};
+    Vec preparingAlignment{};
+    ULONGLONG photographyDeadline{};
+    struct ActorRigLease {
+        int id{};
+        void* effector{};
+        float eyeWeight = NAN;
+        bool photographyGazeLeased{}, photographyGazeEnabled{};
+        void* eyeCorrectionController{};
+        float eyeCorrectionWeight = NAN;
+        void* lookAtController{};
+        bool lookAtAutoDisabled{}, lookAtSearched{};
+    };
+    std::array<ActorRigLease, nativeActorSlots> actorRigLeases{};
+    void *getActorEffector{}, *actorEyeWeight{}, *actorEyeEffectorClass{};
+    void *lookAtControllerType{}, *lookAtActor{}, *getDisableLookAtAuto{}, *setDisableLookAtAuto{};
+    void *photographyGazeClass{}, *photographyGazeEnabledField{}, *getAnimationEffector{};
+    void *getEyeCorrection{}, *setEyeCorrection{};
+    void* (*actorObjectClass)(void*){};
+    bool (*actorClassAssignable)(void*, void*){};
+    void* eulerMethod{};
+    void* objectAlive{};
+    void *actorDirector{}, *cameraDirector{}, *cameraHandle{}, *cameraTransform{};
+    StageOutputCamera stageOutput;
+    void *cinemachineTrack{}, *enableBrain{}, *manualBrainUpdate{}, *brainOutput{}, *activeVirtualCamera{}, *activeBlend{};
+    void *playCameraGraph{}, *rebindCameraOutputs{};
+    void *brainUpdateMode{};
+    void (*writeField)(void*, void*, void*){};
+    bool nativeCameraBinding{}, nativeCameraSample{}, authoredCameraSample{};
+    bool cameraOutputLogged{}, lastLoggedNativeSample{};
+    GakuLogService cameraLog{};
+    void* lensField{};
+    void* focalLengthField{};
+    void* (*boxField)(void*, void*){};
+    void (*readField)(void*, void*, void*){};
+    void* focusObjectActive{};
+    void *getTransform{}, *getPosition{}, *getRotation{}, *setPose{}, *getFov{}, *setFov{};
+    void *getProjection{}, *setProjection{}, *resetProjection{}, *getPixelWidth{}, *getPixelHeight{};
+    void *setPhysicalCamera{}, *setCameraFocalLength{}, *getCameraFocalLength{};
+    void *getPhysicalCamera{}, *getSensorSize{}, *setSensorSize{};
+    float sampledFocalLength{};
+    void *getScreenWidth{}, *getScreenHeight{}, *getCameraRect{}, *setCameraRect{};
+    void *setCameraAspect{}, *resetCameraAspect{};
+    std::array<float, 4> originalCameraRect{};
+    bool nativeFilmGate{};
+    StageProjection presetProjection{};
+    bool presetProjectionActive{};
+    float presetDisplayAspect{};
+    void* getPresentationRect{};
+    bool usePresetDepth = true;
+    StageLetterbox letterbox;
+    StagePresentationFit presentationFit;
+    bool textureLetterbox{};
+    void* photoUiRoot{};
+    ULONGLONG nextPhotoUiProbe{};
+    const char* presetLensSource{"idle"};
+    float liveLensAspect = 2.35f, liveLensSensorHeight = 24.f;
+    void *stop{}, *rebuild{}, *evaluate{}, *setTime{}, *setBinding{}, *clearBinding{};
+    void *cameraGetParent{}, *cameraInversePoint{}, *cameraTransformPoint{}, *cameraSetLocalPose{};
+    void *(*readObjectField)(void*, void*){};
+    void *getRenderShadows{}, *setRenderShadows{}, *shadowCameraHandle{};
+    bool originalRenderShadows{}, nativeRenderShadows{}, stageShadowsConfirmed{};
+    void* shadowOwnerHandle{};
+    int actorShadowRendererFeature{-1};
+    int actorShadowPassSupports{-1};
+    int actorShadowMapAllocated{-1};
+    int64_t actorShadowFilterMask{-1};
+    void *actorShadowFilterField{}, *shadowFilterMaskField{};
+    float actorShadowPassStrength{-1.f};
+    ULONGLONG nextShadowPassProbe{};
+    void* shadowFeatureHandle{};
+    void *actorShadowPassField{}, *actorShadowSupportsField{};
+    void *actorShadowMapField{}, *actorShadowDataField{}, *actorShadowStrengthField{};
+    int photographyVolumeMask{-1};
+    bool focusConfirmed{}, volumeFocusConfirmed{};
+    float sampledFocusDistance{};
+    float signedFocusDepth{NAN};
+    const char* focusBinding = "native";
+    int focusActorSlot = -1;
+    uint32_t sampledDepthVolumeMask{};
+    const char* focusStatus{"idle"};
+    NativeFocusVolume focusVolume;
+    NativeBackgroundCanvas backgroundCanvas;
+    NativeTitanOverlay titanOverlay;
+    double backgroundTime{};
+    bool backgroundEnabled{};
+    StageCasterAudit casterAudit;
+    NativeDirectionalLighting directional;
+    StageCameraSpotlights cameraSpotlights;
+    bool cameraSpotlightsEnabled{};
+    double cameraSpotlightTime{-1.};
+    StageLightingProbe lightingProbe;
+    StageLightingProbe::Clock lightingProbeClock;
+    void *lightShaft{}, *getShaftIntensity{}, *getShaftEnabled{};
+    bool shaftEnabled{};
+    float shaftIntensity{-1.f};
+    bool casterRecovery{true};
+    bool auditRecovery{true};
+    std::array<int, nativeActorSlots> auditCast{};
+    ULONGLONG nextCasterProbe{};
+    void *monitorCamera{}, *monitorGetTexture{}, *monitorTextureCreated{};
+    bool monitorTextureReady{};
+    bool virtualActorEffectEnabled{};
+    bool useVirtualActorEffect{true}, virtualActorEffectDirty{};
+    StageVirtualActorEffect virtualActorEffect;
+    void *monitorVirtualActor{}, *monitorGetActor{}, *monitorSetActor{};
+    void *monitorSourceCamera{}, *monitorUpdateCamera{};
+    bool monitorActivatedVirtualRoot{};
+    void *monitorSourceSetEnabled{}, *monitorSourceSetPriority{};
+    int monitorSourceOriginalPriority{};
+    bool monitorSourceActivated{};
+    uint64_t monitorOriginalSceneMask{}, monitorAppliedSceneMask{};
+
+    void SetMonitorActor(UnityIl2CppBridge& il, void* actor) {
+        auto* target = monitorVirtualActor ? il.gcTarget(monitorVirtualActor) : nullptr;
+        if (!target || !monitorGetActor || !monitorSetActor || il.Invoke(monitorGetActor, target) == actor) return;
+        void* args[]{actor};
+        il.InvokeSetter(monitorSetActor, target, args);
+        auto* targetOwner = il.Invoke(il.mComponentGetGo, target);
+        auto* goClass = il.FindClass("UnityEngine", "GameObject");
+        auto* activeSelf = goClass ? il.classGetMethod(goClass, "get_activeSelf", 0) : nullptr;
+        auto* setActive = goClass ? il.classGetMethod(goClass, "SetActive", 1) : nullptr;
+        if (targetOwner && activeSelf && setActive) {
+            bool active = actor != nullptr;
+            void* activeArgs[]{&active};
+            if (active && !il.ReadBool(activeSelf, targetOwner))
+                monitorActivatedVirtualRoot = il.InvokeSetter(setActive, targetOwner, activeArgs);
+            else if (!active && monitorActivatedVirtualRoot) {
+                il.InvokeSetter(setActive, targetOwner, activeArgs);
+                monitorActivatedVirtualRoot = false;
+            }
+        }
+        auto* source = monitorSourceCamera ? il.gcTarget(monitorSourceCamera) : nullptr;
+        if (source && monitorSourceSetEnabled && monitorSourceSetPriority) {
+            bool enable = actor != nullptr;
+            void* enableArgs[]{&enable};
+            int priority = enable ? -1000 : monitorSourceOriginalPriority;
+            void* priorityArgs[]{&priority};
+            if (enable && !monitorSourceActivated) {
+                if (il.InvokeSetter(monitorSourceSetPriority, source, priorityArgs))
+                    monitorSourceActivated = il.InvokeSetter(monitorSourceSetEnabled, source, enableArgs);
+            } else if (!enable && monitorSourceActivated) {
+                il.InvokeSetter(monitorSourceSetEnabled, source, enableArgs);
+                il.InvokeSetter(monitorSourceSetPriority, source, priorityArgs);
+                monitorSourceActivated = false;
+            }
+        }
+        auto* camera = monitorCamera ? il.gcTarget(monitorCamera) : nullptr;
+        auto* owner = actor ? il.Invoke(il.mComponentGetGo, actor) : nullptr;
+        if (!camera || !il.mCameraGetOverride || !il.mCameraSetOverride) return;
+        auto current = il.ReadValue<uint64_t>(il.mCameraGetOverride, camera);
+        if (monitorAppliedSceneMask && current == monitorAppliedSceneMask) {
+            void* restore[]{&monitorOriginalSceneMask};
+            il.InvokeSetter(il.mCameraSetOverride, camera, restore);
+            current = monitorOriginalSceneMask;
+        }
+        monitorAppliedSceneMask = 0;
+        if (!owner || !il.mObjectSceneMask || !il.mCameraSceneMask) return;
+        auto mask = il.ReadValue<uint64_t>(il.mCameraSceneMask, camera) |
+            il.ReadValue<uint64_t>(il.mObjectSceneMask, owner);
+        void* apply[]{&mask};
+        if (mask && il.InvokeSetter(il.mCameraSetOverride, camera, apply)) {
+            monitorOriginalSceneMask = current;
+            monitorAppliedSceneMask = mask;
+        }
+    }
+    int focusVolumeScene{};
+    ULONGLONG nextFocusVolumeProbe{};
+    void* focusVolumeClass{};
+    uint64_t cameraRenderWrites{};
+    uint64_t cameraPoseSamples{};
+    std::atomic<uint64_t> stageRenderFrames{};
+    int lastStageRenderFrame{-1};
+    int cameraShot{-1};
+    const char* cameraFailure{};
+    CameraPose currentCamera{};
+    CameraPose sampledBrainPose{}, sampledAuthoredPose{};
+    double cameraPoseSampleTime{};
+    const char* nativeHeightSource{"none"};
+    bool nativeHeightApplied{};
+    bool nativeHeightOnlyPose{};
+    struct NativeHeightBinding {
+        void *component{}, *originalVirtualActor{}, *originalActor{}, *actor{}, *setActor{}, *setVirtual{};
+        int slot{-1};
+    } nativeHeightBinding;
+    UnityIl2CppBridge* cameraBridge{};
+    std::atomic<DWORD> cameraThread{};
+    bool observingWrites{};
+    bool writingCamera{};
+    bool currentCameraValid{}, sampledAuthoredPoseValid{};
+    uint64_t actorSession{};
+    int discoveredScene{};
+    void* photoLetterboxTexture{};
+    void* photoOverlayRoot{};
+    ULONGLONG nextPhotoOverlayProbe{};
+    const char* letterboxParent = "unbound";
+    unsigned letterboxNativeSurfaces{};
+    unsigned probeTicks{};
+    bool handoffRequested{};
+    ULONGLONG cameraDeadline{};
+    StageSwingProbe swingProbe;
+    StageMotionBridge motionPhysics;
+    bool bindingValid{};
+    bool cameraBound{};
+
+    static std::wstring Name(UnityIl2CppBridge& il, void* object) {
+        return LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, object));
+    }
+
+    template<class Visitor>
+    static void Visit(UnityIl2CppBridge& il, void* klass, int scene, Visitor visit, bool includeInactive = false) {
+        if (!klass) return;
+        void* args[]{il.typeGetObject(il.classGetType(klass)), &includeInactive};
+        auto* list = args[0] ? il.Invoke(il.mFindObjectsOfType, nullptr, args) : nullptr;
+        auto* pin = list ? il.gcNew(list, true) : nullptr;
+        if (!pin) return;
+        auto** items = reinterpret_cast<void**>(static_cast<char*>(list) + 32);
+        for (uintptr_t i = 0, count = il.arrayLength(list); i < count; ++i) {
+            auto* go = items[i] ? il.Invoke(il.mComponentGetGo, items[i]) : nullptr;
+            if (go && (!scene || il.ReadSceneHandle(go) == scene)) visit(items[i], go);
+        }
+        il.gcFree(pin);
+    }
+
+    bool Evaluate(UnityIl2CppBridge& il, void* director, double time) {
+        void* args[]{&time};
+        return director && il.InvokeSetter(setTime, director, args) && il.InvokeSetter(evaluate, director, nullptr);
+    }
+
+    bool EvaluateStageActors(UnityIl2CppBridge& il, void* director, double time,
+                             bool traceFirst, GbbContext context, const std::wstring& pluginsDir,
+                             bool timeAlreadySet = false) {
+        void* args[]{&time};
+        const bool ready = director && (timeAlreadySet || il.InvokeSetter(setTime, director, args));
+        if (ready && traceFirst) firstEvaluation.Begin(il, context, pluginsDir);
+        const bool evaluated = ready && il.InvokeSetter(evaluate, director, nullptr);
+        if (traceFirst) firstEvaluation.Finish(il, evaluated);
+        return evaluated;
+    }
+
+    void ClearActors(UnityIl2CppBridge& il) {
+        for (const auto& actor : actors) {
+            il.gcFree(actor.player);
+            if (actor.root) il.gcFree(actor.root);
+            if (actor.movementRoot) il.gcFree(actor.movementRoot);
+            if (actor.head) il.gcFree(actor.head);
+            if (actor.controller) il.gcFree(actor.controller);
+            if (actor.animation) il.gcFree(actor.animation);
+            for (auto* eye : actor.eyes) if (eye) il.gcFree(eye);
+            if (actor.rightHand) il.gcFree(actor.rightHand);
+            if (actor.leftHand) il.gcFree(actor.leftHand);
+            if (actor.seatPelvis) il.gcFree(actor.seatPelvis);
+        }
+        actors.clear();
+    }
+
+    void RestoreSweat(UnityIl2CppBridge& il) {
+        activeSweat = -1.f;
+        auto* target = sweatTarget ? il.gcTarget(sweatTarget) : nullptr;
+        void* aliveArgs[]{target};
+        if (target && il.ReadValue<bool>(objectAlive, nullptr, false, aliveArgs)) {
+            void* args[]{&previousSweat};
+            il.InvokeSetter(sweatSet, target, args);
+        }
+        Release(il, sweatTarget);
+    }
+
+    static void Release(UnityIl2CppBridge& il, void*& handle) {
+        if (handle) il.gcFree(handle);
+        handle = nullptr;
+    }
+
+    bool ActorObjectAlive(UnityIl2CppBridge& il, void* object) const {
+        void* args[]{object};
+        return object && objectAlive && il.ReadValue<bool>(objectAlive, nullptr, false, args);
+    }
+
+    void ReleaseActorRig(UnityIl2CppBridge& il, ActorRigLease& lease) {
+        auto* effector = lease.effector ? il.gcTarget(lease.effector) : nullptr;
+        if (ActorObjectAlive(il, effector)) {
+            if (lease.photographyGazeLeased && photographyGazeEnabledField)
+                writeField(effector, photographyGazeEnabledField, &lease.photographyGazeEnabled);
+            if (actorEyeWeight && std::isfinite(lease.eyeWeight))
+                writeField(effector, actorEyeWeight, &lease.eyeWeight);
+        }
+        Release(il, lease.effector);
+        auto* controller = lease.eyeCorrectionController ? il.gcTarget(lease.eyeCorrectionController) : nullptr;
+        if (ActorObjectAlive(il, controller) && std::isfinite(lease.eyeCorrectionWeight)) {
+            void* args[]{&lease.eyeCorrectionWeight};
+            il.InvokeSetter(setEyeCorrection, controller, args);
+        }
+        Release(il, lease.eyeCorrectionController);
+        auto* lookAt = lease.lookAtController ? il.gcTarget(lease.lookAtController) : nullptr;
+        if (ActorObjectAlive(il, lookAt)) {
+            void* args[]{&lease.lookAtAutoDisabled};
+            il.InvokeSetter(setDisableLookAtAuto, lookAt, args);
+        }
+        Release(il, lease.lookAtController);
+        lease = {};
+    }
+
+    void HoldPhotographyLookAt(UnityIl2CppBridge& il, ActorRigLease& lease, void* actor) {
+        if (!lookAtControllerType || !lookAtActor || !getDisableLookAtAuto || !setDisableLookAtAuto) return;
+        auto* target = lease.lookAtController ? il.gcTarget(lease.lookAtController) : nullptr;
+        if (!ActorObjectAlive(il, target)) {
+            Release(il, lease.lookAtController);
+            if (lease.lookAtSearched) return;
+            lease.lookAtSearched = true;
+            bool ambiguous{};
+            Visit(il, lookAtControllerType, 0, [&](void* controller, void*) {
+                if (il.Invoke(lookAtActor, controller) != actor) return;
+                ambiguous |= target && target != controller;
+                target = controller;
+            });
+            if (!target || ambiguous) return;
+            lease.lookAtAutoDisabled = il.ReadBool(getDisableLookAtAuto, target);
+            lease.lookAtController = il.gcNew(target, false);
+            if (!lease.lookAtController) return;
+        }
+        if (!il.ReadBool(getDisableLookAtAuto, target)) {
+            bool disabled = true;
+            void* args[]{&disabled};
+            il.InvokeSetter(setDisableLookAtAuto, target, args);
+        }
+    }
+
+    void PrepareActorRigs(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected, bool stagePupils) {
+        for (size_t slot = 0; slot < selected.size(); ++slot) {
+            auto& lease = actorRigLeases[slot];
+            if (lease.id != selected[slot]) ReleaseActorRig(il, lease);
+            if (!selected[slot]) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == selected[slot];
+            });
+            if (actor == actors.end() || !actor->controller) continue;
+            auto* controller = il.gcTarget(actor->controller);
+            if (!ActorObjectAlive(il, controller)) continue;
+            // The existing actor rig owns its native Swing initialization.
+            lease.id = selected[slot];
+            if (!stagePupils) {
+                if (lease.effector || lease.eyeCorrectionController || lease.lookAtSearched) ReleaseActorRig(il, lease);
+                lease.id = selected[slot];
+                continue;
+            }
+            if (!actorEyeWeight && !photographyGazeEnabledField && !getEyeCorrection) {
+                HoldPhotographyLookAt(il, lease, controller);
+                continue;
+            }
+            auto* effector = il.Invoke(getActorEffector, controller);
+            if (!effector && actor->animation)
+                effector = il.Invoke(getAnimationEffector, il.gcTarget(actor->animation));
+            auto* effectorClass = effector ? actorObjectClass(effector) : nullptr;
+            const bool hasEyeWeight = effectorClass && actorEyeWeight &&
+                actorClassAssignable(actorEyeEffectorClass, effectorClass);
+            const bool photographyGaze = effectorClass && photographyGazeEnabledField &&
+                actorClassAssignable(photographyGazeClass, effectorClass);
+            if ((!hasEyeWeight && !photographyGaze) || !ActorObjectAlive(il, effector)) effector = nullptr;
+            if (lease.effector && il.gcTarget(lease.effector) != effector) {
+                ReleaseActorRig(il, lease);
+                lease.id = selected[slot];
+            }
+            if (getEyeCorrection && setEyeCorrection) {
+                float correction = il.ReadValue<float>(getEyeCorrection, controller, NAN);
+                if (std::isfinite(correction)) {
+                    if (!lease.eyeCorrectionController) {
+                        lease.eyeCorrectionController = il.gcNew(controller, false);
+                        lease.eyeCorrectionWeight = correction;
+                    }
+                    if (lease.eyeCorrectionController && correction != 0.f) {
+                        float zero = 0.f;
+                        void* args[]{&zero};
+                        il.InvokeSetter(setEyeCorrection, controller, args);
+                    }
+                }
+            }
+            HoldPhotographyLookAt(il, lease, controller);
+            if (!effector) continue;
+            float weight = NAN;
+            if (hasEyeWeight) readField(effector, actorEyeWeight, &weight);
+            if (!photographyGaze && !std::isfinite(weight)) continue;
+            bool gazeEnabled = false;
+            if (photographyGaze) readField(effector, photographyGazeEnabledField, &gazeEnabled);
+            if (!lease.effector) {
+                lease.effector = il.gcNew(effector, false);
+                if (!lease.effector) continue;
+                lease.eyeWeight = weight;
+                lease.photographyGazeLeased = photographyGaze;
+                lease.photographyGazeEnabled = gazeEnabled;
+            }
+            // The photography effector recalculates eye weight on Update.
+            if (gazeEnabled) {
+                bool disabled = false;
+                writeField(effector, photographyGazeEnabledField, &disabled);
+            }
+            if (std::isfinite(weight) && weight != 0.f) {
+                float zero = 0.f;
+                writeField(effector, actorEyeWeight, &zero);
+            }
+        }
+    }
+
+    static Quat ComposeRotation(const Quat& lhs, const Quat& rhs) {
+        const auto [x,y,z,w] = lhs;
+        const auto [a,b,c,d] = rhs;
+        return {w*a+x*d+y*c-z*b, w*b-x*c+y*d+z*a,
+                w*c+x*b-y*a+z*d, w*d-x*a-y*b-z*c};
+    }
+
+    void RestoreRailLegs(UnityIl2CppBridge& il) {
+        for (auto& entry : railLegRotations) {
+            if (!entry.bone) continue;
+            if (auto* bone = il.gcTarget(entry.bone)) {
+                const auto rotation = il.ReadValue<Quat>(railGetLocalRotation, bone);
+                if (SamePlacement({}, rotation, {}, entry.applied)) {
+                    void* args[]{entry.original.data()};
+                    il.InvokeSetter(railSetLocalRotation, bone, args);
+                }
+            }
+            il.gcFree(entry.bone);
+            entry = {};
+        }
+    }
+
+    void ApplyRailLegs(UnityIl2CppBridge& il, int actorId, double seconds, const Vec& alignment) {
+        const bool rail = EndlessDanceLateRailShot(seconds);
+        const bool stairs = EndlessDanceLateStairShot(seconds);
+        if (!endlessDancePlacement || (!rail && !stairs) || !actorId) return;
+        const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == actorId; });
+        if (actor == actors.end() || !actor->root) return;
+        auto* animatorClass = il.FindClass("UnityEngine", "Animator");
+        auto* gameObjectClass = il.FindClass("UnityEngine", "GameObject");
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        if (!animatorClass || !gameObjectClass || !transform) return;
+        auto* findAnimator = il.FindMethodWithParams(gameObjectClass, "GetComponentInChildren", 1, "System.Type");
+        auto* getBone = il.FindMethodWithParams(animatorClass, "GetBoneTransform", 1, "HumanBodyBones");
+        railGetLocalRotation = il.classGetMethod(transform, "get_localRotation", 0);
+        railSetLocalRotation = il.classGetMethod(transform, "set_localRotation", 1);
+        railSetWorldRotation = il.classGetMethod(transform, "set_rotation", 1);
+        if (!findAnimator || !getBone || !railGetLocalRotation || !railSetLocalRotation ||
+            !railSetWorldRotation || !getPosition || !getRotation) return;
+        auto* animatorType = il.typeGetObject(il.classGetType(animatorClass));
+        auto* root = il.gcTarget(actor->root);
+        auto* owner = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
+        void* findArgs[]{animatorType};
+        auto* animator = owner && animatorType ? il.Invoke(findAnimator, owner, findArgs) : nullptr;
+        if (!animator) return;
+        auto* quaternion = il.FindClass("UnityEngine", "Quaternion");
+        auto* fromTo = quaternion ? il.classGetMethod(quaternion, "FromToRotation", 2) : nullptr;
+        const auto rotate = [&](size_t index, void* bone, Quat world) {
+            auto* handle = il.gcNew(bone, false);
+            if (!handle) return false;
+            const auto original = il.ReadValue<Quat>(railGetLocalRotation, bone);
+            void* args[]{world.data()};
+            if (original != Quat{} && world != Quat{} && il.InvokeSetter(railSetWorldRotation, bone, args)) {
+                railLegRotations[index] = {handle, original, il.ReadValue<Quat>(railGetLocalRotation, bone)};
+                return true;
+            }
+            il.gcFree(handle);
+            return false;
+        };
+        const auto face = [&](size_t index, void* bone, Vec from, Vec to) {
+            const float fromLength = LegDot(from, from), toLength = LegDot(to, to);
+            if (!(fromLength > 0.000001f && toLength > 0.000001f) ||
+                !std::isfinite(fromLength) || !std::isfinite(toLength)) return false;
+            void* args[]{from.data(), to.data()};
+            const auto delta = il.ReadValue<Quat>(fromTo, nullptr, {}, args);
+            const auto world = il.ReadValue<Quat>(getRotation, bone);
+            return delta != Quat{} && world != Quat{} && rotate(index, bone, ComposeRotation(delta, world));
+        };
+        constexpr int humanLegBones[2][4]{{1, 3, 5, 19}, {2, 4, 6, 20}};
+        for (size_t side = 0; side < 2; ++side) {
+            EndlessDanceLeg leg{};
+            std::array<void*, 4> bones{};
+            for (size_t joint = 0; joint < leg.size(); ++joint) {
+                int id = humanLegBones[side][joint];
+                void* boneArgs[]{&id};
+                auto* bone = il.Invoke(getBone, animator, boneArgs);
+                bones[joint] = bone;
+                auto& position = leg[joint];
+                position = bone ? il.ReadValue<Vec>(getPosition, bone, {NAN, NAN, NAN}) : Vec{NAN, NAN, NAN};
+                for (size_t axis = 0; axis < position.size(); ++axis) position[axis] -= alignment[axis];
+            }
+            const size_t first = side * 3;
+            if (rail) {
+                const float pitch = EndlessDanceRailPitch(leg);
+                if (!bones[0] || pitch == 0.f) continue;
+                const auto world = il.ReadValue<Quat>(getRotation, bones[0]);
+                if (world != Quat{})
+                    rotate(first, bones[0], ComposeRotation(
+                        {std::sin(pitch * 0.5f), 0.f, 0.f, std::cos(pitch * 0.5f)}, world));
+                continue;
+            }
+            if (!fromTo || !bones[0] || !bones[1] || !bones[2]) continue;
+            const float lift = EndlessDanceStairLift(leg);
+            Vec knee{}, ankle{};
+            if (lift == 0.f || !EndlessDanceRaisedKnee(leg, lift, knee, ankle)) continue;
+            const auto shoeRotation = il.ReadValue<Quat>(getRotation, bones[2]);
+            if (shoeRotation == Quat{} ||
+                !face(first, bones[0], LegDifference(leg[1], leg[0]), LegDifference(knee, leg[0]))) continue;
+            const auto currentKnee = il.ReadValue<Vec>(getPosition, bones[1], {NAN, NAN, NAN});
+            const auto currentAnkle = il.ReadValue<Vec>(getPosition, bones[2], {NAN, NAN, NAN});
+            if (!face(first + 1, bones[1], LegDifference(currentAnkle, currentKnee), LegDifference(ankle, knee))) {
+                auto& entry = railLegRotations[first];
+                void* args[]{entry.original.data()};
+                if (il.InvokeSetter(railSetLocalRotation, bones[0], args)) {
+                    il.gcFree(entry.bone);
+                    entry = {};
+                }
+                continue;
+            }
+            rotate(first + 2, bones[2], shoeRotation);
+
+        }
+    }
+
+    static bool SamePlacement(const Vec& a, const Quat& aq, const Vec& b, const Quat& bq) {
+        float distanceSquared = 0.f, dot = 0.f;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const float delta = a[i] - b[i];
+            distanceSquared += delta * delta;
+        }
+        for (size_t i = 0; i < aq.size(); ++i) dot += aq[i] * bq[i];
+        return distanceSquared <= 0.00000001f && std::abs(dot) >= 0.9999999f;
+    }
+
+    static bool SameScale(const Vec& a, const Vec& b) {
+        return std::abs(a[0] - b[0]) < .00001f &&
+            std::abs(a[1] - b[1]) < .00001f && std::abs(a[2] - b[2]) < .00001f;
+    }
+
+    bool RestoreActorProportion(UnityIl2CppBridge& il, PlacementLease& lease) {
+        auto* bone = lease.proportionBone ? il.gcTarget(lease.proportionBone) : nullptr;
+        bool restored = false;
+        if (bone && ActorObjectAlive(il, bone)) {
+            const auto current = il.ReadValue<Vec>(getBoneLocalScale, bone, {NAN, NAN, NAN});
+            if (SameScale(current, lease.writtenBoneScale) && !SameScale(current, lease.originalBoneScale)) {
+                void* args[]{lease.originalBoneScale.data()};
+                restored = il.InvokeSetter(setBoneLocalScale, bone, args);
+            }
+        }
+        Release(il, lease.proportionBone);
+        lease.proportionFactor = 1.f;
+        return restored;
+    }
+
+    void ApplyActorProportion(UnityIl2CppBridge& il, const Actor& actor, float weight,
+                              const Quat& placementRotation, PlacementLease& lease) {
+        lease.proportionPlacementOffset = {};
+        auto* hips = actor.seatPelvis ? il.gcTarget(actor.seatPelvis) : nullptr;
+        auto* bone = hips && proportionGetParent ? il.Invoke(proportionGetParent, hips) : nullptr;
+        // Scale above Hips so both the animated translation and the rig share the same factor.
+        // Keep this inside the body hierarchy, below the actor's stage placement root.
+        if (weight <= 0.f || !bone || bone == il.gcTarget(actor.root) ||
+            !getBoneLocalScale || !getBoneWorldScale || !setBoneLocalScale) {
+            RestoreActorProportion(il, lease);
+            return;
+        }
+        if (lease.proportionBone && il.gcTarget(lease.proportionBone) != bone)
+            RestoreActorProportion(il, lease);
+        const auto local = il.ReadValue<Vec>(getBoneLocalScale, bone, {NAN, NAN, NAN});
+        const auto world = il.ReadValue<Vec>(getBoneWorldScale, hips, {NAN, NAN, NAN});
+        const auto [lo, hi] = std::minmax_element(world.begin(), world.end());
+        if (!(std::isfinite(*lo) && std::isfinite(*hi) && *lo > 0.f && *hi <= *lo * 1.02f) ||
+            !std::all_of(local.begin(), local.end(), [](float value) { return std::isfinite(value) && value > 0.f; })) {
+            RestoreActorProportion(il, lease);
+            return;
+        }
+        const bool ownsCurrent = lease.proportionBone && SameScale(local, lease.writtenBoneScale);
+        const float inheritedFactor = ownsCurrent ? lease.proportionFactor : 1.f;
+        const float worldScale = (world[0] + world[1] + world[2]) / (3.f * inheritedFactor);
+        const float factor = actorProportion.Factor(actor.humanScale, worldScale, weight);
+        if (!lease.proportionBone) lease.proportionBone = il.gcNew(bone, false);
+        if (!lease.proportionBone) return;
+        if (!ownsCurrent) {
+            lease.originalBoneScale = lease.writtenBoneScale = local;
+            lease.proportionFactor = 1.f;
+        }
+        // Preserve the authored X/Z through the Stage placement, leaving Hips owned by the Animator.
+        const Vec invalid{NAN, NAN, NAN};
+        const auto originalWorld = il.ReadValue<Vec>(getPosition, hips, invalid);
+        auto next = lease.originalBoneScale;
+        for (auto& value : next) value *= factor;
+        void* args[]{next.data()};
+        if (SameScale(local, next) || il.InvokeSetter(setBoneLocalScale, bone, args)) {
+            lease.writtenBoneScale = next;
+            lease.proportionFactor = factor;
+            if (factor == 1.f) return;
+            const auto scaledWorld = il.ReadValue<Vec>(getPosition, hips, invalid);
+            const auto sampledRotation = il.ReadValue<Quat>(getRotation, il.gcTarget(lease.root));
+            if (sampledRotation == Quat{}) return;
+            const auto [x, y, z, w] = sampledRotation;
+            const auto toPlacement = ComposeRotation(placementRotation, {-x, -y, -z, w});
+            const auto [rx, ry, rz, rw] = toPlacement;
+            const Quat sampledOffset{originalWorld[0] - scaledWorld[0],
+                originalWorld[1] - scaledWorld[1], originalWorld[2] - scaledWorld[2], 0.f};
+            const auto offset = ComposeRotation(ComposeRotation(toPlacement, sampledOffset), {-rx, -ry, -rz, rw});
+            if (std::isfinite(offset[0]) && std::isfinite(offset[2]))
+                lease.proportionPlacementOffset = {offset[0], 0.f, offset[2]};
+        }
+    }
+
+    void ReleasePlacement(UnityIl2CppBridge& il, PlacementLease& lease, bool resetPhysics = true) {
+        auto* root = lease.root ? il.gcTarget(lease.root) : nullptr;
+        bool changed = RestoreActorProportion(il, lease);
+        if (lease.hasLastPosition && ActorObjectAlive(il, root)) {
+            const auto position = il.ReadValue<Vec>(getPosition, root, {NAN, NAN, NAN});
+            const auto rotation = il.ReadValue<Quat>(getRotation, root);
+            if (SamePlacement(position, rotation, lease.lastPosition, lease.lastRotation) &&
+                !SamePlacement(position, rotation, lease.position, lease.rotation)) {
+                void* pose[]{lease.position.data(), lease.rotation.data()};
+                changed |= il.InvokeSetter(setPose, root, pose);
+            }
+        }
+        if (changed && resetPhysics && root) {
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == lease.id && value.actorsAdded && value.root && il.gcTarget(value.root) == root;
+            });
+            if (actor != actors.end()) ResetActorPhysics(il, *actor);
+        }
+        Release(il, lease.root);
+        lease = {};
+    }
+
+    void ApplyPlacement(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected, double seconds,
+                        const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment,
+                        bool beforeSample, bool firstSample, PlacementLeases* incomingLeases = nullptr,
+                        bool physicsPrepared = false) {
+        auto& leases = incomingLeases ? *incomingLeases : placementLeases;
+        const auto proportionForSlot = [&](size_t slot) {
+            return actorProportionEnabled && actorProportion.Ready() &&
+                (proportionAllSlots || static_cast<int>(slot) == actorProportion.slot);
+        };
+        const auto wanted = [&](size_t slot) {
+            const auto& setting = settings[slot];
+            return selected[slot] && (proportionForSlot(slot) || (setting.followLayout && layout.Has(slot)) ||
+                setting.offset != Vec{} || setting.yaw != 0);
+        };
+        for (size_t slot = 0; slot < selected.size(); ++slot) {
+            auto& lease = leases[slot];
+            if (!wanted(slot) || lease.id != selected[slot]) ReleasePlacement(il, lease);
+        }
+        if (!PlacementReady()) return;
+        for (size_t slot = 0; slot < selected.size(); ++slot) {
+            if (!wanted(slot)) continue;
+            auto& lease = leases[slot];
+            const auto& setting = settings[slot];
+            const bool follow = setting.followLayout && layout.Has(slot);
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& v) { return v.id == selected[slot]; });
+            if (actor == actors.end() || !actor->root) continue;
+            const float proportionWeight = proportionForSlot(slot) ? actorProportion.Weight(seconds) : 0.f;
+            if (beforeSample && !firstSample && !actor->actorsAdded &&
+                proportionWeight == 0.f && !lease.proportionBone) continue;
+            auto* root = il.gcTarget(actor->root);
+            void* aliveArgs[]{root};
+            if (!root || !il.ReadValue<bool>(objectAlive, nullptr, false, aliveArgs)) continue;
+            if (lease.root && il.gcTarget(lease.root) != root) ReleasePlacement(il, lease);
+            if (!lease.root) {
+                const auto rotation = il.ReadValue<Quat>(getRotation, root);
+                const auto position = il.ReadValue<Vec>(getPosition, root, {NAN, NAN, NAN});
+                if (!std::all_of(position.begin(), position.end(), [](float v) { return std::isfinite(v); }) ||
+                    rotation == Quat{}) continue;
+                auto* handle = il.gcNew(root, false);
+                if (!handle) continue;
+                lease = {selected[slot], handle, position, rotation};
+            }
+            // Sample Humanoid motion at its original rig scale, then normalize the output.
+            if (beforeSample) {
+                RestoreActorProportion(il, lease);
+                if (proportionWeight <= 0.f) lease.proportionPlacementOffset = {};
+            }
+            auto position = lease.position;
+            auto rotation = lease.rotation;
+            Vec angles{0, setting.yaw, 0};
+            if (follow) {
+                const auto values = layout.Sample(slot, seconds);
+                for (size_t axis = 0; axis < 3; ++axis) {
+                    position[axis] = values[axis] + alignment[axis];
+                    angles[axis] += values[3 + axis];
+                }
+            }
+            if (follow || setting.yaw != 0) {
+                void* args[]{angles.data()};
+                const auto adjustment = il.ReadValue<Quat>(eulerMethod, nullptr, {}, args);
+                if (adjustment == Quat{}) continue;
+                if (follow) rotation = adjustment;
+                else {
+                    rotation = ComposeRotation(adjustment, lease.rotation);
+                }
+            }
+            if (!beforeSample) ApplyActorProportion(il, *actor, proportionWeight, rotation, lease);
+            for (size_t axis = 0; axis < 3; ++axis)
+                position[axis] += setting.offset[axis] + lease.proportionPlacementOffset[axis];
+            if (!std::all_of(position.begin(), position.end(), [](float v) { return std::isfinite(v); })) continue;
+            const auto currentPosition = il.ReadValue<Vec>(getPosition, root, {NAN, NAN, NAN});
+            const auto currentRotation = il.ReadValue<Quat>(getRotation, root);
+            if (!SamePlacement(currentPosition, currentRotation, position, rotation)) {
+                void* args[]{position.data(), rotation.data()};
+                if (!il.InvokeSetter(setPose, root, args)) continue;
+            }
+            if (!beforeSample) {
+                if (!incomingLeases && !physicsPrepared && actor->actorsAdded &&
+                    actorPhysicsHandoffs[slot] == PhysicsHandoff::Initialized) {
+                    bool teleported = firstSample;
+                    if (!teleported && lease.hasLastPosition) {
+                        const float dx = position[0] - lease.lastPosition[0];
+                        const float dy = position[1] - lease.lastPosition[1];
+                        const float dz = position[2] - lease.lastPosition[2];
+                        teleported = (dx * dx + dy * dy + dz * dz) > 2.25f;
+                    }
+                    if (teleported) actorPhysicsHandoffs[slot] = PhysicsHandoff::Pending;
+                }
+                lease.lastPosition = position;
+                lease.lastRotation = rotation;
+                lease.hasLastPosition = true;
+            }
+        }
+    }
+
+    void CancelPhotographyPreparation(UnityIl2CppBridge& il) {
+        if (preparingCast == std::array<int, nativeActorSlots>{}) return;
+        for (auto& lease : preparingPlacements) ReleasePlacement(il, lease);
+        for (auto& settling : settlingPhotography) settling.Clear(il);
+        preparingCast = {};
+        photographyPlayback.ReleaseUnselected(il, bound);
+    }
+
+    PhotographyPreparation PreparePhotographyPlacement(UnityIl2CppBridge& il,
+            const std::array<int, nativeActorSlots>& incoming, double seconds,
+            const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment) {
+        if (incoming != preparingCast || settings != preparingSettings || alignment != preparingAlignment)
+            CancelPhotographyPreparation(il);
+        if (incoming == std::array<int, nativeActorSlots>{}) return PhotographyPreparation::Ready;
+
+        if (preparingCast == std::array<int, nativeActorSlots>{}) {
+            preparingCast = incoming;
+            preparingSettings = settings;
+            preparingAlignment = alignment;
+            for (size_t slot = 0; slot < incoming.size(); ++slot) {
+                if (!incoming[slot]) continue;
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                    return value.id == incoming[slot];
+                });
+                auto* player = actor != actors.end() && actor->player ? il.gcTarget(actor->player) : nullptr;
+                auto* root = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+                if (!root || !StagePhotographyPlayback::IsPlaying(il, player) ||
+                    !settlingPhotography[slot].Capture(il, root)) {
+                    swingOriginStatus = "photography_physics_unavailable";
+                    return PhotographyPreparation::Failed;
+                }
+                photographyPlayback.Remember(il, actor->id, player, root);
+            }
+            // Use the same placement calculation as the final Live sample.
+            // A slot with authored placement disabled is already at its
+            // requested photography origin.
+            ApplyPlacement(il, incoming, seconds, settings, alignment, false, true, &preparingPlacements);
+            for (size_t slot = 0; slot < incoming.size(); ++slot) {
+                if (!incoming[slot]) continue;
+                const auto& setting = settings[slot];
+                const bool moves = (setting.followLayout && layout.Has(slot)) ||
+                    setting.offset != Vec{} || setting.yaw != 0;
+                if (moves && !preparingPlacements[slot].hasLastPosition) {
+                    swingOriginStatus = "photography_placement_unavailable";
+                    return PhotographyPreparation::Failed;
+                }
+            }
+            photographyDeadline = GetTickCount64() + 2400;
+            swingOriginStatus = "settling_in_photography";
+            return PhotographyPreparation::Waiting;
+        }
+
+        bool stable = true;
+        const int frame = il.ReadValue<int>(faceProbeFrame, nullptr, -1);
+        for (size_t slot = 0; slot < incoming.size(); ++slot) {
+            if (!incoming[slot]) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == incoming[slot];
+            });
+            if (actor == actors.end() || !actor->player ||
+                !StagePhotographyPlayback::IsPlaying(il, il.gcTarget(actor->player))) {
+                swingOriginStatus = "photography_physics_unavailable";
+                return PhotographyPreparation::Failed;
+            }
+            stable &= settlingPhotography[slot].Sample(il, frame);
+        }
+        if (!stable) {
+            if (GetTickCount64() < photographyDeadline) return PhotographyPreparation::Waiting;
+            swingOriginStatus = "photography_settle_timeout";
+            return PhotographyPreparation::Failed;
+        }
+
+        for (size_t slot = 0; slot < incoming.size(); ++slot) {
+            settlingPhotography[slot].Clear(il);
+            if (!preparingPlacements[slot].root) continue;
+            ReleasePlacement(il, placementLeases[slot]);
+            placementLeases[slot] = std::exchange(preparingPlacements[slot], {});
+        }
+        preparingCast = {};
+        swingOriginStatus = "photography_placement_settled";
+        return PhotographyPreparation::Ready;
+    }
+
+    void ClearLiveFace(UnityIl2CppBridge& il, LiveFace& face) {
+        if (auto* model = face.model ? il.gcTarget(face.model) : nullptr) {
+            if (ActorObjectAlive(il, model)) {
+                for (const auto& weight : face.weights)
+                    if (std::abs(headHold.ReadFaceWeight(il, model, weight.index) - weight.sampled) <= 0.001f)
+                        headHold.ApplyFaceWeight(il, model, weight.index, weight.saved);
+            }
+            il.gcFree(face.model);
+        }
+        face = {};
+    }
+
+    void UpdateLiveFaces(UnityIl2CppBridge& il, double seconds) {
+        for (size_t slot = 0; slot < liveFaces.size(); ++slot) {
+            auto& face = liveFaces[slot];
+            const auto* curves = actorFaceVariants.ActiveFace(slot);
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& a) {
+                return a.id == bound[slot] && a.root;
+            });
+            if (!curves || actor == actors.end()) {
+                ClearLiveFace(il, face);
+                continue;
+            }
+            if (!face.model || face.actor != actor->id || face.curves != curves) {
+                ClearLiveFace(il, face);
+                auto* model = headHold.FindFaceModel(il, il.gcTarget(actor->root));
+                if (const int count = headHold.FaceWeightCount(il, model); count > 0) {
+                    face.model = il.gcNew(model, false);
+                    if (!face.model) continue;
+                    face.actor = actor->id;
+                    face.curves = curves;
+                    for (const auto& [index, curve] : *curves) {
+                        const float saved = index < count ? headHold.ReadFaceWeight(il, model, index) : NAN;
+                        if (std::isfinite(saved)) face.weights.push_back({index, saved, saved});
+                    }
+                }
+            }
+            const auto* begin = curves->data();
+            const auto* end = begin + curves->size();
+            for (auto& weight : face.weights) {
+                begin = std::lower_bound(begin, end, weight.index,
+                    [](const auto& curve, int index) { return curve.first < index; });
+                weight.sampled = begin->second.Sample(seconds);
+            }
+        }
+    }
+
+    void ApplyLiveFaces(UnityIl2CppBridge& il, int actor = 0) {
+        for (const auto& face : liveFaces) {
+            if (!face.model || (actor && actor != face.actor)) continue;
+            auto* model = il.gcTarget(face.model);
+            if (!ActorObjectAlive(il, model)) continue;
+            for (const auto& weight : face.weights)
+                if (std::isfinite(weight.sampled))
+                    headHold.ApplyFaceWeight(il, model, weight.index, weight.sampled);
+        }
+    }
+
+    void UpdateVirtualActorEffect(UnityIl2CppBridge& il) {
+        virtualActorEffectDirty = false;
+        if (!virtualActorEffectEnabled || !useVirtualActorEffect) {
+            virtualActorEffect.Restore(il);
+            return;
+        }
+        const auto actor = std::find_if(actors.begin(), actors.end(),
+            [&](const Actor& value) { return bindingValid && bound[1] && value.id == bound[1]; });
+        virtualActorEffect.Apply(il, actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr);
+    }
+
+    bool ConfigureActors(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected) {
+        auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
+        if (!director || !ActorReady() || !setBinding || !clearBinding) return false;
+        if (selected == bound && forceAuthoredMotion == boundAuthoredMotion && selectedFaces == boundFaces && nativeVocalFaces == boundVocalFaces && bindingValid &&
+            std::all_of(selected.begin(), selected.end(), [&](int id) { return !id || HasActor(id); })) return true;
+        lastActorSample.reset();
+        swingTime.CastChanged();
+        for (const auto& actor : actors) {
+            if (std::find(selected.begin(), selected.end(), actor.id) != selected.end())
+                photographyPlayback.Remember(il, actor.id, il.gcTarget(actor.player),
+                    actor.root ? il.gcTarget(actor.root) : nullptr);
+        }
+        motionPhysics.ClearForCast(il, selected);
+        il.Invoke(stop, director);
+        headHold.Clear(il);
+        for (auto& face : liveFaces) ClearLiveFace(il, face);
+        stageFace.Clear(il, headHold);
+        pupilControl.Clear(il);
+        for (auto& lease : actorRigLeases) ReleaseActorRig(il, lease);
+        bool ok = true;
+        for (size_t i = 0; i < tracks.size(); ++i) {
+            if (!ActorSlotReady(i)) {
+                ok &= selected[i] == 0;
+                continue;
+            }
+            auto* track = il.gcTarget(tracks[i]);
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == selected[i]; });
+            const bool useModelRig = actor != actors.end() && actor->actorsAdded && !forceAuthoredMotion[i];
+            ok &= actorFaceVariants.Select(il, i, {});
+            ok &= actorMotionVariants.Select(il, i, {});
+            ok &= actorRigMotions.Select(il, i, useModelRig);
+            if (actor != actors.end()) {
+                const auto delimiter = actor->label.find(L" | ");
+                auto character = actor->label.substr(0, delimiter);
+                const auto modelPrefix = character.find(L"chr_");
+                if (modelPrefix != std::wstring::npos && character.size() >= modelPrefix + 8)
+                    character = character.substr(modelPrefix + 4, 4);
+                ok &= actorMotionVariants.Select(il, i, character,
+                    !useModelRig && (selectedFaces[i] != L"auto" || nativeVocalFaces[i].empty()));
+                // A face variant is composed over the common motion and is only
+                // used where no slot-specific secondary-bone adaptation owns it.
+                if (actorRigMotions.Status(i) != std::string_view("model_rig")) {
+                    const auto& choice = selectedFaces[i];
+                    const auto& automatic = nativeVocalFaces[i].empty() ? character : nativeVocalFaces[i];
+                    ok &= actorFaceVariants.Select(il, i, choice == L"auto" ? automatic : choice);
+                }
+            }
+            if (actor == actors.end()) {
+                void* args[]{track};
+                ok &= il.InvokeSetter(clearBinding, director, args) && selected[i] == 0;
+            } else {
+                void* args[]{track, il.gcTarget(actor->player)};
+                ok &= args[1] && il.InvokeSetter(setBinding, director, args);
+            }
+        }
+        bindingValid = ok && (std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; }) || il.InvokeSetter(rebuild, director, nullptr));
+        for (size_t slot = 0; slot < selected.size(); ++slot) {
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == selected[slot] && value.actorsAdded;
+            });
+            if (!bindingValid || actor == actors.end()) actorPhysicsHandoffs[slot] = PhysicsHandoff::Idle;
+            else if (bound[slot] != selected[slot] || boundAuthoredMotion[slot] != forceAuthoredMotion[slot] ||
+                     actorPhysicsHandoffs[slot] == PhysicsHandoff::Idle)
+                actorPhysicsHandoffs[slot] = PhysicsHandoff::Pending;
+        }
+        bound = selected;
+        if (monitorVirtualActor) {
+            const auto actor = std::find_if(actors.begin(), actors.end(),
+                [&](const Actor& value) { return bindingValid && bound[0] && value.id == bound[0]; });
+            SetMonitorActor(il, actor != actors.end() && actor->controller ? il.gcTarget(actor->controller) : nullptr);
+        }
+        UpdateVirtualActorEffect(il);
+        boundAuthoredMotion = forceAuthoredMotion;
+        boundFaces = selectedFaces;
+        boundVocalFaces = nativeVocalFaces;
+        if (bindingValid) {
+            for (auto& lease : placementLeases) {
+                if (lease.id && std::find(selected.begin(), selected.end(), lease.id) == selected.end())
+                    ReleasePlacement(il, lease, false);
+            }
+            photographyPlayback.ReleaseUnselected(il, selected, [&](int id) {
+                const auto actor = std::find_if(actors.begin(), actors.end(),
+                    [&](const Actor& value) { return value.id == id; });
+                return actor != actors.end() && ResetActorPhysics(il, *actor) == PhysicsHandoff::Initialized;
+            });
+        }
+        return bindingValid;
+    }
+
+    PhysicsHandoff ResetActorPhysics(UnityIl2CppBridge& il, const Actor& actor) {
+        if (!actor.animation || !actor.root) return PhysicsHandoff::Unavailable;
+        auto* animation = il.gcTarget(actor.animation);
+        auto* root = il.gcTarget(actor.root);
+        if (!ActorObjectAlive(il, animation) || !ActorObjectAlive(il, root)) return PhysicsHandoff::Unavailable;
+        const actor_parameter_probe::Reflection reflect;
+        auto* rig = reflect.Object(animation, "_actorAnimationRig");
+        auto* rigAnimator = reflect.Object(rig, "_animator");
+        auto* animationClass = reflect.objectClass ? reflect.objectClass(animation) : nullptr;
+        auto* gameObject = il.FindClass("UnityEngine", "GameObject");
+        auto* animatorClass = il.FindClass("UnityEngine", "Animator");
+        auto* animatorType = animatorClass ? il.typeGetObject(il.classGetType(animatorClass)) : nullptr;
+        auto* getAnimator = il.FindMethodWithParams(gameObject, "GetComponentInChildren", 1, "System.Type");
+        auto* owner = il.Invoke(il.mComponentGetGo, root);
+        void* args[]{animatorType};
+        if (!rigAnimator || !owner || !getAnimator || !animatorType ||
+            il.Invoke(getAnimator, owner, args) != rigAnimator || !animationClass) return PhysicsHandoff::Unavailable;
+        auto* reset = il.classGetMethod(animationClass, "ResetDynamicSkin", 0);
+        auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
+        auto returnType = assembly ? reinterpret_cast<void*(*)(void*)>(
+            GetProcAddress(assembly, "il2cpp_method_get_return_type")) : nullptr;
+        auto* type = reset && returnType ? returnType(reset) : nullptr;
+        if (!type || !reflect.typeCode || reflect.typeCode(type) != 0x01) return PhysicsHandoff::Unavailable;
+        return il.InvokeSetter(reset, animation, nullptr) ? PhysicsHandoff::Initialized : PhysicsHandoff::Failed;
+    }
+
+    void InitializeBoundActorPhysics(UnityIl2CppBridge& il, bool comparisonFrame) {
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            auto& handoff = actorPhysicsHandoffs[slot];
+            if (handoff != PhysicsHandoff::Pending) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == bound[slot] && value.actorsAdded;
+            });
+            if (comparisonFrame && actor != actors.end() && actor->id == initialResetComparison.actor && initialResetComparison.skip)
+                handoff = PhysicsHandoff::SkippedForComparison;
+            else
+                handoff = actor == actors.end() ? PhysicsHandoff::Unavailable : ResetActorPhysics(il, *actor);
+        }
+    }
+
+    static bool FreeCameraBusy(const GakuHostApi& host) {
+        GakuActorsFreeCameraV1 camera{};
+        GakuActorsFreeCameraStateV1 state{};
+        return host.queryService && host.queryService(host.hostContext, GAKU_SERVICE_ACTORS_FREE_CAMERA,
+            1, sizeof(camera), &camera) == GAKU_OK && camera.getState &&
+            camera.getState(camera.context, &state) == GAKU_OK &&
+            (state.enabled || state.handoffPending || state.commandQueued);
+    }
+
+    static FocusAnchor ParseFocusAnchor(std::wstring_view name) {
+        if (name == L"Head") return FocusAnchor::Head;
+        if (name == L"HeadFace" || name == L"FocusedEye") return FocusAnchor::Eyes;
+        if (name == L"RightHand") return FocusAnchor::RightHand;
+        if (name == L"LeftHand") return FocusAnchor::LeftHand;
+        return FocusAnchor::Stage;
+    }
+
+    Vec FocusPosition(UnityIl2CppBridge& il, void* handle) const {
+        auto* transform = handle ? il.gcTarget(handle) : nullptr;
+        return transform ? il.ReadValue<Vec>(getPosition, transform, {NAN,NAN,NAN}) : Vec{NAN,NAN,NAN};
+    }
+
+    Vec ActorFocusPosition(UnityIl2CppBridge& il, const Actor& actor, FocusAnchor anchor) const {
+        if (anchor == FocusAnchor::LeftHand) return FocusPosition(il, actor.leftHand);
+        if (anchor == FocusAnchor::RightHand) return FocusPosition(il, actor.rightHand);
+        if (anchor == FocusAnchor::Eyes) {
+            const auto left = FocusPosition(il, actor.eyes[0]), right = FocusPosition(il, actor.eyes[1]);
+            const bool hasLeft = FiniteFocusPoint(left), hasRight = FiniteFocusPoint(right);
+            if (hasLeft && hasRight)
+                return {(left[0]+right[0]) * .5f, (left[1]+right[1]) * .5f, (left[2]+right[2]) * .5f};
+            if (hasLeft) return left;
+            if (hasRight) return right;
+        }
+        return FocusPosition(il, actor.head);
+    }
+
+    Vec ResolveActorFocus(UnityIl2CppBridge& il, const Shot& shot,
+                          const PortraitFocusCamera& camera, const Vec& authored) {
+        if (!bindingValid) return authored;
+        if (shot.focusSlot >= 0 && bound[shot.focusSlot]) {
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == bound[shot.focusSlot];
+            });
+            if (actor != actors.end()) {
+                auto point = ActorFocusPosition(il, *actor, shot.focusAnchor);
+                for (size_t axis = 0; axis < point.size(); ++axis)
+                    point[axis] += shot.actorFocusWorldOffset[axis];
+                if (shot.relativeFocus) {
+                    const auto reference = FocusPosition(il, shot.focusReference);
+                    if (!FiniteFocusPoint(reference) || !FiniteFocusPoint(authored)) return authored;
+                    for (size_t i = 0; i < point.size(); ++i) point[i] += authored[i] - reference[i];
+                }
+                if (FiniteFocusPoint(point) &&
+                    FocusDot(FocusDelta(point, camera.position), camera.forward) > .05f) {
+                    focusBinding = shot.relativeFocus ? "actor_offset" : "actor_anchor";
+                    focusActorSlot = shot.focusSlot;
+                    return point;
+                }
+            }
+        }
+        if (shot.focusSlot >= 0 || !shot.portraitMarker || std::abs(shot.focusOffset) > .001f)
+            return authored;
+        float best = 0.f, second = 0.f;
+        Vec face{};
+        int subject = -1;
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            if (!bound[slot]) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == bound[slot];
+            });
+            if (actor == actors.end()) continue;
+            const auto point = ActorFocusPosition(il, *actor, FocusAnchor::Eyes);
+            const float weight = StagePortraitFocusWeight(camera, authored, point,
+                FocusPosition(il, actor->leftHand), FocusPosition(il, actor->rightHand));
+            if (weight > best) {
+                second = best;
+                best = weight;
+                face = point;
+                subject = static_cast<int>(slot);
+            } else second = std::max(second, weight);
+        }
+        // Leave a group focus or deliberate rack untouched if the subjects are ambiguous.
+        const float weight = best * std::clamp((best - second) * 4.f, 0.f, 1.f);
+        if (weight < .08f) return authored;
+        Vec point{};
+        for (size_t i = 0; i < point.size(); ++i) point[i] = std::lerp(authored[i], face[i], weight);
+        focusBinding = "portrait_marker";
+        focusActorSlot = subject;
+        return point;
+    }
+
+    bool deduplicateDepth{true}, budgetBokeh{true}, firstSongBokeh{};
+    int lastDepthFrame{-1};
+    uint64_t depthUpdates{}, depthUpdateNs{};
+
+    void UpdateDepth(UnityIl2CppBridge& il, int frame, bool renderCallback) {
+        if (renderCallback && deduplicateDepth && frame >= 0 && frame == lastDepthFrame) return;
+        const auto start = std::chrono::steady_clock::now();
+        WritePresentation(il);
+        lastDepthFrame = frame;
+        ++depthUpdates;
+        depthUpdateNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count();
+    }
+
+    void WritePresentation(UnityIl2CppBridge& il) {
+        focusConfirmed = false;
+        volumeFocusConfirmed = false;
+        sampledFocusDistance = 0.f;
+        signedFocusDepth = NAN;
+        sampledDepthVolumeMask = 0;
+        focusStatus = "no_shot";
+        focusBinding = "native";
+        focusActorSlot = -1;
+        if (cameraShot < 0) {
+            lightingProbe.SetStageDepth(true);
+            stageOutput.IncludeVolumeLayers(il, 0);
+            focusVolume.Restore(il);
+            return;
+        }
+        if (!usePresetDepth) {
+            lightingProbe.SetStageDepth(false);
+            stageOutput.IncludeVolumeLayers(il, 0);
+            focusVolume.Restore(il);
+            focusStatus = focusVolume.SuppressStageDepth(il) ? "stage_dof_disabled" : "stage_dof_not_found";
+            return;
+        }
+        focusVolume.RestoreStageDepth(il);
+        const auto nativeLayers = focusVolume.DepthLayers(il);
+        const auto mask = stageOutput.IncludeVolumeLayers(il, nativeLayers);
+        sampledDepthVolumeMask = nativeLayers & mask;
+        const auto& shot = shots[cameraShot];
+        float distance = NAN;
+        auto* target = shot.focusTarget ? il.gcTarget(shot.focusTarget) : nullptr;
+        const auto authoredPoint = FocusPosition(il, shot.focusTarget);
+        const auto nativeDistance = [&](const Vec& point) {
+            if (!FiniteFocusPoint(point) || !std::isfinite(shot.focusOffset)) return NAN;
+            const auto delta = FocusDelta(point, currentCamera.position);
+            return std::sqrt(FocusDot(delta, delta)) + shot.focusOffset;
+        };
+        // The shipped VLCinemachineFocusPoint uses the length of the world-space delta.
+        // Prepared scenes can disable a virtual actor whose motion is owned by the real cast.
+        auto* owner = target ? il.Invoke(il.mComponentGetGo, target) : nullptr;
+        const bool virtualBindingInactive = shot.virtualActorFocus && owner && focusObjectActive &&
+            !il.ReadBool(focusObjectActive, owner);
+        if (!virtualBindingInactive) {
+            distance = nativeDistance(authoredPoint);
+            if (distance > .05f) focusBinding = "native_marker_distance";
+        }
+        const auto& [x, y, z, w] = currentCamera.rotation;
+        const float norm = x*x + y*y + z*z + w*w;
+        if (std::isfinite(norm) && norm > 0.5f) {
+            const Vec right{1.f - 2.f*(y*y + z*z)/norm, 2.f*(x*y + z*w)/norm, 2.f*(x*z - y*w)/norm};
+            const Vec up{2.f*(x*y - z*w)/norm, 1.f - 2.f*(x*x + z*z)/norm, 2.f*(y*z + x*w)/norm};
+            const Vec forward{2.f*(x*z + y*w)/norm, 2.f*(y*z - x*w)/norm, 1.f - 2.f*(x*x + y*y)/norm};
+            auto point = authoredPoint;
+            if (!(distance > .05f)) {
+                const PortraitFocusCamera camera{currentCamera.position, right, up, forward,
+                    sampledFocalLength, liveLensSensorHeight, liveLensAspect};
+                point = ResolveActorFocus(il, shot, camera, authoredPoint);
+                if (focusActorSlot >= 0) distance = nativeDistance(point);
+            }
+            if (FiniteFocusPoint(point) && distance > .05f)
+                signedFocusDepth = FocusDot(FocusDelta(point, currentCamera.position), forward);
+        }
+        const bool validDistance = std::isfinite(distance) && distance > 0.05f;
+        lightingProbe.SetStageDepth(true, validDistance ? distance : NAN);
+        if (validDistance) {
+            sampledFocusDistance = distance;
+            if (lightingProbe.HasStageDepth()) {
+                focusStatus = "target_sampled_for_render";
+                return;
+            }
+            focusConfirmed = volumeFocusConfirmed = focusVolume.Apply(il, distance, mask);
+            focusStatus = focusVolume.Status();
+            if (focusConfirmed) return;
+        }
+        focusVolume.Restore(il);
+        const float authored = focusVolume.AuthoredFocus(il, mask);
+        if (std::isfinite(authored)) {
+            sampledFocusDistance = authored;
+            focusStatus = "native_authored_focus";
+        } else if (!std::isfinite(distance) || distance <= 0.05f) {
+            focusStatus = target ? "invalid_depth" : "missing_target";
+        }
+    }
+
+    bool SampleAuthoredCamera(UnityIl2CppBridge& il, const Shot& shot, void* transform,
+                              double localTime, float fov, CameraPose& result) {
+        if (!std::all_of(shot.poseCurves.begin(), shot.poseCurves.end(),
+                         [](const auto& curve) { return curve.HasKeys(); })) return false;
+        CameraPose sample{{}, {}, fov};
+        for (size_t i = 0; i < sample.position.size(); ++i) sample.position[i] = shot.poseCurves[i].Sample(localTime);
+        for (size_t i = 0; i < sample.rotation.size(); ++i) sample.rotation[i] = shot.poseCurves[3 + i].Sample(localTime);
+        if (auto* parent = il.Invoke(cameraGetParent, transform)) {
+            if (!cameraTransformPoint) return false;
+            void* args[]{sample.position.data()};
+            sample.position = il.ReadValue<Vec>(cameraTransformPoint, parent, {NAN,NAN,NAN}, args);
+            const auto [x,y,z,w] = il.ReadValue<Quat>(getRotation, parent, {NAN,NAN,NAN,NAN});
+            const auto [a,b,c,d] = sample.rotation;
+            sample.rotation = {w*a+x*d+y*c-z*b, w*b-x*c+y*d+z*a,
+                               w*c+x*b-y*a+z*d, w*d-x*a-y*b-z*c};
+        }
+        float norm = 0.f;
+        for (float component : sample.rotation) norm += component * component;
+        if (!std::isfinite(norm) || norm < .5f ||
+            !std::all_of(sample.position.begin(), sample.position.end(), [](float v) { return std::isfinite(v); }))
+            return false;
+        const float length = std::sqrt(norm);
+        for (float& component : sample.rotation) component /= length;
+        result = sample;
+        return true;
+    }
+
+    bool WriteCamera(UnityIl2CppBridge& il, void* camera, void* transform, CameraPose pose) {
+        if (!camera || !transform || !cameraSetLocalPose) return false;
+        if (auto* parent = il.Invoke(cameraGetParent, transform)) {
+            void* points[]{pose.position.data()};
+            pose.position = il.ReadValue<Vec>(cameraInversePoint, parent, {NAN,NAN,NAN}, points);
+            if (!std::all_of(pose.position.begin(), pose.position.end(), [](float v) { return std::isfinite(v); })) return false;
+            const auto [x,y,z,w] = il.ReadValue<Quat>(getRotation, parent);
+            const auto norm = x*x + y*y + z*z + w*w;
+            if (!std::isfinite(norm) || norm < 0.5f) return false;
+            const auto [a,b,c,d] = pose.rotation;
+            pose.rotation = {(w*a-x*d-y*c+z*b)/norm, (w*b+x*c-y*d-z*a)/norm,
+                             (w*c-x*b+y*a-z*d)/norm, (w*d+x*a+y*b+z*c)/norm};
+        }
+        writingCamera = true;
+        void* args[]{pose.position.data(), pose.rotation.data()};
+        void* lens[]{&pose.fov};
+        const bool written = il.InvokeSetter(cameraSetLocalPose, transform, args) && il.InvokeSetter(setFov, camera, lens);
+        writingCamera = false;
+        return written;
+    }
+
+    void ApplyFilmGate(UnityIl2CppBridge& il, void* camera, float barHeight) {
+        if (!getCameraRect || !setCameraRect || !setCameraAspect || !resetCameraAspect) return;
+        if (barHeight <= 0.f || !stageOutput.RendersDirectly(il)) {
+            if (nativeFilmGate) {
+                void* args[]{originalCameraRect.data()};
+                il.InvokeSetter(setCameraRect, camera, args);
+                il.InvokeSetter(resetCameraAspect, camera, nullptr);
+                nativeFilmGate = false;
+            }
+            return;
+        }
+        const auto current = il.ReadValue<std::array<float, 4>>(getCameraRect, camera);
+        if (!nativeFilmGate) originalCameraRect = current;
+        auto gate = originalCameraRect;
+        if (gate[2] <= 0.f || gate[3] <= 0.f) return;
+        gate[1] += gate[3] * barHeight;
+        gate[3] *= 1.f - 2.f * barHeight;
+        void* rectArgs[]{gate.data()}, *aspectArgs[]{&liveLensAspect};
+        if (gate != current && !il.InvokeSetter(setCameraRect, camera, rectArgs)) return;
+        nativeFilmGate = true;
+        il.InvokeSetter(setCameraAspect, camera, aspectArgs);
+    }
+
+    void* PhotographyControlsGroup(UnityIl2CppBridge& il, int ownerScene) {
+        auto* cached = photoOverlayRoot ? il.gcTarget(photoOverlayRoot) : nullptr;
+        if (ActorObjectAlive(il, cached)) return cached;
+        if (GetTickCount64() < nextPhotoOverlayProbe) return nullptr;
+        nextPhotoOverlayProbe = GetTickCount64() + 500;
+        Release(il, photoOverlayRoot);
+        auto* view = il.FindClass("Campus.Photography", "PhotographyPhotoContentView");
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        auto* endButton = view ? il.classGetMethod(view, "get_EndButton", 0) : nullptr;
+        auto* parent = transform ? il.classGetMethod(transform, "get_parent", 0) : nullptr;
+        if (!endButton || !parent || !getTransform) return nullptr;
+        void* group{};
+        bool ambiguous{};
+        const auto scan = [&](int scene) {
+            Visit(il, view, scene, [&](void* component, void*) {
+                auto* control = il.Invoke(endButton, component);
+                auto* object = control ? il.Invoke(il.mComponentGetGo, control) : nullptr;
+                auto* item = object ? il.Invoke(getTransform, object) : nullptr;
+                for (int depth = 0; item && depth < 16; ++depth, item = il.Invoke(parent, item)) {
+                    if (Name(il, item) != L"UIOverlayContent") continue;
+                    auto* controls = il.Invoke(parent, item);
+                    if (Name(il, controls) != L"UICanvasGroup") break;
+                    ambiguous |= group && group != controls;
+                    group = controls;
+                    break;
+                }
+            });
+        };
+        if (ownerScene) scan(ownerScene);
+        if (!group) scan(0);
+        if (group && !ambiguous) photoOverlayRoot = il.gcNew(group, false);
+        return photoOverlayRoot ? il.gcTarget(photoOverlayRoot) : nullptr;
+    }
+
+    void* PhotographyUiRoot(UnityIl2CppBridge& il, int ownerScene) {
+        auto* texture = stageOutput.PresentationTexture(il);
+        if (photoLetterboxTexture != texture) {
+            Release(il, photoUiRoot);
+            photoLetterboxTexture = texture;
+            nextPhotoUiProbe = 0;
+        }
+        auto* cached = photoUiRoot ? il.gcTarget(photoUiRoot) : nullptr;
+        if (ActorObjectAlive(il, cached)) return cached;
+        const auto now = GetTickCount64();
+        if (now < nextPhotoUiProbe) return nullptr;
+        nextPhotoUiProbe = now + 500;
+        Release(il, photoUiRoot);
+        letterboxParent = "unbound";
+        auto* view = il.FindClass("Campus.Photography", "PhotographyPhotoContentView");
+        auto* canvas = il.FindClass("UnityEngine", "Canvas");
+        auto* go = il.FindClass("UnityEngine", "GameObject");
+        auto* findCanvas = go ? il.FindMethodWithParams(go, "GetComponentInParent", 1, "System.Type") : nullptr;
+        auto* rootCanvas = canvas ? il.classGetMethod(canvas, "get_rootCanvas", 0) : nullptr;
+        auto* mode = canvas ? il.classGetMethod(canvas, "get_renderMode", 0) : nullptr;
+        auto* type = canvas ? il.typeGetObject(il.classGetType(canvas)) : nullptr;
+        if (!view || !type || !findCanvas || !rootCanvas || !mode) return nullptr;
+        if (texture) {
+            letterboxNativeSurfaces = 0;
+            auto* vlTexture = stageOutput.NativePresentationTexture(il);
+            auto* targetImage = il.FindClass("VL.Rendering", "VLSRPTargetImage");
+            auto* nativeImage = targetImage ? il.classGetMethod(targetImage, "get_image", 0) : nullptr;
+            auto* nativeRect = targetImage ? il.classGetMethod(targetImage, "get_rectTransform", 0) : nullptr;
+            auto* controllerType = il.FindClass("VL.Rendering", "VLSRPCameraController");
+            auto* nativeCamera = controllerType ? il.classGetMethod(controllerType, "get_mainCamera", 0) : nullptr;
+            auto* nativeTexture = controllerType ? il.classGetMethod(controllerType, "get_targetTexture", 0) : nullptr;
+            void* composed{};
+            if (nativeCamera) Visit(il, controllerType, 0, [&](void* controller, void*) {
+                auto* controllerCamera = il.Invoke(nativeCamera, controller);
+                if (controllerCamera != stageOutput.Source(il) && controllerCamera != stageOutput.Output(il)) return;
+                composed = il.Invoke(nativeTexture, controller);
+            });
+            auto* raw = il.FindClass("UnityEngine.UI", "RawImage");
+            auto* getTexture = raw ? il.classGetMethod(raw, "get_texture", 0) : nullptr;
+            auto* behaviour = il.FindClass("UnityEngine", "Behaviour");
+            auto* isActive = behaviour ? il.classGetMethod(behaviour, "get_isActiveAndEnabled", 0) : nullptr;
+            auto* objectClass = il.FindClass("UnityEngine", "Object");
+            auto* getInstanceId = objectClass ? il.classGetMethod(objectClass, "GetInstanceID", 0) : nullptr;
+            const auto id = [&](void* value) { return value ? il.ReadValue<int>(getInstanceId, value) : 0; };
+            const int targetId = id(texture), vlId = id(vlTexture), composedId = id(composed);
+            void* surface{};
+            int rank{};
+            bool ambiguous{};
+            const auto consider = [&](void* image, void* transform, void* value) {
+                if (!image || !transform || !value || !il.ReadBool(isActive, image)) return;
+                const int valueId = id(value);
+                const auto matches = [&](void* candidate, int candidateId) {
+                    return value == candidate || (valueId && valueId == candidateId);
+                };
+                const int score = matches(texture, targetId) || matches(vlTexture, vlId) ? 2
+                    : matches(composed, composedId) ? 1 : 0;
+                if (!score || score < rank) return;
+                if (score > rank) {
+                    rank = score;
+                    surface = transform;
+                    ambiguous = false;
+                } else if (surface != transform) ambiguous = true;
+            };
+            auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
+            auto getClass = assembly ? reinterpret_cast<void*(*)(void*)>(GetProcAddress(assembly, "il2cpp_object_get_class")) : nullptr;
+            auto assignable = assembly ? reinterpret_cast<bool(*)(void*, void*)>(
+                GetProcAddress(assembly, "il2cpp_class_is_assignable_from")) : nullptr;
+            auto* graphic = il.FindClass("UnityEngine.UI", "Graphic");
+            auto* mainTexture = graphic ? il.classGetMethod(graphic, "get_mainTexture", 0) : nullptr;
+            auto virtualMethod = assembly ? reinterpret_cast<void*(*)(void*,void*)>(
+                GetProcAddress(assembly, "il2cpp_object_get_virtual_method")) : nullptr;
+            if (nativeImage && nativeRect && isActive && getClass && assignable) {
+                Visit(il, targetImage, 0, [&](void* component, void*) {
+                    if (!il.ReadBool(isActive, component)) return;
+                    auto* image = il.Invoke(nativeImage, component);
+                    if (!image) return;
+                    auto* imageClass = getClass(image);
+                    auto* accessor = raw && getTexture && assignable(raw, imageClass) ? getTexture
+                        : graphic && mainTexture && virtualMethod && assignable(graphic, imageClass)
+                            ? virtualMethod(image, mainTexture) : nullptr;
+                    if (!accessor) return;
+                    ++letterboxNativeSurfaces;
+                    consider(image, il.Invoke(nativeRect, component), il.Invoke(accessor, image));
+                });
+                if (surface && !ambiguous) {
+                    photoUiRoot = il.gcNew(surface, false);
+                    if (photoUiRoot) letterboxParent = "vl_target_image";
+                }
+            }
+            if (!photoUiRoot) {
+                surface = nullptr;
+                rank = 0;
+                ambiguous = false;
+                if (getTexture && isActive) Visit(il, raw, 0, [&](void* image, void* object) {
+                    consider(image, il.Invoke(getTransform, object), il.Invoke(getTexture, image));
+                });
+                if (surface && !ambiguous) {
+                    photoUiRoot = il.gcNew(surface, false);
+                    if (photoUiRoot) letterboxParent = "target_texture_image";
+                }
+            }
+            return photoUiRoot ? il.gcTarget(photoUiRoot) : nullptr;
+        }
+        const auto findRoot = [&](int scene) {
+            void* found = nullptr;
+            bool ambiguous = false;
+            Visit(il, view, scene, [&](void*, void* object) {
+                void* args[]{type};
+                auto* ui = il.Invoke(findCanvas, object, args);
+                auto* root = ui ? il.Invoke(rootCanvas, ui) : nullptr;
+                const int renderMode = root ? il.ReadValue<int>(mode, root, -1) : -1;
+                if (renderMode != 0 && renderMode != 1) return;
+                auto* owner = il.Invoke(il.mComponentGetGo, root);
+                auto* transform = owner ? il.Invoke(getTransform, owner) : nullptr;
+                if (!transform) return;
+                if (found && found != transform) ambiguous = true;
+                found = transform;
+            });
+            return ambiguous ? nullptr : found;
+        };
+        auto* root = ownerScene ? findRoot(ownerScene) : nullptr;
+        if (!root) root = findRoot(0);
+        if (root) photoUiRoot = il.gcNew(root, false);
+        if (photoUiRoot) letterboxParent = "photography_canvas";
+        return photoUiRoot ? il.gcTarget(photoUiRoot) : nullptr;
+    }
+
+    bool ApplyPresetProjection(UnityIl2CppBridge& il, void* camera) {
+        if (!presetProjectionActive) return false;
+        auto current = il.ReadValue<StageProjection>(getProjection, camera);
+        if (current == presetProjection) return true;
+        // A late camera update can change clip planes or lens shift. Fit the fresh
+        // matrix instead of restoring the earlier matrix over those changes.
+        if (!SetHorizontalFraming(current, presetProjection[0], presetProjection[5] / presetProjection[0])) return false;
+        void* args[]{current.data()};
+        if (!il.InvokeSetter(setProjection, camera, args) ||
+            il.ReadValue<StageProjection>(getProjection, camera) != current) return false;
+        presetProjection = current;
+        return true;
+    }
+
+    void UpdatePresetProjection(UnityIl2CppBridge& il, void* camera, bool useLiveZoom, float focalLength,
+                                bool rendersToTexture, void* presentation, float screenAspect) {
+        presetProjectionActive = false;
+        presetLensSource = "automatic";
+        if (!getProjection || !setProjection || !resetProjection) return;
+        const auto width = il.ReadValue<int>(getPixelWidth, camera);
+        const auto height = il.ReadValue<int>(getPixelHeight, camera);
+        const float pixelAspect = width > 0 && height > 0 ? static_cast<float>(width) / height : 0.f;
+        float surfaceAspect = 0.f;
+        if (rendersToTexture && presentation && getPresentationRect) {
+            const auto rect = il.ReadValue<std::array<float, 4>>(getPresentationRect, presentation);
+            if (rect[2] > 0.f && rect[3] > 0.f) surfaceAspect = rect[2] / rect[3];
+        }
+        // The photo compositor can display a render texture using a different
+        // aspect ratio from its allocation. Fit the final image, not the texture.
+        const bool wideGate = nativeFilmGate || presentationFit.Active();
+        const float outputAspect = CameraPresentationAspect(wideGate, rendersToTexture, surfaceAspect,
+                                                             screenAspect, pixelAspect, liveLensAspect);
+        presetDisplayAspect = outputAspect;
+        float horizontal = 0.f;
+        if (useLiveZoom) {
+            if (setPhysicalCamera) {
+                bool physical = true;
+                void* pArgs[]{&physical};
+                il.InvokeSetter(setPhysicalCamera, camera, pArgs);
+            }
+            if (setSensorSize && std::isfinite(liveLensSensorHeight) && liveLensSensorHeight > 0.f &&
+                std::isfinite(liveLensAspect) && liveLensAspect > 0.f) {
+                std::array<float, 2> sensor{liveLensSensorHeight * liveLensAspect, liveLensSensorHeight};
+                void* args[]{sensor.data()};
+                il.InvokeSetter(setSensorSize, camera, args);
+            }
+            if (setCameraFocalLength && std::isfinite(focalLength) && focalLength > 0.f) {
+                float fl = focalLength;
+                void* fArgs[]{&fl};
+                il.InvokeSetter(setCameraFocalLength, camera, fArgs);
+            }
+            horizontal = LiveHorizontalMagnification(focalLength, liveLensSensorHeight, liveLensAspect);
+        } else if (auto* source = stageOutput.Source(il); source && ActorObjectAlive(il, source)) {
+            const auto photography = il.ReadValue<StageProjection>(getProjection, source);
+            if (IsPerspectiveProjection(photography)) horizontal = photography[0];
+            if (getPhysicalCamera && setPhysicalCamera) {
+                bool physical = il.ReadBool(getPhysicalCamera, source);
+                void* args[]{&physical};
+                il.InvokeSetter(setPhysicalCamera, camera, args);
+                if (physical && getSensorSize && setSensorSize && getCameraFocalLength && setCameraFocalLength) {
+                    auto sensor = il.ReadValue<std::array<float, 2>>(getSensorSize, source, {NAN,NAN});
+                    float focal = il.ReadValue<float>(getCameraFocalLength, source, NAN);
+                    if (sensor[0] > 0.f && sensor[1] > 0.f && focal > 0.f) {
+                        void* sensorArgs[]{sensor.data()}, *focalArgs[]{&focal};
+                        il.InvokeSetter(setSensorSize, camera, sensorArgs);
+                        il.InvokeSetter(setCameraFocalLength, camera, focalArgs);
+                    }
+                }
+            }
+        }
+        presetProjection = il.ReadValue<StageProjection>(getProjection, camera);
+        presetProjectionActive = SetHorizontalFraming(presetProjection, horizontal, outputAspect);
+        if (ApplyPresetProjection(il, camera)) presetLensSource = useLiveZoom ? "live" : "photography";
+        else {
+            presetProjectionActive = false;
+            il.InvokeSetter(resetProjection, camera, nullptr);
+        }
+    }
+
+    static void CameraWritten(void* context, uint32_t kind, void* rendered) {
+        auto& self = *static_cast<NativePerformance*>(context);
+        if (GetCurrentThreadId() != self.cameraThread.load(std::memory_order_acquire) || self.writingCamera ||
+            !self.currentCameraValid || !self.cameraBridge) return;
+        auto& il = *self.cameraBridge;
+        auto* camera = il.gcTarget(self.cameraHandle);
+        auto* transform = il.gcTarget(self.cameraTransform);
+        if (kind != 2 || rendered != camera || !self.stageOutput.OriginalSuspended(il)) return;
+        const int frame = il.ReadValue<int>(self.faceProbeFrame, nullptr, -1);
+        if (frame >= 0 && frame != self.lastStageRenderFrame) {
+            self.lastStageRenderFrame = frame;
+            self.stageRenderFrames.fetch_add(1, std::memory_order_relaxed);
+        }
+        if ((!self.nativeCameraSample || self.authoredCameraSample || self.nativeHeightOnlyPose) &&
+            !self.WriteCamera(il, camera, transform, self.currentCamera)) return;
+        const bool projectionMatches = self.ApplyPresetProjection(il, camera);
+        if (self.headHold.Count()) self.headHold.Apply(il);
+        self.ApplyLiveFaces(il);
+        self.stageFace.Apply(il, self.headHold);
+        self.pupilControl.ApplyBeforeRender(il);
+        self.UpdateDepth(il, frame, true);
+        self.backgroundCanvas.Apply(il, self.backgroundEnabled ? camera : nullptr, self.backgroundTime, true);
+        const bool capturedLighting = self.lightingProbe.RecordingStage() &&
+            self.lightingProbe.BeginFrame(camera, self.cameraShot, self.lightingProbeClock, self.directional.Observe(il));
+        self.directional.VerifyRender(il);
+        self.AimCameraSpotlights(il, camera);
+        if (capturedLighting) self.lightingProbe.Corrected(self.directional.Observe(il));
+        self.ReadLightShaft(il);
+        const auto position = il.ReadValue<Vec>(self.getPosition, transform, {NAN,NAN,NAN});
+        const auto rotation = il.ReadValue<Quat>(self.getRotation, transform);
+        const auto fov = il.ReadValue<float>(self.getFov, camera);
+        float dot = 0.f;
+        for (size_t axis = 0; axis < rotation.size(); ++axis) dot += rotation[axis] * self.currentCamera.rotation[axis];
+        const bool lensMatches = self.presetProjectionActive ? projectionMatches : std::abs(fov - self.currentCamera.fov) < .05f;
+        if (std::abs(dot) > .999f && lensMatches &&
+            std::abs(position[0] - self.currentCamera.position[0]) < .002f &&
+            std::abs(position[1] - self.currentCamera.position[1]) < .002f &&
+            std::abs(position[2] - self.currentCamera.position[2]) < .002f) {
+            ++self.cameraRenderWrites;
+            self.cameraDeadline = GetTickCount64() + 3000;
+            if ((!self.cameraOutputLogged || self.lastLoggedNativeSample != self.nativeCameraSample) && self.cameraLog.write) {
+                auto* klass = il.FindClass("UnityEngine", "Object");
+                auto* id = klass ? il.classGetMethod(klass, "GetInstanceID", 0) : nullptr;
+                const auto message = "[GakuStage] Separate camera output: photo=" +
+                    std::to_string(il.ReadValue<int>(id, self.stageOutput.Source(il))) +
+                    " stage=" + std::to_string(il.ReadValue<int>(id, camera)) +
+                    " nativeBinding=" + (self.nativeCameraBinding ? "1" : "0") +
+                    " nativeTimeline=" + (self.nativeCameraSample ? "1" : "0") +
+                    " shot=" + std::to_string(self.cameraShot) +
+                    " backgroundBound=" + (self.backgroundCanvas.Active() ? "1" : "0");
+                self.cameraLog.write(self.cameraLog.context, GAKU_LOG_INFO, message.c_str());
+                self.cameraOutputLogged = true;
+                self.lastLoggedNativeSample = self.nativeCameraSample;
+            }
+        }
+    }
+
+public:
+    unsigned ActorEyeHandoffs() const {
+        return static_cast<unsigned>(std::count_if(actorRigLeases.begin(), actorRigLeases.end(),
+            [](const ActorRigLease& lease) { return lease.effector != nullptr; }));
+    }
+    unsigned ActorPhotographyGazeHandoffs() const {
+        return static_cast<unsigned>(std::count_if(actorRigLeases.begin(), actorRigLeases.end(),
+            [](const ActorRigLease& lease) { return lease.photographyGazeLeased; }));
+    }
+    size_t ActorPropsReady() const { return actorProps.Ready(); }
+    std::vector<std::array<float, 6>> ActorLightBounds(UnityIl2CppBridge& il) {
+        if (actors.empty() || !il.cRenderer || !il.mRendererBounds) return {};
+        if (!actorBoundsChildren) {
+            auto* component = il.FindClass("UnityEngine", "Component");
+            actorBoundsChildren = component ? il.FindMethodWithParams(component, "GetComponentsInChildren", 2,
+                                                                       "System.Type", "System.Boolean") : nullptr;
+            actorBoundsType = il.typeGetObject(il.classGetType(il.cRenderer));
+            actorBoundsMask = il.classGetMethod(il.cRenderer, "get_renderingLayerMask", 0);
+            actorBoundsEnabled = il.classGetMethod(il.cRenderer, "get_enabled", 0);
+        }
+        if (!actorBoundsChildren || !actorBoundsType || !actorBoundsMask || !actorBoundsEnabled) return {};
+        std::vector<std::array<float, 6>> bounds;
+        bool inactive = false;
+        void* args[]{actorBoundsType, &inactive};
+        for (const auto& actor : actors) {
+            auto* root = actor.root ? il.gcTarget(actor.root) : nullptr;
+            auto* result = root ? il.Invoke(actorBoundsChildren, root, args) : nullptr;
+            auto* pin = result ? il.gcNew(result, true) : nullptr;
+            if (!pin) return {};
+            auto** nodes = reinterpret_cast<void**>(static_cast<char*>(result) + 32);
+            const auto before = bounds.size();
+            for (uintptr_t i = 0, count = il.arrayLength(result); i < count; ++i) {
+                auto* renderer = nodes[i];
+                if (!renderer || !il.ReadBool(actorBoundsEnabled, renderer) ||
+                    !(il.ReadValue<uint32_t>(actorBoundsMask, renderer) & 4))
+                    continue;
+                bounds.push_back(il.ReadValue<std::array<float, 6>>(il.mRendererBounds, renderer,
+                                                                   {NAN, NAN, NAN, NAN, NAN, NAN}));
+            }
+            il.gcFree(pin);
+            if (bounds.size() == before) return {};
+        }
+        return bounds;
+    }
+    size_t ActorMotionVariantsActive() const { return actorMotionVariants.Active() + actorFaceVariants.Active(); }
+    auto FaceChoices(size_t slot) const { return actorFaceVariants.Choices(slot); }
+    const std::wstring& FaceChoice(size_t slot) const { return selectedFaces[slot]; }
+    const std::wstring& VocalFaceChoice(size_t slot) const { return nativeVocalFaces[slot]; }
+    std::wstring_view BoundVocalFaceChoice(size_t slot) const {
+        if (!bindingValid || !bound[slot] || boundFaces[slot] != L"auto" ||
+            actorRigMotions.Status(slot) == "model_rig") return {};
+        return boundVocalFaces[slot];
+    }
+    bool SetFaceChoice(size_t slot, const std::wstring& choice) {
+        const auto choices = FaceChoices(slot);
+        if (choices.empty() || (choice != L"auto" && choice != L"none" &&
+            std::find(choices.begin(), choices.end(), choice) == choices.end())) return false;
+        selectedFaces[slot] = choice;
+        return true;
+    }
+    unsigned ActorPropsSampled() const { return actorProps.Sampled(); }
+    unsigned ActorPropsFailed() const { return actorProps.Failed(); }
+    const char* ActorPropsStatus() const { return actorProps.Status(); }
+    float ActorPropLeftHandDistance() const { return actorProps.LeftHandDistance(); }
+
+    void BindActorRigMotions(UnityIl2CppBridge& il, const GakuMotion::jsonlite::Value& profile,
+                             const std::vector<void*>& dependencies) {
+        actorRigMotions.Bind(il, tracks, profile, dependencies);
+        actorMotionVariants.Bind(il, tracks, profile, dependencies);
+        actorFaceVariants.Bind(il, tracks, profile, dependencies, "actorFaceVariants");
+        ReadVocalFaceChoices(profile);
+    }
+
+    void ReadVocalFaceChoices(const GakuMotion::jsonlite::Value& profile) {
+        nativeVocalFaces = {};
+        if (const auto* choices = profile.Find("vocalFaceChoices"); choices && choices->IsArray()) {
+            for (size_t slot = 0; slot < nativeVocalFaces.size() && slot < choices->Size(); ++slot) {
+                const auto* entry = choices->At(slot);
+                if (!entry || !entry->IsString()) continue;
+                const auto name = entry->AsString("");
+                const std::wstring code(name.begin(), name.end());
+                const auto available = FaceChoices(slot);
+                if (code == L"none" || std::find(available.begin(), available.end(), code) != available.end())
+                    nativeVocalFaces[slot] = code;
+            }
+        }
+    }
+    bool IsBoundActor(size_t slot, int id) const { return id && bindingValid && bound[slot] == id; }
+
+    std::string ActorCharacterCode(int id) const {
+        const auto actor = std::find_if(actors.begin(), actors.end(),
+            [&](const Actor& value) { return value.id == id; });
+        if (actor == actors.end()) return {};
+        if (!actor->character.empty()) return actor->character;
+        const auto end = actor->label.find(L" | ");
+        auto name = actor->label.substr(0, end);
+        if (const auto prefix = name.find(L"chr_"); prefix != std::wstring::npos)
+            name = name.substr(prefix + 4, 4);
+        if (name.size() != 4 || !std::all_of(name.begin(), name.end(),
+                [](wchar_t c) { return c >= L'a' && c <= L'z'; })) return {};
+        std::string code;
+        for (wchar_t letter : name) code.push_back(static_cast<char>(letter));
+        return code;
+    }
+
+    std::string CameraHeightPoseSamples() const {
+        if (!currentCameraValid) return "null";
+        const auto poseJson = [](const CameraPose& pose, bool available) -> std::string {
+            if (!available) return "null";
+            const auto arrayJson = [](const auto& values) {
+                std::string result = "[";
+                for (size_t i = 0; i < values.size(); ++i) {
+                    if (i) result += ",";
+                    result += std::isfinite(values[i]) ? std::to_string(values[i]) : "null";
+                }
+                return result + "]";
+            };
+            return R"({"position":)" + arrayJson(pose.position) +
+                R"(,"rotation":)" + arrayJson(pose.rotation) + "}";
+        };
+        return R"({"time":)" + std::to_string(cameraPoseSampleTime) +
+            R"(,"shot":)" + std::to_string(cameraShot) +
+            R"(,"nativeHeightSource":")" + nativeHeightSource + "\"" +
+            R"(,"nativeHeightApplied":)" + (nativeHeightApplied ? "true" : "false") +
+            R"(,"nativeHeightSlot":)" + std::to_string(nativeHeightBinding.slot) +
+            R"(,"brain":)" + poseJson(sampledBrainPose, nativeCameraSample) +
+            R"(,"authored":)" + poseJson(sampledAuthoredPose, sampledAuthoredPoseValid) +
+            R"(,"selected":)" + poseJson(currentCamera, true) + "}";
+    }
+
+    void SetActorProportionEnabled(bool value) {
+        if (actorProportionEnabled != value) {
+            lastActorSample.reset();
+        }
+        actorProportionEnabled = value;
+    }
+    void SetNativeCameraHeightEnabled(bool value) {
+        nativeCameraHeightEnabled = value;
+    }
+    bool NativeCameraHeightEnabled() const { return nativeCameraHeightEnabled; }
+    bool UseNativeCameraHeight() const {
+        return nativeCameraHeightEnabled && !(actorProportionEnabled && !proportionReferenceCharacter.empty());
+    }
+    std::string ActorProportionStatus() const {
+        if (!actorProportion.Ready()) return "null";
+        const auto& lease = placementLeases[actorProportion.slot];
+        return R"({"slot":)" + std::to_string(actorProportion.slot) +
+            R"(,"enabled":)" + (actorProportionEnabled ? "true" : "false") +
+            R"(,"active":)" + (lease.proportionBone ? "true" : "false") +
+            R"(,"factor":)" + std::to_string(lease.proportionFactor) +
+            R"(,"referenceScale":)" + std::to_string(actorProportion.referenceScale) +
+            R"(,"wholePerformance":)" + (actorProportion.WholePerformance() ? "true" : "false") +
+            R"(,"allSlots":)" + (proportionAllSlots ? "true" : "false") +
+            R"(,"referenceCharacter":")" + std::string(proportionReferenceCharacter) + R"("})";
+    }
+
+    std::string InspectActorParameters(UnityIl2CppBridge& il) const {
+        std::string json = "[";
+        for (const auto& actor : actors) {
+            if (json.size() > 1) json += ',';
+            const auto slot = std::find(bound.begin(), bound.end(), actor.id);
+            const bool isBound = slot != bound.end();
+            const auto index = static_cast<size_t>(slot - bound.begin());
+            auto* director = isBound && actorDirector ? il.gcTarget(actorDirector) : nullptr;
+            auto* directorClass = director ? il.FindClass("UnityEngine.Playables", "PlayableDirector") : nullptr;
+            auto* getBinding = directorClass ? il.classGetMethod(directorClass, "GetGenericBinding", 1) : nullptr;
+            auto* track = isBound && tracks[index] ? il.gcTarget(tracks[index]) : nullptr;
+            void* args[]{track};
+            auto* target = director && track ? il.Invoke(getBinding, director, args) : nullptr;
+            auto* player = actor.player ? il.gcTarget(actor.player) : nullptr;
+            json += "{\"id\":" + std::to_string(actor.id) +
+                ",\"actorsAdded\":" + (actor.actorsAdded ? "true" : "false") +
+                ",\"slot\":" + (isBound ? std::to_string(index) : "null") +
+                ",\"timelineBindingMatchesPlayer\":" + (target && player ? (target == player ? "true" : "false") : "null") +
+                ",\"swingBridge\":" + (isBound ? motionPhysics.Inspect(index) : "null") +
+                ",\"parameters\":" + ReadStageActorParameters(il,
+                    actor.controller ? il.gcTarget(actor.controller) : nullptr,
+                    actor.animation ? il.gcTarget(actor.animation) : nullptr,
+                    actor.root ? il.gcTarget(actor.root) : nullptr) + '}';
+        }
+        return json + ']';
+    }
+    bool ArmInitialResetComparison(int actor, bool skip) {
+        if (std::find(bound.begin(), bound.end(), actor) != bound.end() ||
+            std::none_of(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == actor && (!skip || value.actorsAdded);
+            })) return false;
+        initialResetComparison = {};
+        initialResetComparison.actor = actor;
+        initialResetComparison.skip = skip;
+        return true;
+    }
+    std::string InitialResetComparisonReport() const {
+        const auto& trial = initialResetComparison;
+        const auto snapshot = [](const std::string& value) { return value.empty() ? std::string("null") : value; };
+        return std::string(R"({"actor":)") + std::to_string(trial.actor) +
+            R"(,"skip":)" + (trial.skip ? "true" : "false") +
+            R"(,"complete":)" + (trial.complete ? "true" : "false") +
+            R"(,"beforeBinding":)" + snapshot(trial.beforeBinding) +
+            R"(,"afterBinding":)" + snapshot(trial.afterBinding) +
+            R"(,"beforeTimeline":)" + snapshot(trial.beforeTimeline) +
+            R"(,"afterTimeline":)" + snapshot(trial.afterTimeline) +
+            R"(,"beforeReset":)" + snapshot(trial.beforeReset) +
+            R"(,"afterReset":)" + snapshot(trial.afterReset) + '}';
+    }
+    void SetActorRigDiagnostic(size_t slot, bool authored) { forceAuthoredMotion[slot] = authored; }
+    bool ActorRigDiagnostic(size_t slot) const { return forceAuthoredMotion[slot]; }
+    const char* ActorMotionBridgeStatus(size_t slot) const { return motionPhysics.Status(slot); }
+    const char* ActorPhysicsHandoffStatus(size_t slot) const {
+        switch (actorPhysicsHandoffs[slot]) {
+            case PhysicsHandoff::Pending: return "awaiting_first_bound_pose";
+            case PhysicsHandoff::Initialized: return "native_reset_invoked_after_bound_pose";
+            case PhysicsHandoff::Unavailable: return "target_rig_contract_unavailable";
+            case PhysicsHandoff::Failed: return "native_reset_rejected";
+            case PhysicsHandoff::SkippedForComparison: return "native_reset_skipped_for_comparison";
+            default: return "idle";
+        }
+    }
+    const char* ActorRigMotionStatus(size_t slot) const { return actorRigMotions.Status(slot); }
+    const std::string& ActorRigMotionDetail(size_t slot) const { return actorRigMotions.Detail(slot); }
+    unsigned PausedHeadsHeld() const { return headHold.Count(); }
+    size_t ActorLightAnchorsReady() const {
+        return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
+                             [](const auto& anchor) { return anchor.target != nullptr; });
+    }
+    size_t ActorLightAnchorsFollowing() const {
+        return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
+                             [](const auto& anchor) { return anchor.moved; });
+    }
+    size_t ActorLightLookAtReady() const { return actorLightLookAt.Ready(); }
+    size_t ActorLightLookAtFollowing() const { return actorLightLookAt.Following(); }
+    unsigned ActorLightLookAtFailures() const { return actorLightLookAt.Failures(); }
+    bool SyncActorLightAnchors(UnityIl2CppBridge& il, bool enabled) {
+        if (actorLightLookAt.Ready()) {
+            std::array<void*, nativeActorSlots> heads{};
+            if (enabled && bindingValid) {
+                for (const auto& actor : actors) {
+                    if (!actor.head) continue;
+                    for (size_t slot = 0; slot < bound.size(); ++slot)
+                        if (actor.id == bound[slot]) heads[slot] = il.gcTarget(actor.head);
+                }
+            }
+            actorLightLookAt.Update(il, heads);
+        }
+        bool changed = false;
+        for (auto& anchor : actorLightAnchors) {
+            auto* target = anchor.target ? il.gcTarget(anchor.target) : nullptr;
+            if (!target) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& candidate) {
+                return enabled && bindingValid && candidate.id == bound[anchor.slot];
+            });
+            if (actor == actors.end()) {
+                changed |= anchor.moved;
+                RestoreActorLightAnchor(il, anchor);
+                continue;
+            }
+            auto* root = actor->root ? il.gcTarget(actor->root) : nullptr;
+            void* source = anchor.path.size() == 1 ? root : nullptr;
+            // These cues author against the moving virtual actor root.
+            // The photography controller root holds the layout while Root_Body/Move carries the choreography.
+            if (source && (actorLightMovementSlots & (1u << anchor.slot)) && actor->movementRoot)
+                if (auto* move = il.gcTarget(actor->movementRoot)) source = move;
+            bool projectHips = false;
+            if (anchor.path.size() == 2) {
+                const auto& bone = anchor.path.back();
+                if (bone == L"Head" && actor->head) source = il.gcTarget(actor->head);
+                projectHips = bone == L"Hips-PosXZ";
+                if ((bone == L"LeftHand" || bone == L"RightHand" || projectHips) && root &&
+                    actorLightAnimatorType && actorLightFindAnimator && actorLightGetBone) {
+                    auto* owner = il.Invoke(il.mComponentGetGo, root);
+                    void* animatorType[]{actorLightAnimatorType};
+                    auto* animator = owner ? il.Invoke(actorLightFindAnimator, owner, animatorType) : nullptr;
+                    int index = projectHips ? 0 : bone == L"LeftHand" ? 17 : 18;
+                    void* boneArgs[]{&index};
+                    if (animator) source = il.Invoke(actorLightGetBone, animator, boneArgs);
+                }
+            }
+            if (!source) {
+                changed |= anchor.moved;
+                RestoreActorLightAnchor(il, anchor);
+                continue;
+            }
+            auto position = il.ReadValue<Vec>(getPosition, source, {NAN,NAN,NAN});
+            if (std::isfinite(anchor.headPositionOffsetY) && actorLightSetPosition) {
+                // The native head attachment follows translation without inheriting bone rotation.
+                position[1] += anchor.headPositionOffsetY;
+                if (!std::all_of(position.begin(), position.end(), [](float x) { return std::isfinite(x); })) continue;
+                const auto actual = il.ReadValue<Vec>(getPosition, target, {NAN,NAN,NAN});
+                const float distance = std::hypot(actual[0] - position[0], actual[1] - position[1], actual[2] - position[2]);
+                if (distance <= 0.0001f) {
+                    anchor.moved = true;
+                    continue;
+                }
+                void* args[]{position.data()};
+                if (il.InvokeSetter(actorLightSetPosition, target, args)) changed = anchor.moved = true;
+                continue;
+            }
+            auto rotation = il.ReadValue<Quat>(getRotation, projectHips ? root : source, {NAN,NAN,NAN,NAN});
+            if (projectHips) {
+                const auto rootPosition = il.ReadValue<Vec>(getPosition, root, {NAN,NAN,NAN});
+                position[1] = rootPosition[1] + anchor.localPosition[1];
+            }
+            if (!std::all_of(position.begin(), position.end(), [](float x) { return std::isfinite(x); }) ||
+                !std::all_of(rotation.begin(), rotation.end(), [](float x) { return std::isfinite(x); })) continue;
+            const auto actual = il.ReadValue<Vec>(getPosition, target, {NAN,NAN,NAN});
+            const auto actualRotation = il.ReadValue<Quat>(getRotation, target, {NAN,NAN,NAN,NAN});
+            const float distance = std::hypot(actual[0] - position[0], actual[1] - position[1], actual[2] - position[2]);
+            if (distance <= 0.0001f && NativeDirectionalLighting::SameRotation(actualRotation, rotation)) {
+                // A parent anchor may already have carried this transform to the desired pose.
+                anchor.moved = true;
+                continue;
+            }
+            void* args[]{position.data(), rotation.data()};
+            if (il.InvokeSetter(setPose, target, args)) changed = anchor.moved = true;
+        }
+        return changed;
+    }
+    bool ArmFaceProbe(int actor, unsigned frames) {
+        if (!actor || !faceProbeFrame || !ActorsActive() ||
+            std::find(bound.begin(), bound.end(), actor) == bound.end()) return false;
+        faceProbe = {};
+        faceProbe.actor = actor;
+        faceProbe.framesLeft = std::clamp(frames, 1u, 180u);
+        return true;
+    }
+    bool FaceProbePending() const { return faceProbe.actor && (faceProbe.framesLeft || faceProbe.frame >= 0); }
+    std::string FaceProbeReport() const {
+        return std::string(R"({"actor":)") + std::to_string(faceProbe.actor) +
+            R"(,"framesLeft":)" + std::to_string(faceProbe.framesLeft) +
+            R"(,"timelineSamples":)" + std::to_string(faceProbe.timelineSamples) +
+            R"(,"evaluationChanges":)" + std::to_string(faceProbe.evaluatedChanges) +
+            R"(,"evaluationMaxDelta":)" + std::to_string(faceProbe.evaluationDelta) +
+            R"(,"photographySamples":)" + std::to_string(faceProbe.photoSamples) +
+            R"(,"photographyChanges":)" + std::to_string(faceProbe.photoChanges) +
+            R"(,"returnedToPreTimeline":)" + std::to_string(faceProbe.returnedToPreTimeline) +
+            R"(,"photographyMaxDelta":)" + std::to_string(faceProbe.photographyDelta) + "}";
+    }
+    static float FaceProbeDelta(const std::vector<float>& a, const std::vector<float>& b) {
+        if (a.empty() || a.size() != b.size()) return -1.f;
+        float delta = -1.f;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::isfinite(a[i]) && std::isfinite(b[i])) delta = std::max(delta, std::abs(a[i] - b[i]));
+        return delta;
+    }
+    void AfterNativeActorUpdate(UnityIl2CppBridge& il, void* controller, bool holdFace, bool holdPupils) {
+        if (!bindingValid || !controller) return;
+        for (const auto& actor : actors) {
+            if (!actor.controller || il.gcTarget(actor.controller) != controller) continue;
+            if (!holdFace && faceProbe.actor == actor.id && faceProbe.frame >= 0) {
+                const int frame = il.ReadValue<int>(faceProbeFrame, nullptr, -1);
+                if (frame >= faceProbe.frame && frame - faceProbe.frame <= 1) {
+                    const auto current = headHold.ReadFaceWeights(il, actor.root ? il.gcTarget(actor.root) : nullptr);
+                    const auto delta = FaceProbeDelta(faceProbe.after, current);
+                    if (delta >= 0.f) {
+                        ++faceProbe.photoSamples;
+                        faceProbe.photoChanges += delta > 0.01f;
+                        const auto restored = FaceProbeDelta(faceProbe.before, current);
+                        faceProbe.returnedToPreTimeline += delta > 0.01f && restored >= 0.f && restored <= 0.01f;
+                        faceProbe.photographyDelta = std::max(faceProbe.photographyDelta, delta);
+                    }
+                }
+                faceProbe.frame = -1;
+            }
+            if (holdFace) headHold.Apply(il, actor.id);
+            ApplyLiveFaces(il, actor.id);
+            stageFace.Apply(il, headHold, actor.id, controller);
+            if (holdPupils) pupilControl.ApplyBeforeRender(il, actor.id);
+            return;
+        }
+    }
+    std::string SceneFaceOwnershipStatus() const { return stageFace.Status(); }
+    size_t LiveFaceWeightCount() const { size_t count = 0;
+        for (const auto& face : liveFaces) count += face.weights.size();
+        return count; }
+    unsigned PupilLateWrites() const { return pupilControl.LateWrites(); }
+    float PupilMaxLateDegrees() const { return pupilControl.MaxLateDegrees(); }
+    bool ActorRigAvailable(size_t slot, int id) const {
+        return forceAuthoredMotion[slot] || actorRigMotions.AllowsModelRig(slot) || std::none_of(actors.begin(), actors.end(),
+            [&](const Actor& actor) { return actor.id == id && actor.actorsAdded; });
+    }
+
+    void BindActorProps(UnityIl2CppBridge& il, const GakuMotion::jsonlite::Value& profile,
+                        const std::vector<void*>& dependencies) {
+        auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
+        auto* owner = director ? il.Invoke(il.mComponentGetGo, director) : nullptr;
+        auto* anchor = owner && getTransform ? il.Invoke(getTransform, owner) : nullptr;
+        const int scene = owner ? il.ReadSceneHandle(owner) : 0;
+        auto* transformClass = il.FindClass("UnityEngine", "Transform");
+        auto* parent = transformClass ? il.classGetMethod(transformClass, "get_parent", 0) : nullptr;
+        actorProps.Bind(il, profile, anchor, dependencies, [&](const GakuMotion::jsonlite::Value& path) -> void* {
+            if (!scene || !parent || !path.IsArray() || !path.Size() || path.Size() > 32) return nullptr;
+            void* result = nullptr;
+            bool ambiguous = false;
+            Visit(il, transformClass, scene, [&](void* transform, void*) {
+                auto* node = transform;
+                for (auto it = path.arrayItems.rbegin(); it != path.arrayItems.rend(); ++it) {
+                    auto* go = node ? il.Invoke(il.mComponentGetGo, node) : nullptr;
+                    const auto part = it->AsString("");
+                    if (!go || part.empty() || Name(il, go) != std::wstring(part.begin(), part.end())) return;
+                    node = il.Invoke(parent, node);
+                }
+                if (!node) {
+                    ambiguous |= result != nullptr;
+                    result = transform;
+                }
+            }, true);
+            return ambiguous ? nullptr : result;
+        });
+    }
+
+    void TickActorProps(UnityIl2CppBridge& il, bool enabled, double seconds) {
+        actorProps.Tick(il, RenderCamera(il), enabled && bindingValid ? bound : std::array<int, nativeActorSlots>{}, seconds, [&](int id) {
+            auto it = std::find_if(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == id; });
+            if (it == actors.end() || !it->root) return std::pair<void*, void*>{};
+            return std::pair{il.gcTarget(it->root), it->controller ? il.gcTarget(it->controller) : nullptr};
+        });
+    }
+
+    float ActorSweatValue() const { return activeSweat; }
+    bool ActorSweatReady() const { return sweatSlot >= 0 && sweatType; }
+
+    void TickActorSweat(UnityIl2CppBridge& il, bool enabled, double seconds) {
+        if (!ActorSweatReady()) return;
+        const int id = enabled && bindingValid ? bound[sweatSlot] : 0;
+        auto actor = std::find_if(actors.begin(), actors.end(), [id](const Actor& item) { return item.id == id; });
+        auto* root = id && actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+        auto* owner = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
+        void* componentArgs[]{il.gcTarget(sweatType)};
+        auto* current = owner && componentArgs[0] ? il.Invoke(sweatGetComponent, owner, componentArgs) : nullptr;
+        if (!sweatTarget || current != il.gcTarget(sweatTarget)) {
+            RestoreSweat(il);
+            if (!current) return;
+            previousSweat = il.ReadValue<float>(sweatGet, current, NAN);
+            if (!std::isfinite(previousSweat) || !(sweatTarget = il.gcNew(current, false))) return;
+        }
+        auto weight = sweat.Sample(seconds);
+        void* args[]{&weight};
+        const float observed = il.InvokeSetter(sweatSet, current, args)
+            ? il.ReadValue<float>(sweatGet, current, -1.f) : -1.f;
+        activeSweat = std::isfinite(observed) ? observed : -1.f;
+    }
+
+    bool ActorSlotReady(size_t slot) const { return actorDirector && slot < tracks.size() && tracks[slot]; }
+    bool ActorReady() const { return actorDirector && std::any_of(tracks.begin(), tracks.end(), [](auto* track) { return track != nullptr; }); }
+    bool CameraReady() const { return cameraBound; }
+    bool FocusConfirmed() const { return focusConfirmed; }
+    bool DirectionalEnabled() const { return directional.Enabled(); }
+    const NativeDirectionalLighting& Directional() const { return directional; }
+    bool LightShaftEnabled() const { return shaftEnabled; }
+    float LightShaftIntensity() const { return shaftIntensity; }
+    void TickLighting(UnityIl2CppBridge& il, double seconds, bool equipmentActive) {
+        directional.Apply(il, seconds, equipmentActive, casterRecovery);
+        ReadLightShaft(il);
+    }
+    void SetCameraSpotlightsEnabled(UnityIl2CppBridge& il, bool enabled, double seconds) {
+        cameraSpotlightsEnabled = enabled && cameraSpotlights.Bound();
+        cameraSpotlightTime = seconds;
+        if (!cameraSpotlightsEnabled) cameraSpotlights.Apply(il, nullptr);
+    }
+    void AimCameraSpotlights(UnityIl2CppBridge& il, void* camera) {
+        const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& candidate) {
+            return cameraSpotlightsEnabled && bindingValid && candidate.id == bound[0] && candidate.head;
+        });
+        if (actor == actors.end()) {
+            cameraSpotlights.Apply(il, nullptr);
+            return;
+        }
+        cameraSpotlights.Apply(il, camera, il.gcTarget(actor->head), cameraSpotlightTime);
+    }
+    bool StartLightingProbe(UnityIl2CppBridge& il, const GakuHostApi& host, int frames, bool nativeCamera,
+                            bool watchSpotlights, int lightingScene, std::string_view fixtureMode, int fixture,
+                            const std::vector<int>& otherIds) {
+        lightingProbeClock = {};
+        return lightingProbe.Start(il, host, frames, nativeCamera, watchSpotlights, lightingScene, fixtureMode, fixture,
+                                   otherIds, probeCostumeRhapsodySpotlight && !nativeCamera);
+    }
+    void ExpireFixtureIsolation() { lightingProbe.ExpireFixtureIsolation(); }
+    bool LightingProbeRecording() const { return lightingProbe.RecordingStage(); }
+    void StopLightingProbe() { lightingProbe.Stop(); }
+    void ShutdownLightingProbe() { lightingProbe.Shutdown(); }
+    std::string LightingProbeReport(size_t offset, size_t limit) const { return lightingProbe.Report(offset, limit); }
+    void TickLightingProbe(UnityIl2CppBridge& il, double stage, double light, double equipment, bool playing) {
+        if (lightingProbe.Recording())
+            lightingProbeClock = {stage, light, equipment, playing, directional.Expected(), directional.Observe(il), lightingProbe.ReadSpotlights(il)};
+    }
+    void ReadLightShaft(UnityIl2CppBridge& il) {
+        auto* shaft = lightShaft ? il.gcTarget(lightShaft) : nullptr;
+        shaftEnabled = shaft && il.ReadBool(getShaftEnabled, shaft);
+        shaftIntensity = shaft ? il.ReadValue<float>(getShaftIntensity, shaft, -1.f) : -1.f;
+        if (!std::isfinite(shaftIntensity)) shaftIntensity = -1.f;
+    }
+
+    void SetCasterRecovery(bool enabled) { casterRecovery = enabled; }
+    unsigned CasterRenderers() const { return casterAudit.renderers; }
+    unsigned CasterEnabledCount() const { return casterAudit.enabledCasters; }
+    uint32_t CasterLayers() const { return casterAudit.layers; }
+    bool MonitorTextureReady() const { return monitorTextureReady; }
+    bool VirtualActorEffectAvailable() const { return virtualActorEffectEnabled; }
+    bool VirtualActorEffectEnabled() const { return useVirtualActorEffect; }
+    const char* VirtualActorEffectStatus() const { return useVirtualActorEffect ? virtualActorEffect.Status() : "disabled"; }
+    void SetVirtualActorEffectEnabled(bool enabled) {
+        if (useVirtualActorEffect == enabled) return;
+        useVirtualActorEffect = enabled;
+        virtualActorEffectDirty = true;
+    }
+    void BindVirtualActorShader(UnityIl2CppBridge& il, const std::vector<void*>& dependencies) {
+        if (virtualActorEffectEnabled) virtualActorEffect.BindShader(il, dependencies);
+    }
+
+    size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }
+
+    void TickActorVisibility(UnityIl2CppBridge& il, bool photography) {
+        const bool hideUnbound = photography && ActorsActive();
+        const auto cast = bindingValid ? bound : std::array<int, nativeActorSlots>{};
+        const auto isBound = [&](int actor) {
+            return std::find(cast.begin(), cast.end(), actor) != cast.end();
+        };
+        std::erase_if(hiddenActorRenderers, [&](const HiddenActorRenderer& entry) {
+            auto* renderer = il.gcTarget(entry.handle);
+            if (renderer && hideUnbound && !isBound(entry.actor) &&
+                std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == entry.actor; })) {
+                bool hidden = !entry.original;
+                void* args[]{&hidden};
+                il.InvokeSetter(entry.setter, renderer, args);
+                return false;
+            }
+            if (renderer) {
+                bool original = entry.original;
+                void* args[]{&original};
+                il.InvokeSetter(entry.setter, renderer, args);
+            }
+            il.gcFree(entry.handle);
+            return true;
+        });
+        if (!hideUnbound) {
+            nextActorVisibilityScan = 0;
+            return;
+        }
+        const auto now = GetTickCount64();
+        if (cast == visibilityCast && now < nextActorVisibilityScan) return;
+        visibilityCast = cast;
+        nextActorVisibilityScan = now + 150;
+        if (!il.cRenderer) return;
+        auto* component = il.FindClass("UnityEngine", "Component");
+        auto* find = il.FindMethodWithParams(component, "GetComponentsInChildren", 2, "System.Type", "Boolean");
+        auto* rendererType = il.typeGetObject(il.classGetType(il.cRenderer));
+        if (!find || !rendererType) return;
+
+        // Match Motion's renderer mask: prefer forceRenderingOff and support
+        // games exposing only Renderer.enabled. Leave the actor hierarchy active.
+        auto* getForce = il.classGetMethod(il.cRenderer, "get_forceRenderingOff", 0);
+        auto* setForce = il.classGetMethod(il.cRenderer, "set_forceRenderingOff", 1);
+        const bool hasForce = getForce && setForce;
+        auto* getter = hasForce ? getForce : il.mRendererGetEnabled;
+        auto* setter = hasForce ? setForce : il.mRendererSetEnabled;
+        if (!getter || !setter) return;
+        bool includeInactive = true;
+        void* findArgs[]{rendererType, &includeInactive};
+        for (const auto& actor : actors) {
+            if (isBound(actor.id) || !actor.root) continue;
+            auto* root = il.gcTarget(actor.root);
+            auto* array = root ? il.Invoke(find, root, findArgs) : nullptr;
+            auto* pin = array ? il.gcNew(array, true) : nullptr;
+            if (!pin) continue;
+            auto** renderers = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+            for (uintptr_t i = 0, length = il.arrayLength(array); i < length; ++i) {
+                auto* renderer = renderers[i];
+                if (!renderer || il.ReadValue<bool>(getter, renderer, hasForce) == hasForce) continue;
+                auto* handle = il.gcNew(renderer, false);
+                if (!handle) continue;
+                bool hidden = hasForce;
+                void* args[]{&hidden};
+                if (il.InvokeSetter(setter, renderer, args) &&
+                    il.ReadValue<bool>(getter, renderer, !hidden) == hidden)
+                    hiddenActorRenderers.push_back({actor.id, handle, getter, setter, !hidden});
+                else il.gcFree(handle);
+            }
+            il.gcFree(pin);
+        }
+    }
+
+    void TickStageRenderers(UnityIl2CppBridge& il, bool photography) {
+        if (virtualActorEffectDirty) UpdateVirtualActorEffect(il);
+        auto* monitor = monitorCamera ? il.gcTarget(monitorCamera) : nullptr;
+        auto* texture = monitor ? il.Invoke(monitorGetTexture, monitor) : nullptr;
+        monitorTextureReady = photography && texture && il.ReadBool(monitorTextureCreated, texture);
+        if (monitorTextureReady && monitorSourceCamera && monitorUpdateCamera && bindingValid && bound[0]) {
+            Vec up{0.f, 1.f, 0.f};
+            float delta = -1.f;
+            void* args[]{&up, &delta};
+            il.InvokeSetter(monitorUpdateCamera, il.gcTarget(monitorSourceCamera), args);
+        }
+        const std::array<int, nativeActorSlots> current = photography && bindingValid ? bound : std::array<int, nativeActorSlots>{};
+        if (current == auditCast && casterRecovery == auditRecovery && GetTickCount64() < nextCasterProbe) return;
+        nextCasterProbe = GetTickCount64() + 1000;
+        auditCast = current;
+        auditRecovery = casterRecovery;
+        std::vector<void*> owners;
+        for (const auto id : current) {
+            if (!id) continue;
+            const auto match = std::find_if(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == id; });
+            auto* root = match != actors.end() && match->root ? il.gcTarget(match->root) : nullptr;
+            if (auto* owner = root ? il.Invoke(il.mComponentGetGo, root) : nullptr) owners.push_back(owner);
+        }
+        casterAudit.Sample(il, owners, casterRecovery);
+    }
+
+    void TickTitanOverlay(UnityIl2CppBridge& il, bool enabled, const std::string& subtitle) {
+        titanOverlay.Apply(il, enabled || !subtitle.empty() ? RenderCamera(il) : nullptr);
+        titanOverlay.WriteSubtitle(il, subtitle);
+    }
+    bool StageSubtitleActive() const { return titanOverlay.SubtitleActive(); }
+    bool TitanOverlayActive() const { return titanOverlay.Active(); }
+
+    bool BackgroundCameraBound() const { return backgroundCanvas.Active(); }
+    float BackgroundPlaneDistance() const { return backgroundCanvas.PlaneDistance(); }
+    const auto& BackgroundViewport() const { return backgroundCanvas.Viewport(); }
+
+    const char* BackgroundStatus() const { return backgroundCanvas.Status(); }
+
+    const NativeBackgroundMovies& BackgroundMovies() const { return backgroundCanvas.Movies(); }
+    NativeBackgroundMovies::Preparation PrepareBackgroundMovies(UnityIl2CppBridge& il) {
+        return backgroundCanvas.PrepareMovies(il);
+    }
+    void TickBackground(UnityIl2CppBridge& il, bool followCamera, double seconds, bool playing, bool seeking) {
+        backgroundCanvas.AdvanceMovies(il, followCamera, playing, seeking, seconds);
+        backgroundEnabled = followCamera;
+        backgroundTime = seconds;
+        backgroundCanvas.Apply(il, followCamera ? RenderCamera(il) : nullptr, seconds);
+    }
+
+    void* RenderCamera(UnityIl2CppBridge& il) const {
+        return stageOutput.Visible() ? stageOutput.Output(il) : il.Invoke(il.mCameraMain, nullptr);
+    }
+
+    void ReleaseFocusBeforeTimeline(UnityIl2CppBridge& il) { focusVolume.Restore(il); }
+    bool VolumeFocusConfirmed() const { return volumeFocusConfirmed; }
+    float SampledFocusDistance() const { return sampledFocusDistance; }
+    float SignedFocusDepth() const { return cameraShot < 0 ? NAN : signedFocusDepth; }
+    const char* FocusBinding() const { return focusBinding; }
+    int FocusActorSlot() const { return focusActorSlot; }
+    void SetDepthDeduplication(bool enabled) { deduplicateDepth = enabled; }
+    void SetBokehBudget(bool enabled) { budgetBokeh = enabled; }
+    std::string DepthPerformance() const {
+        return R"({"deduplicated":)" + std::string(deduplicateDepth ? "true" : "false") +
+            R"(,"bokehBudget":)" + (budgetBokeh ? "true" : "false") +
+            R"(,"bokehApplied":)" + (lightingProbe.BokehBudgetApplied() ? "true" : "false") +
+            R"(,"updates":)" + std::to_string(depthUpdates) +
+            R"(,"updateNs":)" + std::to_string(depthUpdateNs) +
+            R"(,"hookCalls":)" + std::to_string(lightingProbe.DepthHookCalls()) +
+            R"(,"hookNs":)" + std::to_string(lightingProbe.DepthHookNanoseconds()) + "}";
+    }
+    const char* RenderDepthStatus() const { return lightingProbe.StageDepthStatus(); }
+    size_t ControllerFocusVolumeCount() const { return focusVolume.ControllerVolumeCount(); }
+    uint32_t SampledDepthVolumeMask() const { return sampledDepthVolumeMask; }
+    const char* FocusStatus() const { return focusStatus; }
+    size_t FocusTargetCount() const {
+        return std::count_if(shots.begin(), shots.end(), [](const Shot& shot) { return shot.focusTarget != nullptr; });
+    }
+    bool StageShadowsConfirmed() const { return stageShadowsConfirmed; }
+    int ActorShadowRendererFeature() const { return actorShadowRendererFeature; }
+    int PhotographyVolumeMask() const { return photographyVolumeMask; }
+    int ActorShadowPassSupports() const { return actorShadowPassSupports; }
+    int ActorShadowMapAllocated() const { return actorShadowMapAllocated; }
+    int64_t ActorShadowFilterMask() const { return actorShadowFilterMask; }
+    float ActorShadowPassStrength() const { return actorShadowPassStrength; }
+
+    void InspectShadowRenderer(UnityIl2CppBridge& il, void* cameraData) {
+        auto* cameraClass = il.FindClass("UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData");
+        auto* rendererClass = il.FindClass("UnityEngine.Rendering.Universal", "ScriptableRenderer");
+        auto* featureClass = il.FindClass("VL.Rendering", "DrawActorShadowPass");
+        auto* module = GetModuleHandleW(L"GameAssembly.dll");
+        if (!cameraClass || !cameraData) return;
+        photographyVolumeMask = il.ReadValue<int>(il.classGetMethod(cameraClass, "get_volumeLayerMask", 0), cameraData, -1);
+        if (!rendererClass || !featureClass || !module) return;
+        const auto objectClass = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_object_get_class"));
+        auto* renderer = il.Invoke(il.classGetMethod(cameraClass, "get_scriptableRenderer", 0), cameraData);
+        auto* features = renderer ? il.Invoke(il.classGetMethod(rendererClass, "get_rendererFeatures", 0), renderer) : nullptr;
+        if (!features || !objectClass) return;
+        auto* list = objectClass(features);
+        auto* getCount = il.classGetMethod(list, "get_Count", 0);
+        auto* getItem = il.classGetMethod(list, "get_Item", 1);
+        if (!getCount || !getItem) return;
+        const int count = il.ReadValue<int>(getCount, features, -1);
+        if (count < 0 || count > 128) return;
+        actorShadowRendererFeature = 0;
+        const auto field = reinterpret_cast<void*(*)(void*,const char*)>(GetProcAddress(module, "il2cpp_class_get_field_from_name"));
+        const auto fieldType = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_field_get_type"));
+        const auto typeCode = reinterpret_cast<int(*)(void*)>(GetProcAddress(module, "il2cpp_type_get_type"));
+        const auto classFromType = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_class_from_type"));
+        const auto typedField = [&](void* klass, const char* name, int type) -> void* {
+            auto* member = field && klass ? field(klass, name) : nullptr;
+            auto* actual = member && fieldType ? fieldType(member) : nullptr;
+            return actual && typeCode && typeCode(actual) == type ? member : nullptr;
+        };
+        auto* passClass = il.FindClass("VL.Rendering", "ActorShadowPass");
+        actorShadowPassField = typedField(featureClass, "_pass", 0x12);
+        actorShadowSupportsField = typedField(passClass, "_supportsShadow", 0x02);
+        actorShadowMapField = typedField(passClass, "_actorShadowmapTexture", 0x12);
+        actorShadowDataField = typedField(passClass, "_actorShadowData", 0x11);
+        auto* dataClass = actorShadowDataField && classFromType ? classFromType(fieldType(actorShadowDataField)) : nullptr;
+        actorShadowStrengthField = typedField(dataClass, "strength", 0x0c);
+        auto* filterClass = il.FindClass("UnityEngine.Rendering", "FilteringSettings");
+        actorShadowFilterField = typedField(passClass, "_filteringSettings", 0x11);
+        if (actorShadowFilterField && (!classFromType || classFromType(fieldType(actorShadowFilterField)) != filterClass))
+            actorShadowFilterField = nullptr;
+        shadowFilterMaskField = typedField(filterClass, "m_LayerMask", 0x08);
+        for (int index = 0; index < count; ++index) {
+            void* args[]{&index};
+            auto* feature = il.Invoke(getItem, features, args);
+            if (!feature || objectClass(feature) != featureClass) continue;
+            actorShadowRendererFeature = 1;
+            if (actorShadowPassField && actorShadowSupportsField)
+                shadowFeatureHandle = il.gcNew(feature, false);
+            break;
+        }
+    }
+
+    void ReleaseStageShadows(UnityIl2CppBridge& il) {
+        if (shadowCameraHandle) {
+            void* args[]{&originalRenderShadows};
+            il.InvokeSetter(setRenderShadows, il.gcTarget(shadowCameraHandle), args);
+            Release(il, shadowCameraHandle);
+        }
+        Release(il, shadowOwnerHandle);
+        Release(il, shadowFeatureHandle);
+        actorShadowPassSupports = -1;
+        actorShadowMapAllocated = -1;
+        actorShadowFilterMask = -1;
+        actorShadowPassStrength = -1.f;
+        nextShadowPassProbe = 0;
+        stageShadowsConfirmed = false;
+        actorShadowRendererFeature = -1;
+        photographyVolumeMask = -1;
+    }
+
+    void TickStageShadows(UnityIl2CppBridge& il, bool photography) {
+        auto* camera = photography && nativeRenderShadows && getRenderShadows && setRenderShadows ?
+            RenderCamera(il) : nullptr;
+        if (shadowOwnerHandle && il.gcTarget(shadowOwnerHandle) != camera) ReleaseStageShadows(il);
+        if (!camera) return;
+        if (!shadowOwnerHandle) {
+            auto* owner = il.Invoke(il.mComponentGetGo, camera);
+            if (!owner) return;
+            shadowOwnerHandle = il.gcNew(camera, false);
+            if (!shadowOwnerHandle) return;
+            Visit(il, il.FindClass("UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData"),
+                il.ReadSceneHandle(owner), [&](void* component, void* go) {
+                    if (owner != go || shadowCameraHandle) return;
+                    originalRenderShadows = il.ReadBool(getRenderShadows, component);
+                    shadowCameraHandle = il.gcNew(component, false);
+                    InspectShadowRenderer(il, component);
+                });
+        }
+        if (!shadowCameraHandle) return;
+        auto* data = il.gcTarget(shadowCameraHandle);
+        bool enabled = true;
+        void* args[]{&enabled};
+        stageShadowsConfirmed = il.ReadBool(getRenderShadows, data) ||
+            (il.InvokeSetter(setRenderShadows, data, args) && il.ReadBool(getRenderShadows, data));
+        if (shadowFeatureHandle && readField && GetTickCount64() >= nextShadowPassProbe) {
+            nextShadowPassProbe = GetTickCount64() + 250;
+            auto* feature = il.gcTarget(shadowFeatureHandle);
+            void* pass = nullptr;
+            if (feature) readField(feature, actorShadowPassField, &pass);
+            actorShadowPassSupports = -1;
+            actorShadowMapAllocated = -1;
+            actorShadowPassStrength = -1.f;
+            if (pass) {
+                bool supports = false;
+                readField(pass, actorShadowSupportsField, &supports);
+                actorShadowPassSupports = supports ? 1 : 0;
+                if (actorShadowMapField) {
+                    void* shadowMap = nullptr;
+                    readField(pass, actorShadowMapField, &shadowMap);
+                    actorShadowMapAllocated = shadowMap ? 1 : 0;
+                }
+                if (actorShadowFilterField && shadowFilterMaskField && boxField) {
+                    auto* filter = boxField(actorShadowFilterField, pass);
+                    if (filter) {
+                        uint32_t bits = 0;
+                        readField(filter, shadowFilterMaskField, &bits);
+                        actorShadowFilterMask = bits;
+                    }
+                }
+                if (actorShadowStrengthField && boxField) {
+                    auto* data = boxField(actorShadowDataField, pass);
+                    float strength = NAN;
+                    if (data) readField(data, actorShadowStrengthField, &strength);
+                    if (std::isfinite(strength)) actorShadowPassStrength = strength;
+                }
+            }
+        }
+    }
+    bool PlacementReady() const { return getPosition && getRotation && setPose && objectAlive && eulerMethod; }
+    bool HasLayout(size_t slot) const { return PlacementReady() && layout.Has(slot); }
+    bool ActorHasRoot(int id) const {
+        return PlacementReady() && std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) {
+            return actor.id == id && actor.root;
+        });
+    }
+    bool CameraActive() const { return cameraHandle && cameraRenderWrites > 0; }
+    const char* PresetCameraPoseSource() const {
+        if (!CameraActive()) return "idle";
+        if (authoredCameraSample) return "authored_cut";
+        return nativeCameraSample ? "cinemachine" : "shot_transform";
+    }
+    bool NativeCameraActive() const { return CameraActive() && nativeCameraSample; }
+    bool StageCameraOutput() const { return stageOutput.Visible(); }
+    size_t ActorOcclusionOverrideCount() const { return actorOcclusionOverrides.size(); }
+    unsigned ActorOcclusionRestoreFailures() const { return actorOcclusionRestoreFailures; }
+
+    std::optional<bool> ReadActorOcclusion(UnityIl2CppBridge& il, void* renderer, void* getter) {
+        if (getter) {
+            auto* boxed = il.Invoke(getter, renderer);
+            auto* value = boxed && il.objectUnbox ? il.objectUnbox(boxed) : nullptr;
+            if (value) return *static_cast<bool*>(value);
+        }
+        if (!readNativeDynamicOcclusion) {
+            auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
+            if (!assembly) return std::nullopt;
+            auto resolve = reinterpret_cast<void*(*)(const char*)>(GetProcAddress(assembly, "il2cpp_resolve_icall"));
+            auto field = reinterpret_cast<void*(*)(void*, const char*)>(
+                GetProcAddress(assembly, "il2cpp_class_get_field_from_name"));
+            readRendererField = reinterpret_cast<decltype(readRendererField)>(
+                GetProcAddress(assembly, "il2cpp_field_get_value"));
+            auto* object = il.FindClass("UnityEngine", "Object");
+            rendererCachedPointerField = object && field ? field(object, "m_CachedPtr") : nullptr;
+            if (!resolve || !rendererCachedPointerField || !readRendererField) return std::nullopt;
+            readNativeDynamicOcclusion = reinterpret_cast<decltype(readNativeDynamicOcclusion)>(
+                resolve("UnityEngine.Renderer::get_allowOcclusionWhenDynamic_Injected(System.IntPtr)"));
+        }
+        void* nativeRenderer{};
+        if (readNativeDynamicOcclusion) readRendererField(renderer, rendererCachedPointerField, &nativeRenderer);
+        if (!nativeRenderer) return std::nullopt;
+        return readNativeDynamicOcclusion(nativeRenderer);
+    }
+
+    void RestoreActorOcclusion(UnityIl2CppBridge& il) {
+        bool enabled = true;
+        void* args[]{&enabled};
+        auto* getter = il.cRenderer ? il.classGetMethod(il.cRenderer, "get_allowOcclusionWhenDynamic", 0) : nullptr;
+        for (auto* handle : actorOcclusionOverrides) {
+            if (auto* renderer = il.gcTarget(handle); renderer && ReadActorOcclusion(il, renderer, getter).has_value()) {
+                if (!il.InvokeSetter(actorOcclusionSetter, renderer, args) ||
+                    ReadActorOcclusion(il, renderer, getter) != std::optional<bool>{true})
+                    ++actorOcclusionRestoreFailures;
+            }
+            il.gcFree(handle);
+        }
+        actorOcclusionOverrides.clear();
+        actorOcclusionCast = {};
+        nextActorOcclusionScan = 0;
+        actorOcclusionSetter = nullptr;
+    }
+
+    bool ProtectActorsFromOcclusion(UnityIl2CppBridge& il) {
+        if (!bindingValid || !il.cRenderer) return false;
+        if (actorOcclusionCast != bound) RestoreActorOcclusion(il);
+        const auto now = GetTickCount64();
+        if (now < nextActorOcclusionScan) return true;
+        auto* component = il.FindClass("UnityEngine", "Component");
+        auto* find = component ? il.FindMethodWithParams(component, "GetComponentsInChildren", 2,
+            "System.Type", "Boolean") : nullptr;
+        auto* type = il.typeGetObject(il.classGetType(il.cRenderer));
+        auto* getter = il.classGetMethod(il.cRenderer, "get_allowOcclusionWhenDynamic", 0);
+        auto* setter = il.classGetMethod(il.cRenderer, "set_allowOcclusionWhenDynamic", 1);
+        if (!find || !type || !setter) return false;
+        actorOcclusionSetter = setter;
+        bool includeInactive = true, disabled = false;
+        void* findArgs[]{type, &includeInactive};
+        void* disableArgs[]{&disabled};
+        bool found = false;
+        for (int id : bound) {
+            if (!id) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [id](const Actor& item) { return item.id == id; });
+            auto* root = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+            auto* array = root ? il.Invoke(find, root, findArgs) : nullptr;
+            auto* pin = array ? il.gcNew(array, true) : nullptr;
+            if (!pin) return false;
+            const auto length = il.arrayLength(array);
+            auto** renderers = reinterpret_cast<void**>(static_cast<char*>(il.gcTarget(pin)) + 32);
+            bool protectedActor = false;
+            for (uintptr_t i = 0; i < length; ++i) {
+                auto* renderer = renderers[i];
+                if (!renderer) continue;
+                protectedActor = true;
+                const auto original = ReadActorOcclusion(il, renderer, getter);
+                if (!original.has_value()) {
+                    il.gcFree(pin);
+                    return false;
+                }
+                if (!*original) continue;
+                const bool tracked = std::any_of(actorOcclusionOverrides.begin(), actorOcclusionOverrides.end(),
+                    [&](void* handle) { return il.gcTarget(handle) == renderer; });
+                auto* handle = tracked ? nullptr : il.gcNew(renderer, false);
+                if (handle) actorOcclusionOverrides.push_back(handle);
+                if ((!tracked && !handle) || !il.InvokeSetter(setter, renderer, disableArgs) ||
+                    ReadActorOcclusion(il, renderer, getter) != std::optional<bool>{false}) {
+                    il.gcFree(pin);
+                    return false;
+                }
+            }
+            il.gcFree(pin);
+            if (!protectedActor) return false;
+            found = true;
+        }
+        if (!found) return false;
+        actorOcclusionCast = bound;
+        nextActorOcclusionScan = now + 250;
+        return true;
+    }
+
+    bool ApplyNativeOcclusionTest(UnityIl2CppBridge& il, bool requested, bool protectActors) {
+        if (requested && stageOutput.Visible() && (!protectActors || ProtectActorsFromOcclusion(il)) &&
+            stageOutput.ApplyNativeOcclusionTest(il, true)) return true;
+        stageOutput.ApplyNativeOcclusionTest(il, false);
+        if (actorOcclusionSetter) RestoreActorOcclusion(il);
+        return false;
+    }
+    uint64_t CameraRenderWrites() const { return cameraRenderWrites; }
+    uint64_t CameraPoseSamples() const { return cameraPoseSamples; }
+    uint64_t StageRenderFrames() const { return stageRenderFrames.load(std::memory_order_relaxed); }
+    bool CanCountStageRenderFrames() const { return faceProbeFrame != nullptr; }
+    int CameraShot() const { return cameraShot; }
+    const char* PresetLensSource() const { return presetLensSource; }
+    bool LetterboxActive() const { return presentationFit.Active() || letterbox.Active(); }
+    const char* LetterboxStatus() const {
+        if (letterbox.Active()) return "photography_overlay_visible";
+        return textureLetterbox ? presentationFit.Status() : letterbox.Status();
+    }
+    const char* LetterboxParent() const {
+        if (letterbox.Active() && photoOverlayRoot) return "before_photography_controls";
+        return textureLetterbox || nativeFilmGate ? letterboxParent : "unbound";
+    }
+    unsigned LetterboxNativeSurfaces() const { return textureLetterbox ? letterboxNativeSurfaces : 0; }
+    bool NativeFilmGate() const { return nativeFilmGate; }
+    float PresetFocalLength() const { return cameraHandle ? sampledFocalLength : 0.f; }
+    float PresetDisplayAspect() const { return presetProjectionActive ? presetDisplayAspect : 0.f; }
+    float PresetNativeWideAspect() const { return liveLensAspect; }
+    float PresetVerticalMagnification() const { return presetProjectionActive ? presetProjection[5] : 0.f; }
+    float PresetHorizontalMagnification() const { return presetProjectionActive ? presetProjection[0] : 0.f; }
+    const char* CameraFailure() const { return cameraFailure; }
+    bool ArmSwingProbe(int actor, double from, double to, int frames, const std::wstring& pluginsDir, bool neutralSceneForces) {
+        return bindingValid && actor && std::find(bound.begin(), bound.end(), actor) != bound.end() &&
+            swingProbe.Arm(actor, from, to, frames, pluginsDir, neutralSceneForces);
+    }
+    bool ArmFirstEvaluation(int actor, bool bypassSharedSwing, float testDelta) {
+        return ActorReady() && !swingProbe.Active() && HasActor(actor) &&
+            ((!bypassSharedSwing && testDelta == 0.0f) || std::any_of(actors.begin(), actors.end(), [actor](const Actor& a) {
+                return a.id == actor && a.actorsAdded;
+            })) && (!bypassSharedSwing || std::find(bound.begin(), bound.end(), actor) == bound.end()) &&
+            firstEvaluation.Arm(actor, bypassSharedSwing, testDelta);
+    }
+    std::string FirstEvaluationReport() const { return firstEvaluation.Report(); }
+    uint32_t PhotographyGraphsRestored() const { return photographyPlayback.restored; }
+    uint32_t PhotographyGraphsUnavailable() const { return photographyPlayback.unavailable; }
+    uint32_t PhotographyControllersRestored() const { return photographyPlayback.controllerRestored; }
+    uint32_t PhotographyControllersUnavailable() const { return photographyPlayback.controllerUnavailable; }
+    const char* SwingOriginStatus() const { return swingOriginStatus; }
+    std::string SwingTimeReport() const { return swingTime.Report(); }
+    uint32_t PhotographyPosesRestored() const { return photographyPlayback.posesRestored; }
+    uint32_t PhotographyPosesUnavailable() const { return photographyPlayback.posesUnavailable; }
+    std::string SwingProbeReport(size_t offset, size_t count) const { return swingProbe.Report(offset, count); }
+    void StopSwingProbe(UnityIl2CppBridge& il) { swingProbe.Stop(il, "stopped"); }
+    bool ActorsActive() const { return bindingValid && std::any_of(bound.begin(), bound.end(), [](int id) { return id != 0; }); }
+    const auto& Actors() const { return actors; }
+    bool HasActor(int id) const {
+        return std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == id; });
+    }
+
+    void ReleaseNativeHeightBinding(UnityIl2CppBridge& il) {
+        auto& lease = nativeHeightBinding;
+        auto* component = lease.component ? il.gcTarget(lease.component) : nullptr;
+        if (ActorObjectAlive(il, component)) {
+            void* actorArgs[]{lease.originalActor ? il.gcTarget(lease.originalActor) : nullptr};
+            void* virtualArgs[]{lease.originalVirtualActor ? il.gcTarget(lease.originalVirtualActor) : nullptr};
+            il.InvokeSetter(lease.setActor, component, actorArgs);
+            il.InvokeSetter(lease.setVirtual, component, virtualArgs);
+        }
+        Release(il, lease.component);
+        Release(il, lease.originalVirtualActor);
+        Release(il, lease.originalActor);
+        Release(il, lease.actor);
+        lease = {};
+    }
+
+    bool PrepareSourceHeightController(UnityIl2CppBridge& il, const Shot& shot) {
+        auto* lens = shot.lensComponent ? il.gcTarget(shot.lensComponent) : nullptr;
+        auto* owner = lens ? il.Invoke(il.mComponentGetGo, lens) : nullptr;
+        auto* go = owner ? il.FindClass("UnityEngine", "GameObject") : nullptr;
+        auto* klass = go ? il.FindClass("Campus.Common", "CampusCinemachineHeightController") : nullptr;
+        void* args[]{klass ? il.typeGetObject(il.classGetType(klass)) : nullptr};
+        auto* get = klass ? il.FindMethodWithParams(go, "GetComponent", 1, "System.Type") : nullptr;
+        auto* enabled = klass ? il.classGetMethod(klass, "get_enabled", 0) : nullptr;
+        auto* controller = args[0] && get ? il.Invoke(get, owner, args) : nullptr;
+        const bool available = controller && enabled && il.ReadBool(enabled, controller);
+        auto& lease = nativeHeightBinding;
+        const auto actorAt = [&](int slot) -> void* {
+            if (!bindingValid || slot < 0 || slot >= static_cast<int>(bound.size()) || !bound[slot])
+                return nullptr;
+            const auto actor = std::find_if(actors.begin(), actors.end(),
+                [&](const Actor& current) { return current.id == bound[slot]; });
+            return actor != actors.end() && actor->controller ? il.gcTarget(actor->controller) : nullptr;
+        };
+        if (available && UseNativeCameraHeight() && lease.component && il.gcTarget(lease.component) == controller &&
+            lease.actor && il.gcTarget(lease.actor) == actorAt(lease.slot)) return true;
+        ReleaseNativeHeightBinding(il);
+        if (!available) {
+            auto* relativeClass = go ? il.FindClass("Campus.Common", "CampusCinemachineRelativeScaleController") : nullptr;
+            void* relativeArgs[]{relativeClass ? il.typeGetObject(il.classGetType(relativeClass)) : nullptr};
+            auto* relativeGet = relativeClass ? il.FindMethodWithParams(go, "GetComponent", 1, "System.Type") : nullptr;
+            auto* relative = relativeArgs[0] && relativeGet ? il.Invoke(relativeGet, owner, relativeArgs) : nullptr;
+            auto* relativeEnabled = relativeClass ? il.classGetMethod(relativeClass, "get_enabled", 0) : nullptr;
+            return relative && relativeEnabled && il.ReadBool(relativeEnabled, relative);
+        }
+        if (!UseNativeCameraHeight()) return true;
+        auto* getVirtual = il.classGetMethod(klass, "get_VirtualActorController", 0);
+        auto* virtualActor = getVirtual ? il.Invoke(getVirtual, controller) : nullptr;
+        auto* virtualClass = il.FindClass("Campus.Common", "CampusVirtualActorController");
+        auto* module = GetModuleHandleW(L"GameAssembly.dll");
+        auto* fieldOf = module ? reinterpret_cast<void*(*)(void*, const char*)>(
+            GetProcAddress(module, "il2cpp_class_get_field_from_name")) : nullptr;
+        auto* slotField = virtualClass && fieldOf ? fieldOf(virtualClass, "index") : nullptr;
+        auto* actorField = fieldOf ? fieldOf(klass, "_campusActorController") : nullptr;
+        auto* setActor = il.classGetMethod(klass, "SetActorController", 1);
+        auto* setVirtual = il.classGetMethod(klass, "SetVirtualActorController", 1);
+        if (!virtualActor || !slotField || !actorField || !readField || !setActor || !setVirtual) return true;
+        int slot = -1;
+        readField(virtualActor, slotField, &slot);
+        auto* currentActor = actorAt(slot);
+        if (!currentActor) return true;
+        void* oldActor{};
+        readField(controller, actorField, &oldActor);
+        lease.component = il.gcNew(controller, false);
+        lease.originalVirtualActor = il.gcNew(virtualActor, false);
+        lease.originalActor = oldActor ? il.gcNew(oldActor, false) : nullptr;
+        lease.actor = il.gcNew(currentActor, false);
+        if (!lease.component || !lease.originalVirtualActor || (oldActor && !lease.originalActor) || !lease.actor) {
+            if (lease.component) Release(il, lease.component);
+            ReleaseNativeHeightBinding(il);
+            return true;
+        }
+        lease.setActor = setActor;
+        lease.setVirtual = setVirtual;
+        lease.slot = slot;
+        void* virtualArgs[]{nullptr};
+        void* actorArgs[]{currentActor};
+        if (!il.InvokeSetter(setVirtual, controller, virtualArgs) ||
+            !il.InvokeSetter(setActor, controller, actorArgs))
+            ReleaseNativeHeightBinding(il);
+        return true;
+    }
+
+    void ReleaseCamera(UnityIl2CppBridge& il) {
+        ReleaseNativeHeightBinding(il);
+        nativeHeightSource = "none";
+        nativeHeightApplied = false;
+        nativeHeightOnlyPose = false;
+        cameraSpotlights.Apply(il, nullptr);
+        lightingProbe.DisconnectStageDepth();
+        lightingProbe.Stop();
+        cameraThread.store(0, std::memory_order_release);
+        currentCameraValid = false;
+        if (observingWrites) {
+            cameraWrites.unsubscribe(&CameraWritten, this);
+            observingWrites = false;
+        }
+        cameraBridge = nullptr;
+        focusVolume.RestoreStageDepth(il);
+        focusVolume.Restore(il);
+        letterbox.Clear(il);
+        presentationFit.Clear(il);
+        textureLetterbox = false;
+        Release(il, photoUiRoot);
+        nextPhotoUiProbe = 0;
+        Release(il, photoOverlayRoot);
+        nextPhotoOverlayProbe = 0;
+        nativeFilmGate = false;
+        usePresetDepth = true;
+        volumeFocusConfirmed = false;
+        if (stageOutput.Visible()) {
+            backgroundCanvas.Apply(il, nullptr, backgroundTime);
+            titanOverlay.Apply(il, nullptr);
+        }
+        if (nativeCameraBinding && cameraDirector && cinemachineTrack) {
+            auto* director = il.gcTarget(cameraDirector);
+            il.Invoke(stop, director);
+            void* binding[]{il.gcTarget(cinemachineTrack)};
+            il.InvokeSetter(clearBinding, director, binding);
+            il.InvokeSetter(rebuild, director, nullptr);
+        }
+        if (nativeCameraBinding) {
+            bool off = false;
+            void* args[]{&off};
+            for (const auto& shot : shots)
+                if (shot.lensComponent) il.InvokeSetter(enableBrain, il.gcTarget(shot.lensComponent), args);
+        }
+        nativeCameraBinding = nativeCameraSample = authoredCameraSample = false;
+        presetProjectionActive = false;
+        presetLensSource = "idle";
+        presetDisplayAspect = 0.f;
+        stageOutput.Clear(il);
+        if (actorOcclusionSetter) RestoreActorOcclusion(il);
+        focusConfirmed = false;
+        focusStatus = "idle";
+        sampledFocusDistance = 0.f;
+        Release(il, cameraHandle);
+        Release(il, cameraTransform);
+        if (handoffRequested && handoff.request) handoff.request(0);
+        handoffRequested = false;
+        cameraDeadline = 0;
+        cameraRenderWrites = 0;
+        lastStageRenderFrame = -1;
+        cameraOutputLogged = false;
+        cameraLog = {};
+        cameraShot = -1;
+    }
+
+    void Reset(UnityIl2CppBridge& il) {
+        stageFace.Clear(il, headHold);
+        RestoreRailLegs(il);
+        TickActorVisibility(il, false);
+        initialResetComparison = {};
+        firstEvaluation.Clear(il);
+        lastActorSample.reset();
+        motionPhysics.Shutdown(il);
+        actorLightLookAt.Reset(il);
+        for (auto& anchor : actorLightAnchors) {
+            RestoreActorLightAnchor(il, anchor);
+            Release(il, anchor.target);
+        }
+        actorLightAnchors.clear();
+        faceProbe = {};
+        faceProbeFrame = nullptr;
+        swingProbe.Stop(il, "stage_reset");
+        actorProps.Reset(il);
+        RestoreSweat(il);
+        Release(il, sweatType);
+        sweatSlot = -1;
+        ReleaseCamera(il);
+        ReleaseStageShadows(il);
+        focusVolume.Clear(il);
+        backgroundCanvas.Clear(il);
+        titanOverlay.Clear(il);
+        casterAudit.Restore(il);
+        directional.Reset(il);
+        cameraSpotlights.Reset(il);
+        cameraSpotlightsEnabled = false;
+        Release(il, lightShaft);
+        shaftEnabled = false;
+        shaftIntensity = -1.f;
+        auditCast = {};
+        nextCasterProbe = 0;
+        monitorTextureReady = false;
+        SetMonitorActor(il, nullptr);
+        Release(il, monitorCamera);
+        Release(il, monitorSourceCamera);
+        Release(il, monitorVirtualActor);
+        monitorUpdateCamera = monitorSourceSetEnabled = monitorSourceSetPriority = nullptr;
+        monitorSourceActivated = false;
+        monitorGetActor = monitorSetActor = nullptr;
+        virtualActorEffect.Clear(il);
+        virtualActorEffectEnabled = monitorActivatedVirtualRoot = false;
+        focusVolumeScene = 0;
+        focusVolumeClass = nullptr;
+        nextFocusVolumeProbe = 0;
+        CancelPhotographyPreparation(il);
+        swingTime.CastChanged();
+        for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+        layout.Load(nullptr);
+        endlessDancePlacement = false;
+        actorProportion = {};
+        proportionReferenceCharacter = {};
+        proportionAllSlots = false;
+        actorProportionEnabled = nativeCameraHeightEnabled = true;
+        actorLightMovementSlots = 0;
+        probeCostumeRhapsodySpotlight = false;
+        if (ActorReady()) ConfigureActors(il, {});
+        photographyPlayback.ReleaseAll(il);
+        actorRigMotions.Clear(il);
+        for (auto& face : liveFaces) ClearLiveFace(il, face);
+        actorFaceVariants.Clear(il);
+        actorMotionVariants.Clear(il);
+        selectedFaces = {L"auto", L"auto", L"auto"};
+        nativeVocalFaces = {};
+        boundFaces = {};
+        forceAuthoredMotion = boundAuthoredMotion = {};
+        headHold.Clear(il);
+        pupilControl.Reset(il);
+        for (auto& lease : actorRigLeases) ReleaseActorRig(il, lease);
+        if (cameraDirector) il.Invoke(stop, il.gcTarget(cameraDirector));
+        Release(il, actorDirector);
+        Release(il, cameraDirector);
+        Release(il, cinemachineTrack);
+        for (auto& track : tracks) Release(il, track);
+        for (auto& shot : shots) {
+            Release(il, shot.transform);
+            Release(il, shot.lensComponent);
+            Release(il, shot.focusTarget);
+            Release(il, shot.focusReference);
+        }
+        shots.clear();
+        nativeRenderShadows = false;
+        cameraBound = false;
+        ClearActors(il);
+        actorSession = 0;
+        discoveredScene = 0;
+        probeTicks = 0;
+        bindingValid = false;
+        bound = {};
+    }
+
+    void Bind(UnityIl2CppBridge& il, int scene, const GakuMotion::jsonlite::Value& profile,
+              const std::filesystem::path& gameRoot) {
+        Reset(il);
+        auto* director = il.FindClass("UnityEngine.Playables", "PlayableDirector");
+        auto* timeline = il.FindClass("UnityEngine.Timeline", "TimelineAsset");
+        auto* goClass = il.FindClass("UnityEngine", "GameObject");
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        auto* camera = il.FindClass("UnityEngine", "Camera");
+        if (!director || !timeline || !goClass || !transform || !camera) return;
+        stop = il.classGetMethod(director, "Stop", 0);
+        rebuild = il.classGetMethod(director, "RebuildGraph", 0);
+        evaluate = il.classGetMethod(director, "Evaluate", 0);
+        setTime = il.classGetMethod(director, "set_time", 1);
+        auto* getAsset = il.classGetMethod(director, "get_playableAsset", 0);
+        auto* getTrack = il.classGetMethod(timeline, "GetOutputTrack", 1);
+        auto* getTrackCount = il.classGetMethod(timeline, "get_outputTrackCount", 0);
+        setBinding = il.classGetMethod(director, "SetGenericBinding", 2);
+        clearBinding = il.classGetMethod(director, "ClearGenericBinding", 1);
+        getTransform = il.classGetMethod(goClass, "get_transform", 0);
+        getPosition = il.classGetMethod(transform, "get_position", 0);
+        getRotation = il.classGetMethod(transform, "get_rotation", 0);
+        setPose = il.classGetMethod(transform, "SetPositionAndRotation", 2);
+        getBoneLocalScale = il.classGetMethod(transform, "get_localScale", 0);
+        getBoneWorldScale = il.classGetMethod(transform, "get_lossyScale", 0);
+        setBoneLocalScale = il.classGetMethod(transform, "set_localScale", 1);
+        cameraGetParent = proportionGetParent = il.classGetMethod(transform, "get_parent", 0);
+
+        cameraInversePoint = il.FindMethodWithParams(transform, "InverseTransformPoint", 1, "Vector3");
+        cameraTransformPoint = il.FindMethodWithParams(transform, "TransformPoint", 1, "Vector3");
+        cameraSetLocalPose = il.FindMethodWithParams(transform, "SetLocalPositionAndRotation", 2, "Vector3", "Quaternion");
+        getFov = il.classGetMethod(camera, "get_fieldOfView", 0);
+        setFov = il.classGetMethod(camera, "set_fieldOfView", 1);
+        getProjection = il.classGetMethod(camera, "get_projectionMatrix", 0);
+        setProjection = il.FindMethodWithParams(camera, "set_projectionMatrix", 1, "Matrix4x4");
+        resetProjection = il.classGetMethod(camera, "ResetProjectionMatrix", 0);
+        getPixelWidth = il.classGetMethod(camera, "get_pixelWidth", 0);
+        if (auto* rect = il.FindClass("UnityEngine", "RectTransform"))
+            getPresentationRect = il.classGetMethod(rect, "get_rect", 0);
+        getPixelHeight = il.classGetMethod(camera, "get_pixelHeight", 0);
+        setPhysicalCamera = il.classGetMethod(camera, "set_usePhysicalProperties", 1);
+        getPhysicalCamera = il.classGetMethod(camera, "get_usePhysicalProperties", 0);
+        getSensorSize = il.classGetMethod(camera, "get_sensorSize", 0);
+        setSensorSize = il.classGetMethod(camera, "set_sensorSize", 1);
+        setCameraFocalLength = il.classGetMethod(camera, "set_focalLength", 1);
+        getCameraFocalLength = il.classGetMethod(camera, "get_focalLength", 0);
+        auto* screen = il.FindClass("UnityEngine", "Screen");
+        getScreenWidth = screen ? il.classGetMethod(screen, "get_width", 0) : nullptr;
+        getScreenHeight = screen ? il.classGetMethod(screen, "get_height", 0) : nullptr;
+        getCameraRect = il.classGetMethod(camera, "get_rect", 0);
+        setCameraRect = il.FindMethodWithParams(camera, "set_rect", 1, "UnityEngine.Rect");
+        setCameraAspect = il.FindMethodWithParams(camera, "set_aspect", 1, "Single");
+        resetCameraAspect = il.classGetMethod(camera, "ResetAspect", 0);
+        // Original Live sensor gate, measured by Motion's 16:9 lens probe. Older stage profiles omit it.
+        liveLensAspect = profile.FloatPath("liveLensAspect", 2.35f);
+        liveLensSensorHeight = profile.FloatPath("liveLensSensorHeight", 24.f);
+        if (const auto* shadows = profile.Find("cameraRenderShadows"); shadows && shadows->IsBool())
+            nativeRenderShadows = shadows->boolValue;
+        if (auto* additionalCamera = il.FindClass("UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData")) {
+            getRenderShadows = il.classGetMethod(additionalCamera, "get_renderShadows", 0);
+            setRenderShadows = il.classGetMethod(additionalCamera, "set_renderShadows", 1);
+        }
+        auto* unityObject = il.FindClass("UnityEngine", "Object");
+        auto* quaternion = il.FindClass("UnityEngine", "Quaternion");
+        objectAlive = unityObject ? il.classGetMethod(unityObject, "op_Implicit", 1) : nullptr;
+        eulerMethod = quaternion ? il.FindMethodWithParams(quaternion, "Euler", 1, "Vector3") : nullptr;
+        layout.Load(profile.Find("actorLayout"));
+        endlessDancePlacement = profile.StringPath("stage", "") == "env_3d_live_all014-00-night" &&
+            profile.StringPath("timeline", "") == "tln_live_all-014-stage-performance.bundle";
+        const auto* proportion = profile.Find("actorProportion");
+        actorProportion = ActorProportion::Load(proportion, static_cast<int>(nativeActorSlots));
+        if (!proportion) {
+            const auto [owner, reference] = SoloProportionReference(profile.StringPath("stage", ""));
+            if (!owner.empty()) {
+                actorProportion = {0, reference};
+                proportionReferenceCharacter = owner;
+            } else {
+                bool sourceHeight = false;
+                for (const auto* type : {"CampusCinemachineHeightController", "CampusCinemachineRelativeScaleController"}) {
+                    auto* klass = il.FindClass("Campus.Common", type);
+                    auto* enabled = klass ? il.classGetMethod(klass, "get_enabled", 0) : nullptr;
+                    if (!enabled) continue;
+                    Visit(il, klass, scene, [&](void* component, void*) {
+                        sourceHeight |= il.ReadBool(enabled, component);
+                    }, true);
+                }
+                if (!sourceHeight) {
+                    actorProportion = {0, sharedLiveReferenceScale};
+                    proportionAllSlots = !endlessDancePlacement;
+                }
+            }
+        }
+        headHold.Resolve(il);
+        stageFace.Resolve();
+        firstSongBokeh = profile.StringPath("stage", "") == "env_3d_live_all001-00-noon";
+        lastDepthFrame = -1;
+        const auto lightingTimeline = profile.StringPath("timeline", "");
+        actorLightMovementSlots = ActorLightMovementSlots(lightingTimeline);
+        probeCostumeRhapsodySpotlight = lightingTimeline == "tln_live_all-005-stage-performance.bundle";
+        BindActorLightAnchors(il, scene, profile.Find("actorLightAnchors"));
+        cameraSpotlights.Bind(il, scene, lightingTimeline);
+        actorLightLookAt.Bind(il, scene, profile.Find("actorLightLookAt"));
+        if (auto* time = il.FindClass("UnityEngine", "Time"))
+            faceProbeFrame = il.classGetMethod(time, "get_frameCount", 0);
+        pupilControl.Resolve(il);
+        if (!stop || !rebuild || !evaluate || !setTime || !getTransform) return;
+        auto* volume = il.FindClass("UnityEngine.Rendering", "Volume");
+        if (focusVolume.Resolve(il, volume)) {
+            focusVolumeClass = volume;
+            focusVolumeScene = scene;
+        }
+        if (const auto* definition = profile.Find("directionalLight"); definition && definition->IsObject()) {
+            const auto name = definition->StringPath("light", "");
+            auto* lightClass = il.FindClass("UnityEngine", "Light");
+            if (lightClass) {
+                getShaftEnabled = il.classGetMethod(lightClass, "get_isActiveAndEnabled", 0);
+                getShaftIntensity = il.classGetMethod(lightClass, "get_intensity", 0);
+                Visit(il, lightClass, scene, [&](void* component, void* go) {
+                    const auto label = Name(il, go);
+                    if (label == std::wstring(name.begin(), name.end()))
+                        directional.Bind(il, component, go, *definition);
+                    if (label == L"LightShaft" && !lightShaft)
+                        lightShaft = il.gcNew(component, false);
+                });
+            }
+        }
+        if (profile.BoolPath("offscreenMonitor", false)) {
+            monitorGetTexture = il.classGetMethod(camera, "get_targetTexture", 0);
+            auto* rt = il.FindClass("UnityEngine", "RenderTexture");
+            monitorTextureCreated = rt ? il.classGetMethod(rt, "IsCreated", 0) : nullptr;
+            if (monitorGetTexture && monitorTextureCreated)
+                Visit(il, camera, scene, [&](void* component, void* go) {
+                    if (!monitorCamera && Name(il, go) == L"Monitor" && il.Invoke(monitorGetTexture, component))
+                        monitorCamera = il.gcNew(component, false);
+                });
+        }
+        virtualActorEffectEnabled = profile.StringPath("stage", "") == "env_3d_live_all011-00-night";
+        if (monitorCamera && virtualActorEffectEnabled) {
+            auto* imageClass = il.FindClass("Campus.Live.Monitor", "Monitor3DImage");
+            auto* actorClass = il.FindClass("Campus.Common", "CampusVirtualActorController");
+            if (imageClass && actorClass) {
+                const actor_parameter_probe::Reflection reflect;
+                monitorGetActor = il.classGetMethod(actorClass, "get_ActorController", 0);
+                monitorSetActor = il.classGetMethod(actorClass, "SetActorController", 1);
+                if (monitorGetActor && monitorSetActor)
+                    Visit(il, imageClass, scene, [&](void* image, void* owner) {
+                        if (monitorVirtualActor || Name(il, owner) != L"Chara2") return;
+                        if (auto* target = reflect.Object(image, "virtualActorController"))
+                            monitorVirtualActor = il.gcNew(target, false);
+                        if (auto* source = reflect.Object(image, "targetCamera"); source && reflect.objectClass) {
+                            auto* klass = reflect.objectClass(source);
+                            monitorUpdateCamera = il.classGetMethod(klass, "InternalUpdateCameraState", 2);
+                            monitorSourceCamera = il.gcNew(source, false);
+                            auto* enabled = il.classGetMethod(klass, "get_enabled", 0);
+                            auto* getPriority = il.classGetMethod(klass, "get_Priority", 0);
+                            if (enabled && getPriority && !il.ReadBool(enabled, source)) {
+                                monitorSourceOriginalPriority = il.ReadValue<int>(getPriority, source, 10);
+                                monitorSourceSetEnabled = il.classGetMethod(klass, "set_enabled", 1);
+                                monitorSourceSetPriority = il.classGetMethod(klass, "set_Priority", 1);
+                            }
+                        }
+                    }, true);
+            }
+        }
+        const auto overlay = profile.StringPath("nativeOverlayCanvas", "");
+        if (!overlay.empty()) {
+            auto* canvasClass = il.FindClass("UnityEngine", "Canvas");
+            const std::wstring name(overlay.begin(), overlay.end());
+            Visit(il, canvasClass, scene, [&](void* component, void* go) {
+                if (Name(il, go) == name) titanOverlay.Bind(il, component, canvasClass);
+            }, true);
+        }
+        const auto authoredCanvas = profile.StringPath("backgroundCanvas", "");
+        if (!authoredCanvas.empty()) {
+            backgroundCanvas.ExpectCanvas();
+            auto* canvasClass = il.FindClass("UnityEngine", "Canvas");
+            const std::wstring name(authoredCanvas.begin(), authoredCanvas.end());
+            Visit(il, canvasClass, scene, [&](void* component, void* go) {
+                if (Name(il, go) == name) backgroundCanvas.Bind(il, component, go, canvasClass, camera, profile, gameRoot);
+            }, true);
+        }
+        Visit(il, director, scene, [&](void* component, void* go) {
+            const auto name = Name(il, go);
+            if (name == L"Actor" && !actorDirector) actorDirector = il.gcNew(component, false);
+            if (name == L"Camera" && !cameraDirector) cameraDirector = il.gcNew(component, false);
+        });
+        const auto* actorSpecs = profile.Find("actorTracks");
+        if (actorDirector && getAsset && getTrack && getTrackCount && setBinding && clearBinding &&
+            actorSpecs && actorSpecs->IsArray() && actorSpecs->Size() <= tracks.size()) {
+            auto* asset = il.Invoke(getAsset, il.gcTarget(actorDirector));
+            const int count = std::clamp(il.ReadValue<int>(getTrackCount, asset), 0, 256);
+            for (int index = 0; asset && index < count; ++index) {
+                void* args[]{&index};
+                auto* track = il.Invoke(getTrack, asset, args);
+                if (!track) continue;
+                const auto actual = Name(il, track);
+                for (size_t slot = 0; slot < actorSpecs->Size(); ++slot) {
+                    const auto name = actorSpecs->arrayItems[slot].AsString("");
+                    if (!name.empty() && !tracks[slot] && actual == std::wstring(name.begin(), name.end())) {
+                        tracks[slot] = il.gcNew(track, false);
+                        break;
+                    }
+                }
+            }
+        }
+        if (const auto* weight = profile.Find("actorSweat"); weight && weight->IsObject()) {
+            const int slot = weight->IntPath("slot", -1);
+            auto* actorClass = il.FindClass("Campus.Common", "CampusActorController");
+            auto* goClass = il.FindClass("UnityEngine", "GameObject");
+            if (slot >= 0 && slot < static_cast<int>(tracks.size()) && actorClass && objectAlive &&
+                weight->StringPath("property", "") == "_sweatWeight" && sweat.Load(weight->Find("keys"))) {
+                sweatGetComponent = il.FindMethodWithParams(goClass, "GetComponent", 1, "System.Type");
+                sweatGet = il.classGetMethod(actorClass, "get_SweatWeight", 0);
+                sweatSet = il.FindMethodWithParams(actorClass, "set_SweatWeight", 1, "Single");
+                if (auto* type = il.typeGetObject(il.classGetType(actorClass));
+                    type && sweatGetComponent && sweatGet && sweatSet) {
+                    sweatType = il.gcNew(type, false);
+                    sweatSlot = slot;
+                }
+            }
+        }
+        const auto* manifest = profile.Find("cameraShots");
+        if (!cameraDirector || !cameraSetLocalPose || !cameraGetParent || !cameraInversePoint ||
+            !setFov || !getPosition || !getRotation || !getFov ||
+            !manifest || !manifest->IsArray() || !manifest->Size() || manifest->Size() > 512) return;
+        auto* cameraClass = il.FindClass("Cinemachine", "CinemachineVirtualCamera");
+        auto* brainClass = il.FindClass("Cinemachine", "CinemachineBrain");
+        auto* cineTrackClass = il.FindClass("", "CinemachineTrack");
+        auto* lensClass = il.FindClass("Cinemachine", "LensSettings");
+        auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
+        auto* focusClass = il.FindClass("VL", "VLCinemachineFocusPoint");
+        if (brainClass && cineTrackClass && assembly && getAsset && getTrack && getTrackCount && setBinding && clearBinding) {
+            const auto objectClass = reinterpret_cast<void*(*)(void*)>(GetProcAddress(assembly, "il2cpp_object_get_class"));
+            const auto field = reinterpret_cast<void*(*)(void*, const char*)>(GetProcAddress(assembly, "il2cpp_class_get_field_from_name"));
+            writeField = reinterpret_cast<decltype(writeField)>(GetProcAddress(assembly, "il2cpp_field_set_value"));
+            enableBrain = il.classGetMethod(brainClass, "set_enabled", 1);
+            manualBrainUpdate = il.classGetMethod(brainClass, "ManualUpdate", 0);
+            brainOutput = il.classGetMethod(brainClass, "get_OutputCamera", 0);
+            activeVirtualCamera = il.classGetMethod(brainClass, "get_ActiveVirtualCamera", 0);
+            activeBlend = il.classGetMethod(brainClass, "get_IsBlending", 0);
+            playCameraGraph = il.classGetMethod(director, "Play", 0);
+            rebindCameraOutputs = il.classGetMethod(director, "RebindPlayableGraphOutputs", 0);
+            brainUpdateMode = field ? field(brainClass, "m_UpdateMethod") : nullptr;
+            auto* asset = il.Invoke(getAsset, il.gcTarget(cameraDirector));
+            if (asset && objectClass && writeField && brainUpdateMode && enableBrain && manualBrainUpdate &&
+                brainOutput && activeVirtualCamera && activeBlend && playCameraGraph) {
+                const int count = std::clamp(il.ReadValue<int>(getTrackCount, asset), 0, 512);
+                for (int index = 0; index < count; ++index) {
+                    void* args[]{&index};
+                    auto* track = il.Invoke(getTrack, asset, args);
+                    if (track && objectClass(track) == cineTrackClass) {
+                        cinemachineTrack = il.gcNew(track, false);
+                        break;
+                    }
+                }
+            }
+        }
+        void *focusTargetField = nullptr, *focusOffsetField = nullptr;
+        if (cameraClass && lensClass && assembly) {
+            auto fieldOf = reinterpret_cast<void*(*)(void*,const char*)>(GetProcAddress(assembly,"il2cpp_class_get_field_from_name"));
+            boxField = reinterpret_cast<void*(*)(void*,void*)>(GetProcAddress(assembly,"il2cpp_field_get_value_object"));
+            readField = reinterpret_cast<void(*)(void*,void*,void*)>(GetProcAddress(assembly,"il2cpp_field_get_value"));
+            readObjectField = reinterpret_cast<void*(*)(void*,void*)>(GetProcAddress(assembly,"il2cpp_field_get_value_object"));
+            if (fieldOf) {
+                if (focusClass) {
+                    focusTargetField = fieldOf(focusClass, "target");
+                    focusOffsetField = fieldOf(focusClass, "offset");
+                }
+                lensField = fieldOf(cameraClass, "m_Lens");
+                focalLengthField = fieldOf(lensClass, "FocalLength");
+            }
+        }
+        std::vector<std::pair<std::wstring, void*>> focusPoints;
+        if (focusTargetField && focusOffsetField && readField && readObjectField)
+            Visit(il, focusClass, scene, [&](void* component, void* go) {
+                focusPoints.emplace_back(Name(il, go), component);
+            });
+        std::vector<std::pair<std::wstring, void*>> lenses;
+        Visit(il, cameraClass, scene, [&](void* component, void* go) { lenses.emplace_back(Name(il, go), component); });
+        auto* animator = il.FindClass("UnityEngine", "Animator");
+        std::vector<std::pair<std::wstring, void*>> transforms;
+        Visit(il, animator, scene, [&](void*, void* go) {
+            auto name = Name(il, go);
+            if (auto* tr = il.Invoke(getTransform, go)) transforms.emplace_back(std::move(name), tr);
+        });
+        std::vector<std::pair<std::vector<std::wstring>, void*>> sourceTargets;
+        const auto stage = profile.StringPath("stage", "");
+        const auto wantTarget = [&](std::vector<std::wstring> names) {
+            if (std::none_of(sourceTargets.begin(), sourceTargets.end(),
+                [&](const auto& entry) { return entry.first == names; }))
+                sourceTargets.emplace_back(std::move(names), nullptr);
+        };
+        const auto virtualAnchorPath = [](int slot, std::string_view anchor) {
+            return std::vector<std::wstring>{L"VirtualActor_0" + std::to_wstring(slot),
+                std::wstring(anchor.begin(), anchor.end())};
+        };
+        for (const auto& row : manifest->arrayItems) {
+            const auto* focus = row.Find("focus");
+            const auto* path = focus ? focus->Find("path") : nullptr;
+            if (!path || !path->IsArray() || !path->Size() || path->Size() > 32) continue;
+            std::vector<std::wstring> names;
+            for (const auto& name : path->arrayItems) {
+                if (name.IsString()) names.emplace_back(name.stringValue.begin(), name.stringValue.end());
+            }
+            if (names.size() == path->Size()) wantTarget(std::move(names));
+        }
+        for (const auto& binding : authoredActorFocus) {
+            if (binding.stage == stage) wantTarget(virtualAnchorPath(binding.slot, binding.anchor));
+        }
+        if (!sourceTargets.empty()) {
+            Visit(il, transform, scene, [&](void* component, void* go) {
+                const auto label = Name(il, go);
+                for (auto& [path, target] : sourceTargets) {
+                    if (target || path.back() != label) continue;
+                    void* parent = component;
+                    bool exact = true;
+                    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+                        auto* owner = parent ? il.Invoke(il.mComponentGetGo, parent) : nullptr;
+                        if (!owner || Name(il, owner) != *it) { exact = false; break; }
+                        parent = il.Invoke(cameraGetParent, parent);
+                    }
+                    if (exact && !parent) target = component;
+                }
+            }, true);
+        }
+        auto* constraintClass = il.FindClass("UnityEngine.Animations", "PositionConstraint");
+        auto* constraintType = constraintClass ? il.typeGetObject(il.classGetType(constraintClass)) : nullptr;
+        auto* gameObjectClass = il.FindClass("UnityEngine", "GameObject");
+        focusObjectActive = gameObjectClass ? il.classGetMethod(gameObjectClass, "get_activeInHierarchy", 0) : nullptr;
+        auto* getConstraint = constraintType && gameObjectClass ?
+            il.FindMethodWithParams(gameObjectClass, "GetComponent", 1, "System.Type") : nullptr;
+        auto* getConstraintOffset = constraintClass ? il.classGetMethod(constraintClass, "get_translationOffset", 0) : nullptr;
+        auto* getConstraintActive = constraintClass ? il.classGetMethod(constraintClass, "get_constraintActive", 0) : nullptr;
+        auto* getConstraintEnabled = constraintClass ? il.classGetMethod(constraintClass, "get_enabled", 0) : nullptr;
+        auto* getConstraintAxis = constraintClass ? il.classGetMethod(constraintClass, "get_translationAxis", 0) : nullptr;
+        auto* getConstraintWeight = constraintClass ? il.classGetMethod(constraintClass, "get_weight", 0) : nullptr;
+        for (const auto& row : manifest->arrayItems) {
+            const auto name = row.StringPath("name", "");
+            const auto it = std::find_if(transforms.begin(), transforms.end(), [&](const auto& item) {
+                return item.first == std::wstring(name.begin(), name.end());
+            });
+            const auto* a = row.Find("start");
+            const auto* b = row.Find("end");
+            const float fov = row.FloatPath("fov", -1.f);
+            const float focalLength = row.FloatPath("focalLength", -1.f);
+            if (it == transforms.end() || !a || !b || !std::isfinite(fov) || fov < 1 || fov > 170 ||
+                !std::isfinite(focalLength) || focalLength <= 0) break;
+            const double start = a->AsDouble(-1), end = b->AsDouble(-1);
+            if (!std::isfinite(start) || !std::isfinite(end) || start < 0 || end <= start ||
+                (!shots.empty() && start <= shots.back().start)) break;
+            auto* handle = il.gcNew(it->second, false);
+            if (!handle) break;
+            const auto lens = std::find_if(lenses.begin(), lenses.end(), [&](const auto& entry) {
+                return entry.first == it->first;
+            });
+            const auto focus = std::find_if(focusPoints.begin(), focusPoints.end(), [&](const auto& entry) {
+                return entry.first == it->first;
+            });
+            void* focusHandle = nullptr;
+            float focusOffset = 0.f;
+            if (focus != focusPoints.end()) {
+                readField(focus->second, focusOffsetField, &focusOffset);
+                void* target = nullptr;
+                readField(focus->second, focusTargetField, &target);
+                if (target && std::isfinite(focusOffset)) focusHandle = il.gcNew(target, false);
+            }
+            int focusSlot = -1;
+            auto focusAnchor = FocusAnchor::Stage;
+            void* focusReference = nullptr;
+            bool relativeFocus = false, portraitMarker = false;
+            Vec actorFocusWorldOffset{};
+            bool virtualActorFocus = false;
+            if (const auto* focusSpec = row.Find("focus")) {
+                std::vector<std::wstring> path;
+                focusOffset = focusSpec->FloatPath("offset", NAN);
+                if (const auto* parts = focusSpec->Find("path"); parts && parts->IsArray()) {
+                    for (const auto& part : parts->arrayItems) {
+                        if (!part.IsString()) { path.clear(); break; }
+                        path.emplace_back(part.stringValue.begin(), part.stringValue.end());
+                    }
+                }
+                const auto join = [](const std::vector<std::wstring>& pieces) {
+                    std::wstring pathText;
+                    for (const auto& part : pieces) {
+                        if (!pathText.empty()) pathText += L'/';
+                        pathText += part;
+                    }
+                    return pathText;
+                };
+                const auto findPath = [&](const std::vector<std::wstring>& requested) -> void* {
+                    auto it = std::find_if(sourceTargets.begin(), sourceTargets.end(),
+                        [&](const auto& entry) { return entry.first == requested; });
+                    return it == sourceTargets.end() ? nullptr : it->second;
+                };
+                if (auto* point = findPath(path); point && std::isfinite(focusOffset)) {
+                    Release(il, focusHandle);
+                    focusHandle = il.gcNew(point, false);
+                }
+                for (size_t part = 0; part + 1 < path.size(); ++part) {
+                    const auto& node = path[part];
+                    if (node.size() != 15 || !node.starts_with(L"VirtualActor_0") ||
+                        node.back() < L'0' || node.back() > L'2') continue;
+                    const auto anchor = ParseFocusAnchor(path[part + 1]);
+                    if (anchor == FocusAnchor::Stage) continue;
+                    virtualActorFocus = true;
+                    focusSlot = node.back() - L'0';
+                    focusAnchor = anchor;
+                    relativeFocus = part + 2 < path.size();
+                    const std::vector<std::wstring> prefix(path.begin(), path.begin() + part + 2);
+                    auto* anchorTarget = findPath(prefix);
+                    if (!anchorTarget && !relativeFocus && focusHandle) anchorTarget = il.gcTarget(focusHandle);
+                    if (relativeFocus && anchorTarget) focusReference = il.gcNew(anchorTarget, false);
+                    if (anchor == FocusAnchor::Head && anchorTarget && getConstraint && getConstraintOffset &&
+                        getConstraintActive && getConstraintEnabled && getConstraintAxis && getConstraintWeight) {
+                        auto* owner = il.Invoke(il.mComponentGetGo, anchorTarget);
+                        void* args[]{constraintType};
+                        auto* constraint = owner ? il.Invoke(getConstraint, owner, args) : nullptr;
+                        if (constraint && il.ReadBool(getConstraintEnabled, constraint) &&
+                            il.ReadBool(getConstraintActive, constraint)) {
+                            const auto offset = il.ReadValue<Vec>(getConstraintOffset, constraint, {NAN,NAN,NAN});
+                            const int axes = il.ReadValue<int>(getConstraintAxis, constraint, 0);
+                            const float weight = il.ReadValue<float>(getConstraintWeight, constraint, 0.f);
+                            if (FiniteFocusPoint(offset) && std::isfinite(weight)) {
+                                for (size_t axis = 0; axis < offset.size(); ++axis)
+                                    if (axes & (1 << axis)) actorFocusWorldOffset[axis] = offset[axis] * weight;
+                            }
+                        }
+                    }
+                    break;
+                }
+                if (focusSlot < 0 && focusHandle) {
+                    const auto marker = join(path);
+                    for (const auto& binding : authoredActorFocus) {
+                        if (binding.stage != stage || binding.marker != marker) continue;
+                        const std::wstring anchor(binding.anchor.begin(), binding.anchor.end());
+                        focusSlot = binding.slot;
+                        focusAnchor = ParseFocusAnchor(anchor);
+                        relativeFocus = true;
+                        const auto parent = std::find_if(sourceTargets.begin(), sourceTargets.end(),
+                            [&](const auto& entry) { return join(entry.first) == binding.ancestor; });
+                        if (parent != sourceTargets.end() && parent->second)
+                            focusReference = il.gcNew(parent->second, false);
+                        break;
+                    }
+                }
+                portraitMarker = focusSlot < 0 && StagePortraitMarkerPath(path);
+            }
+            // Keep the original stage marker as the fallback for an empty cast.
+            if (endlessDancePlacement && row.StringPath("name", "") == "mot_live_all-014_in_c_052") {
+                focusSlot = 0;
+                focusAnchor = FocusAnchor::Eyes;
+                focusOffset = 0.f;
+            }
+            shots.push_back({start, end, fov, focalLength, handle,
+                             lens != lenses.end() ? il.gcNew(lens->second, false) : nullptr,
+                             focusHandle, focusOffset, focusSlot, focusAnchor, focusReference,
+                             relativeFocus, portraitMarker, virtualActorFocus});
+            shots.back().actorFocusWorldOffset = actorFocusWorldOffset;
+            if (const auto* optics = row.Find("optics"); optics && optics->IsObject()) {
+                auto& shot = shots.back();
+                shot.focalClipIn = optics->FloatPath("clipIn", 0.f);
+                shot.focalSpeed = optics->FloatPath("speed", 1.f);
+                if (shot.focalClipIn >= 0. && shot.focalSpeed > 0.) {
+                    shot.focalCurve.Load(optics->Find("focal"));
+                    const auto* pose = optics->Find("localPose");
+                    if (pose && pose->IsArray() && pose->Size() == shot.poseCurves.size()) {
+                        for (size_t i = 0; i < shot.poseCurves.size(); ++i)
+                            if (!shot.poseCurves[i].Load(pose->At(i))) { shot.poseCurves = {}; break; }
+                    }
+                }
+            }
+        }
+        cameraBound = shots.size() == manifest->Size() && il.InvokeSetter(rebuild, il.gcTarget(cameraDirector), nullptr);
+    }
+
+    void RefreshActors(UnityIl2CppBridge& il, const GakuStageMotionInput& input) {
+        if (!input.photography || !input.ownerScene) {
+            CancelPhotographyPreparation(il);
+            ConfigureActors(il, {});
+            for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+            ClearActors(il);
+            discoveredScene = 0;
+            return;
+        }
+        if (input.session != actorSession || input.ownerScene != discoveredScene) {
+            TickActorVisibility(il, false);
+            CancelPhotographyPreparation(il);
+            ConfigureActors(il, {});
+            for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+            actorSession = input.session;
+            discoveredScene = input.ownerScene;
+            probeTicks = 0;
+        }
+        if (probeTicks && --probeTicks) return;
+        probeTicks = 30;
+        ClearActors(il);
+        auto* klass = il.FindClass("Campus.Common", "CampusActorAnimation");
+        auto* playerClass = il.FindClass("VL.Animation", "MotionDefinePlayer");
+        auto* module = GetModuleHandleW(L"GameAssembly.dll");
+        if (!klass || !playerClass || !module) return;
+        auto fieldOf = reinterpret_cast<void*(*)(void*,const char*)>(GetProcAddress(module,"il2cpp_class_get_field_from_name"));
+        auto read = reinterpret_cast<void(*)(void*,void*,void*)>(GetProcAddress(module,"il2cpp_field_get_value"));
+        auto getClass = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module,"il2cpp_object_get_class"));
+        auto assignable = reinterpret_cast<bool(*)(void*,void*)>(GetProcAddress(module,"il2cpp_class_is_assignable_from"));
+        auto fieldType = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module,"il2cpp_field_get_type"));
+        auto typeCode = reinterpret_cast<int(*)(void*)>(GetProcAddress(module,"il2cpp_type_get_type"));
+        auto* object = il.FindClass("UnityEngine", "Object");
+        if (!fieldOf || !read || !getClass || !assignable || !fieldType || !typeCode || !object) return;
+        auto* field = fieldOf(klass, "_animationPlayer");
+        auto* instanceId = il.classGetMethod(object, "GetInstanceID", 0);
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        auto* parent = transform ? il.classGetMethod(transform, "get_parent", 0) : nullptr;
+        if (!field || !instanceId || !parent) return;
+        auto* type = fieldType(field);
+        if (!type || (typeCode(type) != 0x12 && typeCode(type) != 0x1c)) return;
+        auto* goClass = il.FindClass("UnityEngine", "GameObject");
+        auto* getComponent = goClass ? il.FindMethodWithParams(goClass, "GetComponent", 1, "System.Type") : nullptr;
+        auto* findTransforms = actorLightMovementSlots && goClass
+            ? il.FindMethodWithParams(goClass, "GetComponentsInChildren", 2, "System.Type", "Boolean") : nullptr;
+        auto* transformType = findTransforms ? il.typeGetObject(il.classGetType(transform)) : nullptr;
+        auto* animatorClass = il.FindClass("UnityEngine", "Animator");
+        auto* animatorType = animatorClass ? il.typeGetObject(il.classGetType(animatorClass)) : nullptr;
+        auto* getAnimator = il.FindMethodWithParams(goClass, "GetComponentInChildren", 1, "System.Type");
+        auto* getBone = il.FindMethodWithParams(animatorClass, "GetBoneTransform", 1, "HumanBodyBones");
+        auto* isHuman = animatorClass ? il.classGetMethod(animatorClass, "get_isHuman", 0) : nullptr;
+        auto* getHumanScale = animatorClass ? il.classGetMethod(animatorClass, "get_humanScale", 0) : nullptr;
+        auto* controllerClass = il.FindClass("Campus.Common", "CampusActorController");
+        auto* actorClass = controllerClass ? controllerClass : input.primaryActor ? getClass(input.primaryActor) : nullptr;
+        auto* actorType = actorClass ? il.typeGetObject(il.classGetType(actorClass)) : nullptr;
+        auto* getDescriptor = controllerClass ? il.classGetMethod(controllerClass, "get_descriptor", 0) : nullptr;
+        getActorEffector = controllerClass ? il.classGetMethod(controllerClass, "GetCurrentCustomLookAtEffector", 0) : nullptr;
+        getEyeCorrection = controllerClass ? il.classGetMethod(controllerClass, "get_LookAtEyeSideCorrectionWeight", 0) : nullptr;
+        setEyeCorrection = controllerClass ? il.FindMethodWithParams(controllerClass, "set_LookAtEyeSideCorrectionWeight", 1, "Single") : nullptr;
+        getAnimationEffector = il.classGetMethod(klass, "get_CustomLookAtEffector", 0);
+        lookAtControllerType = il.FindClass("Campus.Common.LookAt", "CampusActorLookAtController");
+        lookAtActor = lookAtControllerType ? il.classGetMethod(lookAtControllerType, "get_Actor", 0) : nullptr;
+        getDisableLookAtAuto = lookAtControllerType ? il.classGetMethod(lookAtControllerType, "get_IsDisableAutoUpdate", 0) : nullptr;
+        setDisableLookAtAuto = il.FindMethodWithParams(lookAtControllerType, "set_IsDisableAutoUpdate", 1, "Boolean");
+        // Use the inherited float only when the current game exposes that exact field contract.
+        actorObjectClass = getClass;
+        actorClassAssignable = assignable;
+        actorEyeEffectorClass = il.FindClass("VL.IK", "CustomLookAtEffector");
+        auto* weightField = actorEyeEffectorClass ? fieldOf(actorEyeEffectorClass, "eyesWeight") : nullptr;
+        auto* weightType = weightField ? fieldType(weightField) : nullptr;
+        if (!readField) readField = read;
+        if (!writeField) writeField = reinterpret_cast<void(*)(void*,void*,void*)>(GetProcAddress(module,"il2cpp_field_set_value"));
+        actorEyeWeight = weightType && typeCode(weightType) == 0x0c && readField && writeField ? weightField : nullptr;
+        photographyGazeClass = il.FindClass("Campus.Common", "CampusCustomLookAtEffector");
+        auto* gazeField = photographyGazeClass ? fieldOf(photographyGazeClass, "isEnableLookAt") : nullptr;
+        auto* gazeType = gazeField ? fieldType(gazeField) : nullptr;
+        photographyGazeEnabledField = gazeType && typeCode(gazeType) == 0x02 && readField && writeField ? gazeField : nullptr;
+        Visit(il, klass, input.ownerScene, [&](void* animation, void* go) {
+            void* player = nullptr;
+            read(animation, field, &player);
+            if (!player || !assignable(playerClass, getClass(player))) return;
+            const int id = il.ReadValue<int>(instanceId, animation);
+            if (!id || std::any_of(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == id; })) return;
+            auto label = Name(il, go);
+            void* root = nullptr;
+            void* controller = nullptr;
+            for (void* t = il.Invoke(getTransform, go); t; t = il.Invoke(parent, t)) {
+                auto* owner = il.Invoke(il.mComponentGetGo, t);
+                if (!owner || il.ReadSceneHandle(owner) != input.ownerScene) break;
+                void* args[]{actorType};
+                if (!root && getComponent && actorType) {
+                    controller = il.Invoke(getComponent, owner, args);
+                    if (controller) root = t;
+                }
+                const auto current = Name(il, owner);
+                if (!current.empty() && (current.find(L"GakuActors[") != std::wstring::npos ||
+                    (label.find(L"GakuActors[") == std::wstring::npos && current.starts_with(L"chr_")))) label = current;
+            }
+            if (auto* handle = il.gcNew(player, false)) {
+                auto* descriptor = controller && getDescriptor ? il.Invoke(getDescriptor, controller) : nullptr;
+                auto* descriptorClass = descriptor ? getClass(descriptor) : nullptr;
+                auto* getBody = descriptorClass ? il.classGetMethod(descriptorClass, "get_body", 0) : nullptr;
+                const auto body = getBody ? LiveBundleMountRunner::ReadString(il.Invoke(getBody, descriptor)) : std::wstring{};
+                std::string character;
+                if (body.starts_with(L"mdl_chr_") && body.size() > 12 && body[12] == L'-' &&
+                    std::all_of(body.begin() + 8, body.begin() + 12, [](wchar_t c) { return c >= L'a' && c <= L'z'; })) {
+                    for (size_t letter = 8; letter < 12; ++letter) character.push_back(static_cast<char>(body[letter]));
+                }
+                void* headHandle = nullptr;
+                void* rightHand = nullptr;
+                void* leftHand = nullptr;
+                float humanScale = 0.f;
+                void* seatPelvis = nullptr;
+                unsigned eyeBoneMask = 0;
+                std::array<void*, 2> eyes{};
+                if (root && animatorType && getAnimator && getBone && isHuman) {
+                    auto* owner = il.Invoke(il.mComponentGetGo, root);
+                    void* animatorArgs[]{animatorType};
+                    if (auto* animator = owner ? il.Invoke(getAnimator, owner, animatorArgs) : nullptr;
+                        animator && il.ReadBool(isHuman, animator)) {
+                        humanScale = il.ReadValue<float>(getHumanScale, animator);
+                        if (endlessDancePlacement || actorProportion.Ready()) {
+                            int hips = 0; // UnityEngine.HumanBodyBones.Hips
+                            void* hipsArgs[]{&hips};
+                            if (auto* bone = il.Invoke(getBone, animator, hipsArgs)) seatPelvis = il.gcNew(bone, false);
+                        }
+                        int head = 10; // UnityEngine.HumanBodyBones.Head
+                        void* boneArgs[]{&head};
+                        if (auto* bone = il.Invoke(getBone, animator, boneArgs)) headHandle = il.gcNew(bone, false);
+                        int hand = 18; // UnityEngine.HumanBodyBones.RightHand
+                        void* handArgs[]{&hand};
+                        if (auto* bone = il.Invoke(getBone, animator, handArgs)) rightHand = il.gcNew(bone, false);
+                        hand = 17; // UnityEngine.HumanBodyBones.LeftHand
+                        if (auto* bone = il.Invoke(getBone, animator, handArgs)) leftHand = il.gcNew(bone, false);
+                        int leftEye = 21, rightEye = 22; // UnityEngine.HumanBodyBones
+                        void* leftArgs[]{&leftEye};
+                        void* rightArgs[]{&rightEye};
+                        if (auto* eye = il.Invoke(getBone, animator, leftArgs)) {
+                            eyeBoneMask |= 1u;
+                            eyes[0] = il.gcNew(eye, false);
+                        }
+                        if (auto* eye = il.Invoke(getBone, animator, rightArgs)) {
+                            eyeBoneMask |= 2u;
+                            eyes[1] = il.gcNew(eye, false);
+                        }
+                    }
+                }
+                auto* getUniqueId = descriptorClass ? il.classGetMethod(descriptorClass, "get_uniqueId", 0) : nullptr;
+                const bool actorsAdded = getUniqueId &&
+                    LiveBundleMountRunner::ReadString(il.Invoke(getUniqueId, descriptor)).starts_with(L"gakuactors-");
+                void* movementRoot = nullptr;
+                if (root && transformType) {
+                    auto* owner = il.Invoke(il.mComponentGetGo, root);
+                    bool includeInactive = true;
+                    void* args[]{transformType, &includeInactive};
+                    auto* nodes = owner ? il.Invoke(findTransforms, owner, args) : nullptr;
+                    auto* pin = nodes ? il.gcNew(nodes, true) : nullptr;
+                    if (pin) {
+                        auto** items = reinterpret_cast<void**>(static_cast<char*>(nodes) + 32);
+                        void* found = nullptr;
+                        for (uintptr_t i = 0, count = il.arrayLength(nodes); i < count; ++i) {
+                            auto* node = items[i];
+                            auto* parentNode = node ? il.Invoke(parent, node) : nullptr;
+                            if (!parentNode || Name(il, il.Invoke(il.mComponentGetGo, node)) != L"Move" ||
+                                Name(il, il.Invoke(il.mComponentGetGo, parentNode)) != L"Root_Body") continue;
+                            if (found) { found = nullptr; break; }
+                            found = node;
+                        }
+                        if (found) movementRoot = il.gcNew(found, false);
+                        il.gcFree(pin);
+                    }
+                }
+                actors.push_back({id, std::move(label), handle, root ? il.gcNew(root, false) : nullptr, headHandle,
+                                  controller ? il.gcNew(controller, false) : nullptr, il.gcNew(animation, false), actorsAdded, eyeBoneMask, eyes, rightHand, leftHand, humanScale, seatPelvis, std::move(character), movementRoot});
+            }
+        });
+        std::sort(actors.begin(), actors.end(), [](const Actor& a, const Actor& b) { return a.id < b.id; });
+    }
+
+    bool TickActors(UnityIl2CppBridge& il, const GakuStageMotionInput& input,
+                    const std::array<int, nativeActorSlots>& selected, double seconds, bool motionOwnsPose, bool discontinuity, bool paused, bool freezeHead, bool stagePupils,
+                    const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment,
+                    const std::wstring& pluginsDir) {
+        if (!ActorReady()) return false;
+        if (!input.photography || motionOwnsPose || selected != bound) RestoreRailLegs(il);
+        RefreshActors(il, input);
+        const bool duplicate = std::any_of(selected.begin(), selected.end(), [&](int id) {
+            return id != 0 && std::count(selected.begin(), selected.end(), id) > 1;
+        });
+        if (!input.photography || motionOwnsPose || duplicate) {
+            CancelPhotographyPreparation(il);
+            lastActorSample.reset();
+            motionPhysics.ClearAll(il, true);
+            swingProbe.Stop(il, "stage_pose_inactive");
+            ConfigureActors(il, {});
+            for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+            return std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; });
+        }
+        std::array<int, nativeActorSlots> incoming{};
+        for (size_t slot = 0; slot < selected.size(); ++slot) {
+            if (!selected[slot] || std::find(bound.begin(), bound.end(), selected[slot]) != bound.end()) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                return value.id == selected[slot] && value.actorsAdded;
+            });
+            if (actor != actors.end()) incoming[slot] = actor->id;
+        }
+        if (!actors.empty()) StageSwingTime::Preflight(pluginsDir);
+        const auto preparation = PreparePhotographyPlacement(il, incoming, seconds, settings, alignment);
+        if (preparation == PhotographyPreparation::Waiting) return true;
+        if (preparation == PhotographyPreparation::Failed) {
+            CancelPhotographyPreparation(il);
+            return false;
+        }
+
+        const auto comparisonActor = std::find_if(actors.begin(), actors.end(), [&](const Actor& actor) {
+            return actor.id == initialResetComparison.actor;
+        });
+        const bool comparisonFrame = paused && seconds == 0.0 && !initialResetComparison.complete &&
+            comparisonActor != actors.end() && std::find(selected.begin(), selected.end(), comparisonActor->id) != selected.end() &&
+            std::find(bound.begin(), bound.end(), comparisonActor->id) == bound.end();
+        const auto snapshotComparisonActor = [&] {
+            const auto& actor = *comparisonActor;
+            return ReadStageActorParameters(il, actor.controller ? il.gcTarget(actor.controller) : nullptr,
+                actor.animation ? il.gcTarget(actor.animation) : nullptr, actor.root ? il.gcTarget(actor.root) : nullptr);
+        };
+        if (comparisonFrame) initialResetComparison.beforeBinding = snapshotComparisonActor();
+        const int traceActor = firstEvaluation.PendingActor();
+        const auto traceSlot = std::find(selected.begin(), selected.end(), traceActor);
+        const bool traceFirst = traceActor && paused && seconds <= 0.001001 && traceSlot != selected.end() &&
+            (discontinuity || std::find(bound.begin(), bound.end(), traceActor) == bound.end());
+        void* traceRoot{};
+        void* traceAnimation{};
+        if (traceFirst) {
+            const auto actor = std::find_if(actors.begin(), actors.end(), [traceActor](const Actor& value) {
+                return value.id == traceActor;
+            });
+            traceRoot = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+            traceAnimation = actor != actors.end() && actor->animation ? il.gcTarget(actor->animation) : nullptr;
+            firstEvaluation.Prepare(il, traceRoot);
+            firstEvaluation.InspectGraphs(il, traceAnimation, nullptr, traceRoot, pluginsDir, true);
+        }
+        const auto previousCast = bound;
+        if (ConfigureActors(il, selected)) {
+            if (comparisonFrame) initialResetComparison.afterBinding = snapshotComparisonActor();
+            if (discontinuity) motionPhysics.ClearAll(il);
+            for (size_t slot = 0; slot < bound.size(); ++slot) {
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                    return value.id == bound[slot];
+                });
+                if (actor == actors.end() || (swingProbe.Active() && swingProbe.Actor() == actor->id)) {
+                    motionPhysics.ClearSlot(il, slot);
+                    continue;
+                }
+                motionPhysics.Publish(il, slot, actor->id, actor->controller ? il.gcTarget(actor->controller) : nullptr,
+                    actor->root ? il.gcTarget(actor->root) : nullptr, seconds, pluginsDir);
+            }
+            const bool hasAddedActor = std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) {
+                return actor.actorsAdded && std::find(selected.begin(), selected.end(), actor.id) != selected.end();
+            });
+            const PausedActorSample sample{seconds, settings, alignment, stagePupils};
+            // Re-evaluating a held time can overwrite the newly placed actor's
+            // dynamic-bone pose immediately after its one-shot reset.
+            const bool keepSample = paused && hasAddedActor && !discontinuity && lastActorSample == sample;
+            if (!keepSample) lastActorSample.reset();
+            if (keepSample) swingTime.Delta(seconds, true, false);
+            bool sampled = keepSample;
+            if (!keepSample) {
+                RestoreRailLegs(il);
+                // Acquire the original transform before the first evaluation can write a pose.
+                const bool selecting = std::any_of(selected.begin(), selected.end(), [&](int id) {
+                    return id && std::none_of(placementLeases.begin(), placementLeases.end(),
+                        [&](const PlacementLease& lease) { return lease.id == id; });
+                });
+                // Prepare the native evaluation pose before applying the final stage mark.
+                ApplyPlacement(il, selected, seconds, settings, alignment, true, selecting || discontinuity);
+                const bool placementJump = std::any_of(placementLeases.begin(), placementLeases.end(),
+                    [&](const PlacementLease& lease) {
+                        auto* root = lease.root && lease.hasLastPosition ? il.gcTarget(lease.root) : nullptr;
+                        if (!root) return false;
+                        const auto pos = il.ReadValue<Vec>(getPosition, root, {NAN, NAN, NAN});
+                        const float dx = pos[0] - lease.lastPosition[0];
+                        const float dy = pos[1] - lease.lastPosition[1];
+                        const float dz = pos[2] - lease.lastPosition[2];
+                        return dx*dx + dy*dy + dz*dz > 2.25f;
+                    });
+                PrepareActorRigs(il, selected, stagePupils);
+                for (size_t slot = 0; slot < bound.size(); ++slot) {
+                    const auto actor = std::find_if(actors.begin(), actors.end(),
+                        [&](const Actor& value) { return value.id == bound[slot] && value.root; });
+                    if (actor != actors.end()) stageFace.Prepare(il, headHold, slot, actor->id,
+                        il.gcTarget(actor->root), actor->controller ? il.gcTarget(actor->controller) : nullptr);
+                }
+                stageFace.Apply(il, headHold);
+                void* sampledRoot{};
+                if (swingProbe.Active()) {
+                    const int id = swingProbe.Actor();
+                    const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                        return value.id == id && std::find(bound.begin(), bound.end(), id) != bound.end();
+                    });
+                    auto* controller = actor != actors.end() && actor->controller ? il.gcTarget(actor->controller) : nullptr;
+                    sampledRoot = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+                    swingProbe.BeforeEvaluate(il, controller, sampledRoot, seconds, discontinuity);
+                }
+                void* probeRoot = nullptr;
+                if (faceProbe.framesLeft && !freezeHead) {
+                    const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                        return value.id == faceProbe.actor && std::find(bound.begin(), bound.end(), value.id) != bound.end();
+                    });
+                    if (actor != actors.end() && actor->root) probeRoot = il.gcTarget(actor->root);
+                    if (probeRoot) faceProbe.before = headHold.ReadFaceWeights(il, probeRoot);
+                }
+                const float swingDelta = swingTime.Delta(seconds, paused, discontinuity);
+                std::array<StageSwingTime::Actor, nativeActorSlots> physicsCast{};
+                for (size_t slot = 0; slot < bound.size(); ++slot) {
+                    const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                        return value.id == bound[slot] && value.player && value.root;
+                    });
+                    if (actor != actors.end()) physicsCast[slot] = {
+                        il.gcTarget(actor->player), actor->actorsAdded};
+                }
+                if (ActorsActive()) {
+                    swingTime.FindJobs(il, physicsCast, pluginsDir);
+                    UpdateLiveFaces(il, seconds);
+                }
+                const bool newCast = bound != previousCast &&
+                    std::any_of(bound.begin(), bound.end(), [&](int id) {
+                        return id && std::find(previousCast.begin(), previousCast.end(), id) == previousCast.end();
+                    });
+                bool resetBeforeEvaluate = false;
+                if (!comparisonFrame && ActorsActive() && (newCast || discontinuity || placementJump)) {
+                    auto* director = il.gcTarget(actorDirector);
+                    resetBeforeEvaluate = swingTime.SamplePose([&] { return Evaluate(il, director, seconds); });
+                    if (resetBeforeEvaluate) {
+                        for (size_t slot = 0; slot < bound.size(); ++slot) {
+                            const auto actor = std::find_if(actors.begin(), actors.end(),
+                                [&](const Actor& value) { return value.id == bound[slot]; });
+                            if (actor != actors.end()) actorPhysicsHandoffs[slot] = ResetActorPhysics(il, *actor);
+                        }
+                        swingOriginStatus = "native_reset_before_swing";
+                    } else swingOriginStatus = "pose_sample_unavailable";
+                }
+                if (comparisonFrame) initialResetComparison.beforeTimeline = snapshotComparisonActor();
+                if (traceFirst) firstEvaluation.InspectGraphs(il, traceAnimation, il.gcTarget(actorDirector),
+                    traceRoot, pluginsDir, false);
+                const auto traceContext = traceFirst
+                    ? motionPhysics.EvaluationContext(static_cast<size_t>(traceSlot - selected.begin()), traceActor) : 0;
+                const auto sampleActors = [&] {
+                    const auto evaluateActors = [&] {
+                        return EvaluateStageActors(il, il.gcTarget(actorDirector), seconds,
+                            traceFirst, traceContext, pluginsDir, resetBeforeEvaluate);
+                    };
+                    return swingTime.Sample(resetBeforeEvaluate ? 1.f / 60.f : swingDelta, evaluateActors, resetBeforeEvaluate);
+                };
+                if (!ActorsActive() || sampleActors()) {
+                    if (comparisonFrame) initialResetComparison.afterTimeline = snapshotComparisonActor();
+                    swingProbe.AfterTimeline(il, sampledRoot);
+                    ApplyLiveFaces(il);
+                    stageFace.Capture(il, headHold);
+                    if (probeRoot) {
+                        --faceProbe.framesLeft;
+                        faceProbe.after = headHold.ReadFaceWeights(il, probeRoot);
+                        faceProbe.frame = il.ReadValue<int>(faceProbeFrame, nullptr, -1);
+                        const auto delta = FaceProbeDelta(faceProbe.before, faceProbe.after);
+                        if (delta >= 0.f) {
+                            ++faceProbe.timelineSamples;
+                            faceProbe.evaluatedChanges += delta > 0.01f;
+                            faceProbe.evaluationDelta = std::max(faceProbe.evaluationDelta, delta);
+                        }
+                    }
+                    ApplyPlacement(il, selected, seconds, settings, alignment, false, selecting || discontinuity,
+                        nullptr, resetBeforeEvaluate);
+                    ApplyRailLegs(il, bound[0], seconds, alignment);
+                    swingProbe.BeforeReset(il);
+                    if (comparisonFrame) initialResetComparison.beforeReset = snapshotComparisonActor();
+                    if (!paused || seconds != 0.0)
+                        for (auto& handoff : actorPhysicsHandoffs)
+                            if (handoff == PhysicsHandoff::SkippedForComparison) handoff = PhysicsHandoff::Pending;
+                    if (ActorsActive() && !resetBeforeEvaluate) InitializeBoundActorPhysics(il, comparisonFrame);
+                    if (comparisonFrame) {
+                        initialResetComparison.afterReset = snapshotComparisonActor();
+                        initialResetComparison.complete = true;
+                    }
+                    swingProbe.AfterEvaluate(il, sampledRoot);
+                    if (hasAddedActor) lastActorSample = sample;
+                    sampled = true;
+                }
+            }
+            if (sampled) {
+                if (freezeHead && ActorsActive()) {
+                    for (size_t slot = 0; slot < selected.size(); ++slot) {
+                        const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                            return value.id == selected[slot];
+                        });
+                        if (actor != actors.end()) headHold.Refresh(il, slot, actor->id, seconds,
+                            actor->root ? il.gcTarget(actor->root) : nullptr, actor->head ? il.gcTarget(actor->head) : nullptr);
+                    }
+                    headHold.Apply(il);
+                } else if (headHold.Count()) headHold.Clear(il);
+                if (stagePupils && ActorsActive()) {
+                    for (size_t slot = 0; slot < selected.size(); ++slot) {
+                        const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                            return value.id == selected[slot];
+                        });
+                        if (actor == actors.end()) continue;
+                        std::array<void*, 2> eyes{};
+                        for (size_t index = 0; index < eyes.size(); ++index)
+                            if (actor->eyes[index]) eyes[index] = il.gcTarget(actor->eyes[index]);
+                        pupilControl.Capture(il, slot, actor->id, seconds, discontinuity, eyes);
+                    }
+                    pupilControl.ApplyBeforeRender(il);
+                } else pupilControl.Clear(il);
+                return true;
+            }
+        } else if (traceFirst) firstEvaluation.BindingFailed(il);
+        swingProbe.Stop(il, "actor_evaluation_failed");
+        motionPhysics.ClearAll(il, true);
+        ConfigureActors(il, {});
+        for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+        return false;
+    }
+
+    bool TickCamera(UnityIl2CppBridge& il, const GakuHostApi& host, bool wanted, bool useLiveZoom, bool useLiveDepth, bool showLetterbox, int ownerScene, double seconds) {
+        cameraFailure = nullptr;
+        if (!wanted) { ReleaseCamera(il); return true; }
+        if (!CameraReady() || FreeCameraBusy(host)) {
+            cameraFailure = "预设镜头不可用，或自由视角仍在使用相机。";
+            ReleaseCamera(il);
+            return false;
+        }
+        if (!handoffRequested) {
+            if (!host.queryService || host.queryService(host.hostContext, "gakumotion.camera-handoff",
+                1, sizeof(handoff), &handoff) != GAKU_OK || !handoff.request || !handoff.isReleased ||
+                handoff.isReleased() || !handoff.request(1)) return false;
+            handoffRequested = true;
+            cameraDeadline = GetTickCount64() + 15000;
+        }
+        if (!handoff.isReleased()) {
+            if (GetTickCount64() < cameraDeadline) return true;
+            cameraFailure = "等待 Motion 释放摄影相机超时。";
+            ReleaseCamera(il);
+            return false;
+        }
+        auto* camera = stageOutput.Output(il);
+        if (!camera) {
+            if (!stageOutput.Create(il, il.Invoke(il.mCameraMain, nullptr))) {
+                cameraFailure = stageOutput.Failure();
+                ReleaseCamera(il);
+                return false;
+            }
+            camera = stageOutput.Output(il);
+        }
+        auto* go = camera ? il.Invoke(il.mComponentGetGo, camera) : nullptr;
+        auto* transform = go ? il.Invoke(getTransform, go) : nullptr;
+        if (!camera || !transform || (cameraHandle && camera != il.gcTarget(cameraHandle))) {
+            ReleaseCamera(il);
+            return false;
+        }
+        if (cameraHandle && !stageOutput.OriginalSuspended(il)) {
+            cameraFailure = "摄影相机已重新启动，舞台已释放独立出画相机。";
+            ReleaseCamera(il);
+            return false;
+        }
+        if (!stageOutput.SyncTargets(il)) {
+            cameraFailure = "舞台相机无法同步摄影渲染纹理，已交还摄影相机。";
+            ReleaseCamera(il);
+            return false;
+        }
+        if (!cameraHandle) {
+            cameraHandle = il.gcNew(camera, false);
+            cameraTransform = il.gcNew(transform, false);
+            if (!cameraHandle || !cameraTransform || !host.queryService ||
+                host.queryService(host.hostContext, "gakumotion.camera-render-observer/v1", 1,
+                    sizeof(cameraWrites), &cameraWrites) != GAKU_OK || !cameraWrites.nativeAbi ||
+                !cameraWrites.nativeAbi() || !cameraWrites.subscribe || !cameraWrites.unsubscribe ||
+                !cameraWrites.setTargets || cameraWrites.subscribe(&CameraWritten, this) != GAKU_OK) {
+                cameraFailure = "摄影相机渲染观察不可用，请核对配套 Motion 版本或相机占用。";
+                ReleaseCamera(il);
+                return false;
+            }
+            observingWrites = true;
+            host.queryService(host.hostContext, GAKU_SERVICE_LOG, 1, sizeof(cameraLog), &cameraLog);
+            cameraDeadline = GetTickCount64() + 3000;
+            cameraBridge = &il;
+            cameraThread.store(GetCurrentThreadId(), std::memory_order_release);
+            if (cameraWrites.setTargets(this, transform, camera) != GAKU_OK) {
+                ReleaseCamera(il);
+                return false;
+            }
+            lightingProbe.ConnectStageDepth(il, host, camera);
+            if (!stageOutput.Show(il)) {
+                cameraFailure = "舞台出画相机启动失败，已交还摄影相机。";
+                ReleaseCamera(il);
+                return false;
+            }
+            if (auto* brain = stageOutput.Brain(il); brain && cinemachineTrack) {
+                int manualUpdate = 3;
+                writeField(brain, brainUpdateMode, &manualUpdate);
+                bool on = true;
+                void* enable[]{&on};
+                auto* director = il.gcTarget(cameraDirector);
+                void* binding[]{il.gcTarget(cinemachineTrack), brain};
+                nativeCameraBinding = il.InvokeSetter(setBinding, director, binding);
+                if (nativeCameraBinding && il.InvokeSetter(enableBrain, brain, enable)) {
+                    for (const auto& shot : shots)
+                        if (shot.lensComponent) il.InvokeSetter(enableBrain, il.gcTarget(shot.lensComponent), enable);
+                    if (il.InvokeSetter(rebuild, director, nullptr) && il.InvokeSetter(playCameraGraph, director, nullptr) &&
+                        rebindCameraOutputs)
+                        il.InvokeSetter(rebindCameraOutputs, director, nullptr);
+                }
+            }
+        }
+        if (GetTickCount64() >= cameraDeadline) {
+            cameraFailure = "没有在摄影渲染帧确认镜头写入，已交还相机。";
+            ReleaseCamera(il);
+            return false;
+        }
+        // Evaluate from Unity's automatic projection on every sample, including paused cuts.
+        // The matrix override belongs only to the independent Stage output camera.
+        if (presetProjectionActive && !il.InvokeSetter(resetProjection, camera, nullptr)) {
+            ReleaseCamera(il);
+            return false;
+        }
+        presetProjectionActive = false;
+        // The transport clock is single precision. Match its representable cut boundary,
+        // then use the authored double-precision start to evaluate the selected camera.
+        const float transportTime = static_cast<float>(seconds);
+        auto it = std::upper_bound(shots.begin(), shots.end(), transportTime,
+            [](float time, const Shot& shot) { return time < static_cast<float>(shot.start); });
+        if (it != shots.begin()) --it;
+        cameraShot = static_cast<int>(it - shots.begin());
+        const double cameraSeconds = transportTime == static_cast<float>(it->start) ? it->start : seconds;
+        if (!Evaluate(il, il.gcTarget(cameraDirector), std::min(cameraSeconds, it->end - 0.00001))) {
+            ReleaseCamera(il);
+            return false;
+        }
+        auto* shot = il.gcTarget(it->transform);
+        if (!shot) { ReleaseCamera(il); return false; }
+        const auto timelinePosition = il.ReadValue<Vec>(getPosition, shot, {NAN, NAN, NAN});
+        const bool sourceHeightController = nativeCameraBinding && PrepareSourceHeightController(il, *it);
+        nativeCameraSample = false;
+        bool blending = false;
+        if (auto* brain = stageOutput.Brain(il); brain && nativeCameraBinding &&
+            il.InvokeSetter(manualBrainUpdate, brain, nullptr) && il.Invoke(brainOutput, brain) == camera) {
+            auto* used = il.Invoke(activeVirtualCamera, brain);
+            blending = il.ReadBool(activeBlend, brain);
+            nativeCameraSample = used && ((it->lensComponent && used == il.gcTarget(it->lensComponent)) ||
+                (blending && std::any_of(shots.begin(), shots.end(), [&](const Shot& entry) {
+                    return entry.lensComponent && il.gcTarget(entry.lensComponent) == used;
+                })));
+        }
+        float liveFocal = it->focalLength;
+        if (it->lensComponent && lensField && focalLengthField && boxField && readField) {
+            auto* component = il.gcTarget(it->lensComponent);
+            auto* lens = component ? boxField(lensField, component) : nullptr;
+            float focal = 0.f;
+            if (lens) readField(lens, focalLengthField, &focal);
+            if (std::isfinite(focal) && focal > 0.f) liveFocal = focal;
+        }
+        if (nativeCameraSample && blending && getCameraFocalLength) {
+            const float blendedFocal = il.ReadValue<float>(getCameraFocalLength, camera, NAN);
+            if (std::isfinite(blendedFocal) && blendedFocal > 0.f) liveFocal = blendedFocal;
+        }
+        const auto localTime = (std::clamp(cameraSeconds, it->start, it->end) - it->start) * it->focalSpeed + it->focalClipIn;
+        if (it->focalCurve.HasKeys() && !(nativeCameraSample && blending)) {
+            const float authored = it->focalCurve.Sample(localTime);
+            if (std::isfinite(authored) && authored > 0.f) liveFocal = authored;
+        }
+        const float fov = LiveVerticalFieldOfView(liveFocal, liveLensSensorHeight, it->fov);
+        sampledFocalLength = liveFocal;
+        currentCamera = nativeCameraSample ?
+            CameraPose{il.ReadValue<Vec>(getPosition, transform), il.ReadValue<Quat>(getRotation, transform),
+                       il.ReadValue<float>(getFov, camera, fov)} :
+            CameraPose{il.ReadValue<Vec>(getPosition, shot), il.ReadValue<Quat>(getRotation, shot), fov};
+        sampledBrainPose = currentCamera;
+        cameraPoseSampleTime = seconds;
+        authoredCameraSample = !(nativeCameraSample && blending) &&
+            SampleAuthoredCamera(il, *it, shot, localTime, fov, currentCamera);
+        sampledAuthoredPose = currentCamera;
+        sampledAuthoredPoseValid = authoredCameraSample;
+        nativeHeightSource = sourceHeightController ? "source" : "none";
+        nativeHeightApplied = nativeCameraSample && sourceHeightController && UseNativeCameraHeight();
+        nativeHeightOnlyPose = false;
+        if (nativeHeightApplied) {
+            const auto basePosition = sampledAuthoredPoseValid ? sampledAuthoredPose.position : timelinePosition;
+            currentCamera = sampledBrainPose;
+            authoredCameraSample = false;
+            if (!blending && std::isfinite(basePosition[0]) && std::isfinite(basePosition[2])) {
+                currentCamera.position[0] = basePosition[0];
+                currentCamera.position[2] = basePosition[2];
+                nativeHeightOnlyPose = true;
+            }
+        } else if (nativeCameraSample && sourceHeightController && !blending && !sampledAuthoredPoseValid) {
+            currentCamera = {il.ReadValue<Vec>(getPosition, shot), il.ReadValue<Quat>(getRotation, shot), fov};
+            authoredCameraSample = true;
+        }
+        const auto finite = [](float v) { return std::isfinite(v); };
+        currentCameraValid = std::all_of(currentCamera.position.begin(), currentCamera.position.end(), finite) &&
+            std::all_of(currentCamera.rotation.begin(), currentCamera.rotation.end(), finite) &&
+            std::any_of(currentCamera.rotation.begin(), currentCamera.rotation.end(), [](float v) { return v != 0; });
+        if (currentCameraValid && ((nativeCameraSample && !authoredCameraSample && !nativeHeightOnlyPose) ||
+                                   WriteCamera(il, camera, transform, currentCamera))) {
+            ++cameraPoseSamples;
+            const auto width = il.ReadValue<int>(getScreenWidth, nullptr);
+            const auto height = il.ReadValue<int>(getScreenHeight, nullptr);
+            const float aspect = width > 0 && height > 0 ? static_cast<float>(width) / height : 0.f;
+            const float barHeight = showLetterbox ? LetterboxBarHeight(aspect, liveLensAspect) : 0.f;
+            const bool requested = showLetterbox && barHeight > 0.f;
+            const bool rendersToTexture = !stageOutput.RendersDirectly(il);
+            textureLetterbox = requested && rendersToTexture;
+            auto* presentation = rendersToTexture ? PhotographyUiRoot(il, ownerScene) : nullptr;
+            presentationFit.Update(il, presentation, textureLetterbox, liveLensAspect);
+            ApplyFilmGate(il, camera, barHeight);
+            UpdatePresetProjection(il, camera, useLiveZoom, sampledFocalLength, rendersToTexture, presentation, aspect);
+            const bool needsOverlay = requested && !presentationFit.Active();
+            auto* controls = needsOverlay ? PhotographyControlsGroup(il, ownerScene) : nullptr;
+            letterbox.Update(il, controls, needsOverlay, barHeight);
+            usePresetDepth = useLiveDepth;
+            if (focusVolumeClass && GetTickCount64() >= nextFocusVolumeProbe) {
+                nextFocusVolumeProbe = GetTickCount64() + 500;
+                Visit(il, focusVolumeClass, focusVolumeScene, [&](void* component, void*) {
+                    focusVolume.Add(il, component);
+                }, true);
+                Visit(il, focusVolume.ControllerClass(), focusVolumeScene, [&](void* controller, void*) {
+                    focusVolume.AddControllerVolumes(il, controller);
+                }, true);
+            }
+            lightingProbe.SetBokehBudget(useLiveDepth && budgetBokeh && firstSongBokeh &&
+                cameraShot >= 0 && shots[cameraShot].start >= 50. && shots[cameraShot].start < 55.);
+            UpdateDepth(il, il.ReadValue<int>(faceProbeFrame, nullptr, -1), false);
+            AimCameraSpotlights(il, camera);
+            return true;
+        }
+        ReleaseCamera(il);
+        return false;
+    }
+};
+}

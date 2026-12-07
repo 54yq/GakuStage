@@ -1,0 +1,28 @@
+{
+  "stage": "env_3d_live_jsna006-00-noon",
+  "sourceTimeline": "tln_live_jsna-006",
+  "layoutSource": "mot_live_jsna-006_in_layout",
+  "actorTracks": [
+    "Actor_00",
+    "Actor_01"
+  ],
+  "actorRigMotionBundles": ["mog_live_chr_jsna_jsna-006_00_in", "mog_live_chr_jsna_jsna-006_01_in"],
+  "expectedCameraShots": 74,
+  "audio": "roar-live.wav",
+  "blackSceneSky": true,
+  "cameraRenderShadows": true,
+  "mixedDirector": {
+    "source": "Other",
+    "output": "PropPresentation",
+    "branches": {
+      "Deco": [
+        "GroupTrack",
+        "AnimationTrack"
+      ],
+      "dice": [
+        "GroupTrack",
+        "ActivationTrack"
+      ]
+    }
+  }
+}

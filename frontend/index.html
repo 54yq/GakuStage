@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GakuStage · 舞台宿主与控制面板</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="stageBeamL" x1="4" y1="3" x2="14" y2="18" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="stageBeamR" x1="20" y1="3" x2="10" y2="18" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#c084fc" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#c084fc" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="stageArc" x1="3" y1="19" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#60a5fa"/>
+                  <stop offset="50%" stop-color="#a78bfa"/>
+                  <stop offset="100%" stop-color="#f472b6"/>
+                </linearGradient>
+                <linearGradient id="stageStar" x1="12" y1="5" x2="12" y2="15" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="100%" stop-color="#93c5fd"/>
+                </linearGradient>
+              </defs>
+              <polygon points="4.5,3.5 14.5,17.5 8.5,18.2 3.5,4.5" fill="url(#stageBeamL)"/>
+              <polygon points="19.5,3.5 9.5,17.5 15.5,18.2 20.5,4.5" fill="url(#stageBeamR)"/>
+              <circle cx="4.5" cy="3.8" r="1.35" fill="#93c5fd"/>
+              <circle cx="19.5" cy="3.8" r="1.35" fill="#d8b4fe"/>
+              <path d="M12 5.4L13.35 8.85L16.8 10.2L13.35 11.55L12 15L10.65 11.55L7.2 10.2L10.65 8.85L12 5.4Z" fill="url(#stageStar)"/>
+              <path d="M2.8 19.2C5.8 17.2 8.9 16.3 12 16.3C15.1 16.3 18.2 17.2 21.2 19.2" stroke="url(#stageArc)" stroke-width="2.1" stroke-linecap="round"/>
+              <ellipse cx="12" cy="19.8" rx="6.2" ry="1.2" fill="url(#stageArc)" opacity="0.32"/>
+            </svg>
+          </div>
+          <div>
+            <h1>GakuStage <span id="stage-version" class="version">v1.0.12</span></h1>
+            <p class="subtitle">GakuActors 联动舞台宿主 · 摄影热接入内置 Live 与外部舞台</p>
+          </div>
+        </div>
+        <div class="status-cluster">
+          <button id="page-reload" class="btn btn-outline btn-sm btn-icon" type="button" title="刷新当前页面" aria-label="刷新当前页面">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M21 12A9 9 0 1 1 18.36 5.64" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M21 4V9H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button id="top-active-pill" class="active-pill idle" type="button" title="点击跳转到舞台控制台">
+            <span class="dot"></span>
+            <span id="top-active-text">未接入舞台</span>
+          </button>
+          <span id="camera-status" class="camera-status muted" role="status" hidden></span>
+          <button id="camera-toggle" class="btn btn-outline btn-sm" type="button" aria-pressed="false" aria-describedby="camera-status" disabled>自由视角</button>
+          <span id="host-badge" class="badge badge-muted">预览模式</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <nav class="stage-sidebar" aria-label="Stage 导航">
+          <button class="stage-nav active" data-page="library" type="button" aria-current="page">
+            <span>舞台库</span>
+            <span class="nav-badge" id="nav-lib-badge">72</span>
+          </button>
+          <button class="stage-nav" data-page="console" type="button">
+            <span>舞台控制台</span>
+            <span class="nav-badge" id="nav-console-badge">空闲</span>
+          </button>
+        </nav>
+
+        <section id="library-page" class="stage-browser">
+          <div class="toolbar-row">
+            <div class="segmented" aria-label="舞台来源">
+              <button class="seg-btn active" data-library="internal" type="button" aria-pressed="true">内部舞台</button>
+              <button class="seg-btn" data-library="external" type="button" aria-pressed="false">外部舞台</button>
+            </div>
+            <label id="stage-mute-scene-bgm-row" class="switch-row muted" title="进入摄影时自动开启，退出摄影时自动关闭；可随时手动切换">
+              <span class="switch"><input type="checkbox" id="stage-mute-scene-bgm" /><span class="switch-track"></span></span>
+              屏蔽场景背景音乐
+            </label>
+          </div>
+          <p id="active-stage-desc" class="notice" role="status" hidden></p>
+
+          <div id="external-page" hidden><div id="external-stage-root"></div></div>
+
+          <div id="internal-page">
+            <div class="panel-card">
+              <div class="library-sticky-head">
+                <div class="card-head">
+                  <div>
+                    <h2>游戏内置 3D Live 舞台</h2>
+                    <p class="muted">下载所选舞台及依赖，然后接入当前摄影</p>
+                  </div>
+                  <div class="search-wrap">
+                    <input id="stage-search" type="search" placeholder="搜索曲名、舞台名称或资产 ID" />
+                  </div>
+                </div>
+
+                <div class="filter-bar" id="category-tabs">
+                  <button class="chip active" data-category="ALL" type="button">全部 <span id="cnt-all">0</span></button>
+                  <button class="chip" data-category="全员 Live 舞台" type="button">全员 Live <span id="cnt-all-live">0</span></button>
+                  <button class="chip" data-category="角色个人曲舞台" type="button">角色个人曲 <span id="cnt-solo">0</span></button>
+                  <button class="chip" data-category="通用/活动 Live 舞台" type="button">通用/活动 <span id="cnt-common">0</span></button>
+                  <label class="switch-row muted" style="margin-left: 6px;">
+                    <span class="switch"><input type="checkbox" id="stage-only-ready" /><span class="switch-track"></span></span>
+                    仅看已下载
+                  </label>
+                  <label class="switch-row muted" style="margin-left: 6px;">
+                    <span class="switch"><input type="checkbox" id="stage-show-asset-id" /><span class="switch-track"></span></span>
+                    显示资产 ID
+                  </label>
+                  <button id="stage-locate-active" class="btn btn-outline btn-sm" type="button" style="margin-left: auto;" hidden>定位当前舞台</button>
+                </div>
+              </div>
+
+              <div id="stage-list" class="stage-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="console-page" class="stage-browser stage-stack" hidden aria-label="舞台控制台">
+          <!-- 舞台主控台（顶部静态流 + 点击拉手条丝滑收纳） -->
+          <div class="panel-card console-sticky" id="console-dock">
+            <button type="button" class="dock-handle" id="dock-toggle" title="点击收纳或展开播控台" aria-expanded="true">
+              <span class="dock-handle-bar"></span>
+            </button>
+            <div class="card-head" style="margin-bottom: 0;">
+              <div class="console-identity">
+                <div id="console-thumb" class="console-thumb">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <polygon points="4.5,3.5 14.5,17.5 8.5,18.2 3.5,4.5" fill="url(#stageBeamL)"/>
+                    <polygon points="19.5,3.5 9.5,17.5 15.5,18.2 20.5,4.5" fill="url(#stageBeamR)"/>
+                    <circle cx="4.5" cy="3.8" r="1.35" fill="#93c5fd"/>
+                    <circle cx="19.5" cy="3.8" r="1.35" fill="#d8b4fe"/>
+                    <path d="M12 5.4L13.35 8.85L16.8 10.2L13.35 11.55L12 15L10.65 11.55L7.2 10.2L10.65 8.85L12 5.4Z" fill="url(#stageStar)"/>
+                    <path d="M2.8 19.2C5.8 17.2 8.9 16.3 12 16.3C15.1 16.3 18.2 17.2 21.2 19.2" stroke="url(#stageArc)" stroke-width="2.1" stroke-linecap="round"/>
+                    <ellipse cx="12" cy="19.8" rx="6.2" ry="1.2" fill="url(#stageArc)" opacity="0.32"/>
+                  </svg>
+                </div>
+                <div>
+                  <h2 id="console-stage-name">未接入舞台</h2>
+                  <p id="console-stage-source" class="muted">从舞台库选择舞台并接入摄影。</p>
+                </div>
+              </div>
+              <button id="console-unmount" class="btn btn-danger btn-sm" type="button" disabled>卸载并还原原背景</button>
+            </div>
+            <p id="console-feedback" class="notice notice-danger" role="alert" hidden></p>
+
+            <div class="dock-collapse">
+              <div class="dock-collapse-inner">
+                <div id="stage-transport" class="transport-bar" hidden>
+              <div class="transport-row">
+                <input id="transport-position" class="timeline-range" type="range" min="0" max="0" step="0.016667" aria-label="舞台进度" />
+                <span id="transport-time" class="mono time-readout"></span>
+              </div>
+              <div class="toolbar-row">
+                <div class="btn-row">
+                  <button id="transport-prev-frame" class="btn btn-outline btn-sm" type="button" title="后退一帧">◀ 上一帧</button>
+                  <button id="transport-play" class="btn btn-sm" type="button">▶ 播放舞台</button>
+                  <button id="transport-next-frame" class="btn btn-outline btn-sm" type="button" title="前进一帧">下一帧 ▶</button>
+                  <label id="transport-follow-row" class="switch-row muted" hidden>
+                    <span class="switch"><input type="checkbox" id="transport-follow" /><span class="switch-track"></span></span>
+                    跟随 Motion 曲目
+                  </label>
+                  <label id="transport-loop-row" class="switch-row muted" hidden>
+                    <span class="switch"><input type="checkbox" id="transport-loop" /><span class="switch-track"></span></span>
+                    循环播放
+                  </label>
+                  <label id="transport-subtitles-row" class="switch-row muted" hidden>
+                    <span class="switch"><input type="checkbox" id="stage-subtitles" /><span class="switch-track"></span></span>
+                    显示原生歌词
+                  </label>
+                </div>
+              </div>
+              <div id="stage-subtitle-text" class="bilingual-lyrics" hidden>
+                <span id="stage-subtitle-jp" class="lyrics-jp"></span>
+                <span id="stage-subtitle-zh" class="lyrics-zh"></span>
+              </div>
+              <div class="telemetry-footer" aria-label="实时性能监控">
+                <span class="telemetry-title">实时性能</span>
+                <div class="telemetry-group">
+                  <div class="metric-card"><span class="metric-label">镜头</span><span id="transport-fps-cam" class="metric-val">— FPS</span></div>
+                  <div class="metric-card"><span class="metric-label">Live 出画</span><span id="transport-fps-live" class="metric-val">— FPS</span></div>
+                </div>
+              </div>
+            </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="console-groups" class="stage-stack"></div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./stage-app.tsx"></script>
+  </body>
+</html>

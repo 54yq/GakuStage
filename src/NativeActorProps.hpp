@@ -1,0 +1,682 @@
+#pragma once
+#include "UnityStageRuntime.hpp"
+#include "GkJsonLite.hpp"
+#include "ActorLayout.hpp"
+#include <optional>
+
+namespace GakuStage {
+class NativeActorProps {
+    static constexpr size_t maxSources = 4;
+    using Vec3 = std::array<float, 3>;
+    struct UnityConstraint {
+        void *klass{}, *sourceCount{}, *getSource{}, *setSource{}, *addSource{};
+    };
+    struct UnitySource { void* transform{}; float weight{}; };
+    struct BoneName { std::string utf8; std::wstring wide; };
+    struct Clip {
+        double start, end, clipIn, speed;
+        void* animation;
+        void* nativeTargets{};
+        bool adaptScale;
+        std::vector<BoneName> bones;
+        std::vector<Vec3> authoredWeights;
+        std::optional<Vec3> fieldWeights;
+        std::vector<std::array<AuthoredScalarCurve, 3>> weightCurves;
+    };
+    struct Prop {
+        int slot{};
+        std::string branch, path;
+        void* prefab{};
+        void* fieldTarget{};
+        std::vector<Clip> clips;
+        void *proxy{}, *constraint{}, *hand{}, *propTransform{};
+        int actorId{}, failedActor{};
+        size_t sampledClip = SIZE_MAX;
+        size_t failedClip = SIZE_MAX;
+        const char* failure{};
+        bool visible{};
+    };
+    std::vector<Prop> props;
+    std::array<UnityConstraint, 3> unityConstraints{};
+    void* transformClass{};
+    void *anchor{}, *transformType{}, *constraintType{}, *animatorType{};
+    void *gameObjectClass{}, *objectClass{}, *create{}, *instantiate{}, *destroy{}, *nameSet{};
+    void *goTransform{}, *parentSet{}, *transformFind{}, *getComponent{}, *getDescendants{};
+    void *sample{}, *lateUpdate{}, *setActive{}, *addComponent{};
+    void *clearSources{}, *addSource{}, *validSourceCount{};
+    void *nativeGetBone{}, *nativeActorClass{}, *rendererType{};
+    void *getAnimator{}, *getHumanBone{};
+    void *campusActorClass{}, *setupNativeSources{}, *nativeTargetsClass{};
+    void *stringClass{}, *arraySetValue{};
+    std::array<void*, maxSources> sourceFields{};
+    std::array<void*, maxSources> weightFields{};
+    void* getPosition{};
+    float leftHandDistance = -1.f;
+    void* (*allocateArray)(void*, uintptr_t){};
+    void* (*readObject)(void*, void*){};
+    void* (*getClass)(void*){};
+    bool (*assignable)(void*, void*){};
+    void* (*allocate)(void*){};
+    void (*writeField)(void*, void*, void*){};
+    void (*writeObjectField)(void*, void*, void*){};
+    void *fieldConstraintSource{}, *fieldConstraintWeight{};
+    void* executeType{};
+    unsigned sampledCount{}, failedCount{}, sourceCount{};
+    const char* status = "unavailable";
+
+    static void Release(UnityIl2CppBridge& il, void*& handle) {
+        if (handle) il.gcFree(handle);
+        handle = nullptr;
+    }
+
+    void RemoveClone(UnityIl2CppBridge& il, Prop& prop) {
+        if (auto* root = prop.proxy ? il.gcTarget(prop.proxy) : nullptr) {
+            bool active = false;
+            void* visibleArgs[]{&active};
+            il.InvokeSetter(setActive, root, visibleArgs);
+            void* args[]{root};
+            il.Invoke(destroy, nullptr, args);
+        }
+        Release(il, prop.proxy);
+        Release(il, prop.constraint);
+        Release(il, prop.hand);
+        Release(il, prop.propTransform);
+        prop.actorId = 0;
+        prop.sampledClip = SIZE_MAX;
+        prop.visible = false;
+    }
+
+    bool MatchRenderLayer(UnityIl2CppBridge& il, void* clone, void* camera) {
+        if (!rendererType || !camera) return false;
+        const auto mask = il.ReadValue<uint32_t>(il.mCameraLayers, camera);
+        auto layer = il.ReadValue<int32_t>(il.mGoGetLayer, clone, -1);
+        const auto admitted = [mask](int32_t bit) { return bit >= 0 && bit < 32 && (mask & (uint32_t{1} << bit)); };
+        bool includeInactive = true;
+        void* args[]{il.gcTarget(rendererType), &includeInactive};
+        auto* array = il.Invoke(getDescendants, clone, args);
+        auto* pin = array ? il.gcNew(array, true) : nullptr;
+        if (!pin) return false;
+        auto** renderers = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+        bool visible = il.arrayLength(array) != 0;
+        for (uintptr_t i = 0, count = il.arrayLength(array); i < count; ++i) {
+            auto* owner = renderers[i] ? il.Invoke(il.mComponentGetGo, renderers[i]) : nullptr;
+            if (!owner) { visible = false; continue; }
+            if (admitted(il.ReadValue<int32_t>(il.mGoGetLayer, owner, -1))) continue;
+            void* layerArgs[]{&layer};
+            visible &= admitted(layer) && il.InvokeSetter(il.mGoSetLayer, owner, layerArgs);
+        }
+        il.gcFree(pin);
+        return visible;
+    }
+
+    bool Clone(UnityIl2CppBridge& il, Prop& prop, int actorId, void* camera) {
+        prop.failure = "prop_clone_failed";
+        auto* root = allocate(gameObjectClass);
+        if (!root || !(prop.proxy = il.gcNew(root, false))) return false;
+        void* name[]{il.stringNew("GakuStage Actor Prop")};
+        if (!name[0] || !il.InvokeSetter(create, root, name)) {
+            Release(il, prop.proxy);
+            return false;
+        }
+        bool inactive = false, worldPositionStays = false;
+        void* hide[]{&inactive};
+        il.InvokeSetter(setActive, root, hide);
+        auto* rootTransform = il.Invoke(goTransform, root);
+        void* parent[]{il.gcTarget(anchor), &worldPositionStays};
+        if (!parent[0] || !il.InvokeSetter(parentSet, rootTransform, parent)) return false;
+        void* cloneArgs[]{il.gcTarget(prop.prefab), rootTransform};
+        auto* clone = il.Invoke(instantiate, nullptr, cloneArgs);
+        if (!clone) return false;
+        if (!MatchRenderLayer(il, clone, camera)) {
+            prop.failure = "prop_render_layer_unavailable";
+            return false;
+        }
+        void* rename[]{il.stringNew(prop.branch.c_str())};
+        if (!rename[0] || !il.InvokeSetter(nameSet, clone, rename)) return false;
+        void* path[]{il.stringNew(prop.path.c_str())};
+        auto* propTransform = path[0] ? il.Invoke(transformFind, rootTransform, path) : nullptr;
+        auto* owner = propTransform ? il.Invoke(il.mComponentGetGo, propTransform) : nullptr;
+        void* componentArgs[]{il.gcTarget(constraintType)};
+        auto* constraint = owner ? il.Invoke(getComponent, owner, componentArgs) : nullptr;
+        prop.constraint = constraint ? il.gcNew(constraint, false) : nullptr;
+        prop.propTransform = propTransform ? il.gcNew(propTransform, false) : nullptr;
+        void* animatorArgs[]{il.gcTarget(animatorType)};
+        if (!prop.constraint || !animatorArgs[0] || !il.Invoke(addComponent, root, animatorArgs)) return false;
+        // The clone has no actor animation job. Use the native constraint's standalone evaluator.
+        int lateUpdateMode = 1; // ActorAnimationConstraintExecuteType.LateUpdate
+        writeField(constraint, executeType, &lateUpdateMode);
+        prop.actorId = actorId;
+        return true;
+    }
+
+    bool SourcesReady(UnityIl2CppBridge& il, const Clip& clip, void* constraint) const {
+        if (il.ReadValue<int>(validSourceCount, constraint, -1) == static_cast<int>(clip.bones.size()))
+            return true;
+        if (readObject && std::all_of(sourceFields.begin(), sourceFields.begin() + clip.bones.size(),
+                                     [](void* field) { return field != nullptr; })) {
+            // Source references can be valid before the first animation sample sets their weights.
+            return std::all_of(sourceFields.begin(), sourceFields.begin() + clip.bones.size(),
+                               [&](void* field) { return readObject(field, constraint) != nullptr; });
+        }
+        return false;
+    }
+
+    bool BindNativeSources(UnityIl2CppBridge& il, const Clip& clip, void* actorController, void* constraint) const {
+        if (!setupNativeSources || !actorController ||
+            !assignable(campusActorClass, getClass(actorController))) return false;
+        auto* names = clip.nativeTargets ? il.gcTarget(clip.nativeTargets) : nullptr;
+        void* temporary = nullptr;
+        if (!names && !clip.adaptScale && stringClass && allocateArray && arraySetValue && nativeTargetsClass) {
+            names = allocateArray(stringClass, clip.bones.size());
+            temporary = names ? il.gcNew(names, true) : nullptr;
+            bool valid = temporary && assignable(nativeTargetsClass, getClass(names));
+            for (int i = 0; valid && i < static_cast<int>(clip.bones.size()); ++i) {
+                void* args[]{il.stringNew(clip.bones[i].utf8.c_str()), &i};
+                valid = args[0] && il.InvokeSetter(arraySetValue, names, args);
+            }
+            if (!valid) names = nullptr;
+        }
+        bool ready = names && il.InvokeSetter(clearSources, constraint, nullptr);
+        bool adaptScale = clip.adaptScale;
+        void* args[]{constraint, names, &adaptScale};
+        ready = ready && il.InvokeSetter(setupNativeSources, actorController, args) && SourcesReady(il, clip, constraint);
+        if (temporary) il.gcFree(temporary);
+        return ready;
+    }
+
+    bool SetSources(UnityIl2CppBridge& il, const Clip& clip, void* constraint,
+                    const std::array<void*, maxSources>& targets) const {
+        if (std::any_of(targets.begin(), targets.begin() + clip.bones.size(), [](void* target) { return !target; }) ||
+            !il.InvokeSetter(clearSources, constraint, nullptr)) return false;
+        for (size_t i = 0; i < clip.bones.size(); ++i) {
+            void* args[]{targets[i]};
+            if (!il.InvokeSetter(addSource, constraint, args)) return false;
+        }
+        // Validate after sampling: the original animation keys the source weights.
+        return true;
+    }
+
+    bool BindBones(UnityIl2CppBridge& il, const Clip& clip, void* actorRoot, void* actorController, void* constraint,
+                   std::array<void*, maxSources>& targets) {
+        if (BindNativeSources(il, clip, actorController, constraint) && readObject) {
+            bool readable = true;
+            for (size_t i = 0; i < clip.bones.size(); ++i) {
+                auto* target = sourceFields[i] ? readObject(sourceFields[i], constraint) : nullptr;
+                if (target && assignable(transformClass, getClass(target))) targets[i] = target;
+                else readable = false;
+            }
+            if (readable) return true;
+            targets.fill(nullptr);
+        }
+        // Fall through to nativeGetBone / hierarchy lookup even when adaptScale is set
+        // so microphones and other scale-adapted props still bind and render.
+        if (nativeGetBone && actorController && assignable(nativeActorClass, getClass(actorController))) {
+            for (size_t i = 0; i < clip.bones.size(); ++i) {
+                void* args[]{il.stringNew(clip.bones[i].utf8.c_str())};
+                if (args[0]) targets[i] = il.Invoke(nativeGetBone, actorController, args);
+            }
+            if (SetSources(il, clip, constraint, targets)) return true;
+            targets.fill(nullptr);
+        }
+        auto* owner = actorRoot ? il.Invoke(il.mComponentGetGo, actorRoot) : nullptr;
+        bool inactive = true;
+        void* args[]{il.gcTarget(transformType), &inactive};
+        auto* array = owner && args[0] ? il.Invoke(getDescendants, owner, args) : nullptr;
+        void* pin = array ? il.gcNew(array, true) : nullptr;
+        if (!pin) return false;
+        std::array<bool, maxSources> ambiguous{};
+        auto** children = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+        for (uintptr_t i = 0, count = il.arrayLength(array); i < count; ++i) {
+            if (!children[i]) continue;
+            auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, children[i]));
+            for (size_t index = 0; index < clip.bones.size(); ++index) {
+                if (name != clip.bones[index].wide) continue;
+                ambiguous[index] |= targets[index] != nullptr;
+                targets[index] = children[i];
+            }
+        }
+        void* animatorArgs[]{il.gcTarget(animatorType), &inactive};
+        auto* animator = owner && getAnimator ? il.Invoke(getAnimator, owner, animatorArgs) : nullptr;
+        for (size_t i = 0; i < clip.bones.size(); ++i) {
+            if (targets[i] && !ambiguous[i]) continue;
+            targets[i] = nullptr;
+            if (clip.bones[i].utf8 == "Reference1_I") targets[i] = actorRoot;
+            if (clip.bones[i].utf8 == "LeftHand1_I" && animator && getHumanBone) {
+                int leftHand = 17; // UnityEngine.HumanBodyBones.LeftHand
+                void* boneArgs[]{&leftHand};
+                targets[i] = il.Invoke(getHumanBone, animator, boneArgs);
+            }
+            if (clip.bones[i].utf8 == "RightHand1_I" && animator && getHumanBone) {
+                int rightHand = 18; // UnityEngine.HumanBodyBones.RightHand
+                void* boneArgs[]{&rightHand};
+                targets[i] = il.Invoke(getHumanBone, animator, boneArgs);
+            }
+        }
+        const bool bound = SetSources(il, clip, constraint, targets);
+        il.gcFree(pin);
+        return bound;
+    }
+
+    bool BindUnitySources(UnityIl2CppBridge& il, void* constraint, const Clip& clip,
+                          const std::array<void*, maxSources>& targets) {
+        auto* owner = il.Invoke(il.mComponentGetGo, constraint);
+        if (!owner) return false;
+        for (const auto& api : unityConstraints) {
+            if (!api.klass) continue;
+            void* componentArgs[]{il.typeGetObject(il.classGetType(api.klass))};
+            auto* component = componentArgs[0] ? il.Invoke(getComponent, owner, componentArgs) : nullptr;
+            if (!component) continue;
+            if (!api.sourceCount || !api.getSource || !api.setSource || !api.addSource) return false;
+            const int count = il.ReadValue<int>(api.sourceCount, component, -1);
+            if (count < 0) return false;
+            for (int index = 0; index < static_cast<int>(clip.bones.size()); ++index) {
+                void* indexArgs[]{&index};
+                auto source = index < count ? il.ReadValue<UnitySource>(api.getSource, component, {}, indexArgs)
+                                            : UnitySource{};
+                source.transform = targets[index];
+                if (index < count) {
+                    void* sourceArgs[]{&index, &source};
+                    if (!il.InvokeSetter(api.setSource, component, sourceArgs)) return false;
+                } else {
+                    void* sourceArgs[]{&source};
+                    if (il.ReadValue<int>(api.addSource, component, -1, sourceArgs) != index) return false;
+                }
+                if (il.ReadValue<UnitySource>(api.getSource, component, {}, indexArgs).transform != targets[index])
+                    return false;
+            }
+        }
+        return true;
+    }
+
+public:
+    size_t Ready() const { return props.size(); }
+    unsigned Sampled() const { return sampledCount; }
+    unsigned Failed() const { return failedCount + sourceCount - static_cast<unsigned>(props.size()); }
+    const char* Status() const { return status; }
+    float LeftHandDistance() const { return leftHandDistance; }
+
+    void Reset(UnityIl2CppBridge& il) {
+        for (auto& prop : props) {
+            RemoveClone(il, prop);
+            Release(il, prop.prefab);
+            Release(il, prop.fieldTarget);
+            for (auto& clip : prop.clips) {
+                Release(il, clip.animation);
+                Release(il, clip.nativeTargets);
+            }
+        }
+        props.clear();
+        Release(il, anchor);
+        Release(il, transformType);
+        Release(il, constraintType);
+        Release(il, animatorType);
+        Release(il, rendererType);
+        sampledCount = failedCount = sourceCount = 0;
+        leftHandDistance = -1.f;
+        status = "unavailable";
+    }
+
+    template<typename ResolveFieldTarget>
+    void Bind(UnityIl2CppBridge& il, const GakuMotion::jsonlite::Value& profile, void* stageAnchor,
+              const std::vector<void*>& dependencies, ResolveFieldTarget resolveFieldTarget) {
+        Reset(il);
+        const auto* settings = profile.Find("actorProps");
+        if (!settings || !settings->IsArray() || !settings->Size() || settings->Size() > 128) return;
+        sourceCount = static_cast<unsigned>(settings->Size());
+        if (!stageAnchor) return;
+        auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
+        auto fieldOf = reinterpret_cast<void*(*)(void*,const char*)>(GetProcAddress(assembly, "il2cpp_class_get_field_from_name"));
+        getClass = reinterpret_cast<decltype(getClass)>(GetProcAddress(assembly, "il2cpp_object_get_class"));
+        auto read = reinterpret_cast<void*(*)(void*,void*)>(GetProcAddress(assembly, "il2cpp_field_get_value_object"));
+        readObject = read;
+        allocateArray = reinterpret_cast<decltype(allocateArray)>(GetProcAddress(assembly, "il2cpp_array_new"));
+        assignable = reinterpret_cast<decltype(assignable)>(GetProcAddress(assembly, "il2cpp_class_is_assignable_from"));
+        allocate = reinterpret_cast<void*(*)(void*)>(GetProcAddress(assembly, "il2cpp_object_new"));
+        writeField = reinterpret_cast<void(*)(void*,void*,void*)>(GetProcAddress(assembly, "il2cpp_field_set_value"));
+        writeObjectField = reinterpret_cast<decltype(writeObjectField)>(GetProcAddress(assembly, "il2cpp_field_set_value_object"));
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        transformClass = transform;
+        auto* constraint = il.FindClass("ActorAnimation", "ActorAnimationConstraintTransformBone");
+        auto* motion = il.FindClass("VL", "MotionDefine");
+        auto* animData = il.FindClass("VL", "AnimationData");
+        auto* clipClass = il.FindClass("UnityEngine", "AnimationClip");
+        auto* animatorClass = il.FindClass("UnityEngine", "Animator");
+        gameObjectClass = il.FindClass("UnityEngine", "GameObject");
+        objectClass = il.FindClass("UnityEngine", "Object");
+        if (!fieldOf || !read || !getClass || !assignable || !allocate || !writeField || !gameObjectClass ||
+            !objectClass || !transform || !constraint || !motion || !animData || !clipClass || !animatorClass) return;
+        auto* base = fieldOf(motion, "baseAnimation");
+        auto* propDefinitions = fieldOf(motion, "propConstraints");
+        auto* clipField = fieldOf(animData, "clip");
+        auto* load = il.FindMethodWithParams(il.cAssetBundle, "LoadAsset", 2, "String", "System.Type");
+        create = il.FindMethodWithParams(gameObjectClass, ".ctor", 1, "String");
+        instantiate = il.FindMethodWithParams(objectClass, "Instantiate", 2, "UnityEngine.Object", "UnityEngine.Transform");
+        destroy = il.FindMethodWithParams(objectClass, "Destroy", 1, "UnityEngine.Object");
+        nameSet = il.classGetMethod(objectClass, "set_name", 1);
+        goTransform = il.classGetMethod(gameObjectClass, "get_transform", 0);
+        setActive = il.classGetMethod(gameObjectClass, "SetActive", 1);
+        parentSet = il.FindMethodWithParams(transform, "SetParent", 2, "Transform", "Boolean");
+        transformFind = il.FindMethodWithParams(transform, "Find", 1, "String");
+        getComponent = il.FindMethodWithParams(gameObjectClass, "GetComponent", 1, "System.Type");
+        getDescendants = il.FindMethodWithParams(gameObjectClass, "GetComponentsInChildren", 2, "System.Type", "Boolean");
+        getAnimator = il.FindMethodWithParams(gameObjectClass, "GetComponentInChildren", 2, "System.Type", "Boolean");
+        getHumanBone = il.FindMethodWithParams(animatorClass, "GetBoneTransform", 1, "HumanBodyBones");
+        getPosition = il.classGetMethod(transform, "get_position", 0);
+        const std::array names{"PositionConstraint", "RotationConstraint", "ScaleConstraint"};
+        unityConstraints = {};
+        for (size_t i = 0; i < names.size(); ++i) {
+            auto& api = unityConstraints[i];
+            api.klass = il.FindClass("UnityEngine.Animations", names[i]);
+            if (!api.klass) continue;
+            api.sourceCount = il.classGetMethod(api.klass, "get_sourceCount", 0);
+            api.getSource = il.FindMethodWithParams(api.klass, "GetSource", 1, "Int32");
+            api.setSource = il.FindMethodWithParams(api.klass, "SetSource", 2, "Int32", "ConstraintSource");
+            api.addSource = il.FindMethodWithParams(api.klass, "AddSource", 1, "ConstraintSource");
+        }
+        sample = il.FindMethodWithParams(clipClass, "SampleAnimation", 2, "GameObject", "Single");
+        lateUpdate = il.classGetMethod(constraint, "LateUpdate", 0);
+        addComponent = il.FindMethodWithParams(gameObjectClass, "AddComponent", 1, "System.Type");
+        clearSources = il.classGetMethod(constraint, "ClearSource", 0);
+        addSource = il.FindMethodWithParams(constraint, "AddSource", 1, "UnityEngine.Transform");
+        validSourceCount = il.classGetMethod(constraint, "GetValidSourceCount", 0);
+        nativeActorClass = il.FindClass("VL.Core", "VLActorController");
+        nativeGetBone = il.FindMethodWithParams(nativeActorClass, "GetBoneTransformByName", 1, "String");
+        campusActorClass = il.FindClass("Campus.Common", "CampusActorController");
+        setupNativeSources = il.FindMethodWithParams(campusActorClass, "SetupPropConstraintSource", 3,
+                                                    "ActorAnimationConstraintTransformBone");
+        auto classFromType = reinterpret_cast<void*(*)(void*)>(GetProcAddress(assembly, "il2cpp_class_from_type"));
+        auto typeKind = reinterpret_cast<int(*)(void*)>(GetProcAddress(assembly, "il2cpp_type_get_type"));
+        nativeTargetsClass = setupNativeSources && classFromType && il.methodGetParam
+            ? classFromType(il.methodGetParam(setupNativeSources, 1)) : nullptr;
+        stringClass = il.FindClass("System", "String");
+        arraySetValue = il.FindMethodWithParams(il.FindClass("System", "Array"), "SetValue", 2, "System.Object", "Int32");
+        for (size_t i = 0; i < sourceFields.size(); ++i) {
+            const auto name = "constraintSource" + std::to_string(i);
+            sourceFields[i] = fieldOf(constraint, name.c_str());
+            const auto weight = "constraintWeight" + std::to_string(i);
+            weightFields[i] = fieldOf(constraint, weight.c_str());
+        }
+        if (!base || !clipField || !load || !create || !instantiate || !destroy || !nameSet || !goTransform ||
+            !setActive || !parentSet || !transformFind || !getComponent || !getDescendants || !sample || !lateUpdate) return;
+        executeType = fieldOf(constraint, "executeType");
+        fieldConstraintSource = fieldOf(constraint, "fieldConstraintSource0");
+        fieldConstraintWeight = fieldOf(constraint, "fieldConstraintWeight0");
+        if (!executeType || !addComponent || !clearSources || !addSource || !validSourceCount) return;
+        const auto type = [&](void* klass) { return il.typeGetObject(il.classGetType(klass)); };
+        if (auto* t = type(transform)) transformType = il.gcNew(t, false);
+        if (auto* t = type(constraint)) constraintType = il.gcNew(t, false);
+        if (auto* t = type(animatorClass)) animatorType = il.gcNew(t, false);
+        if (auto* t = type(il.cRenderer)) rendererType = il.gcNew(t, false);
+        anchor = il.gcNew(stageAnchor, false);
+        if (!anchor || !transformType || !constraintType || !animatorType || !rendererType) return;
+
+        const auto asset = [&](const std::string& bundleName, const std::string& assetName, void* klass) -> void* {
+            if (bundleName.empty() || assetName.empty()) return nullptr;
+            const std::wstring wanted(bundleName.begin(), bundleName.end());
+            for (auto* handle : dependencies) {
+                auto* bundle = il.gcTarget(handle);
+                if (!bundle || LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, bundle)) != wanted)
+                    continue;
+                void* args[]{il.stringNew(assetName.c_str()), type(klass)};
+                auto* value = args[0] && args[1] ? il.Invoke(load, bundle, args) : nullptr;
+                return value && assignable(klass, getClass(value)) ? value : nullptr;
+            }
+            return nullptr;
+        };
+        const auto authoredTargets = [&](void* definition, const std::string& wanted) -> void* {
+            if (!definition || !propDefinitions || !nativeTargetsClass || !typeKind) return nullptr;
+            auto* collection = read(propDefinitions, definition);
+            auto* klass = collection ? getClass(collection) : nullptr;
+            if (!klass) return nullptr;
+            const bool array = typeKind(il.classGetType(klass)) == 0x1d;
+            auto* item = array ? il.FindMethodWithParams(il.FindClass("System", "Array"), "GetValue", 1, "Int32")
+                               : il.FindMethodWithParams(klass, "get_Item", 1, "Int32");
+            const size_t count = array ? il.arrayLength(collection) :
+                static_cast<size_t>(std::clamp(il.ReadValue<int>(il.classGetMethod(klass, "get_Count", 0), collection), 0, 128));
+            if (!item || count > 128) return nullptr;
+            auto* pin = il.gcNew(collection, true);
+            if (!pin) return nullptr;
+            void* result = nullptr;
+            for (int i = 0; i < static_cast<int>(count); ++i) {
+                void* args[]{&i};
+                auto* row = il.Invoke(item, collection, args);
+                auto* rowClass = row ? getClass(row) : nullptr;
+                auto* nameField = rowClass ? fieldOf(rowClass, "prop") : nullptr;
+                auto* targetsField = rowClass ? fieldOf(rowClass, "constraintTargets") : nullptr;
+                if (!nameField || !targetsField ||
+                    LiveBundleMountRunner::ReadString(read(nameField, row)) != std::wstring(wanted.begin(), wanted.end()))
+                    continue;
+                auto* targets = read(targetsField, row);
+                if (targets && assignable(nativeTargetsClass, getClass(targets))) result = il.gcNew(targets, false);
+                break;
+            }
+            il.gcFree(pin);
+            return result;
+        };
+
+        for (const auto& row : settings->arrayItems) {
+            const auto* clips = row.Find("clips");
+            const int slot = row.IntPath("slot", -1);
+            if (slot < 0 || slot >= static_cast<int>(nativeActorSlots) || !clips || !clips->IsArray() || !clips->Size() || clips->Size() > 512)
+                continue;
+            Prop prop;
+            prop.slot = slot;
+            auto* prefab = asset(row.StringPath("prefabBundle", ""), row.StringPath("prefab", ""), gameObjectClass);
+            if (!prefab || !(prop.prefab = il.gcNew(prefab, false))) continue;
+            const auto* fieldPath = row.Find("fieldTargetPath");
+            if (fieldPath && writeObjectField && fieldConstraintSource && readObject) {
+                if (auto* transform = resolveFieldTarget(*fieldPath))
+                    prop.fieldTarget = il.gcNew(transform, false);
+            }
+            for (const auto& rowClip : clips->arrayItems) {
+                const auto* config = rowClip.Find("constraint");
+                const auto* bones = config ? config->Find("constraintTargets") : nullptr;
+                const int adaptScale = config ? config->IntPath("isAdaptScale", -1) : -1;
+                const int field = config ? config->IntPath("isFieldConstraint", -1) : -1;
+                const int execution = config ? config->IntPath("executeType", -1) : -1;
+                if (!bones || !bones->IsArray() || !bones->Size() || bones->Size() > maxSources ||
+                    (field != 0 && field != 1) || (adaptScale != 0 && adaptScale != 1) ||
+                    (field == 1) != (prop.fieldTarget != nullptr) ||
+                    (execution != 0 && !(field == 1 && execution == 2))) break;
+                const auto path = rowClip.StringPath("path", "");
+                const auto branch = rowClip.StringPath("branch", "");
+                if (branch.empty() || !path.starts_with(branch + "/") ||
+                    (!prop.path.empty() && (path != prop.path || branch != prop.branch))) break;
+                const double start = rowClip.FloatPath("start", -1);
+                const double duration = rowClip.FloatPath("duration", -1);
+                const double clipIn = rowClip.FloatPath("clipIn", -1);
+                const double speed = rowClip.FloatPath("timeScale", -1);
+                if (!std::isfinite(start + duration + clipIn + speed) || start < 0 ||
+                    duration <= 0 || clipIn < 0 || speed <= 0 ||
+                    (!prop.clips.empty() && start < prop.clips.back().end - 0.0001)) break;
+                auto* definition = asset(rowClip.StringPath("motionBundle", ""), rowClip.StringPath("motionAsset", ""), motion);
+                auto* data = definition ? read(base, definition) : nullptr;
+                auto* animation = data && getClass(data) == animData ? read(clipField, data) : nullptr;
+                if (!animation || !assignable(clipClass, getClass(animation))) break;
+                auto* kept = il.gcNew(animation, false);
+                if (!kept) break;
+                Clip clip{start, start + duration, clipIn, speed, kept,
+                          authoredTargets(definition, config->StringPath("prop", "")), adaptScale == 1, {}, {}, {}, {}};
+                for (const auto& bone : bones->arrayItems) {
+                    const auto name = bone.AsString("");
+                    clip.bones.push_back({name, std::wstring(name.begin(), name.end())});
+                }
+                if (const auto* weights = rowClip.Find("fieldSourceWeights"); prop.fieldTarget &&
+                    fieldConstraintWeight && weights && weights->IsArray() && weights->Size() == 1) {
+                    const auto* values = weights->At(0);
+                    if (values && values->IsArray() && values->Size() == 3) {
+                        Vec3 weight{};
+                        for (size_t i = 0; i < weight.size(); ++i)
+                            weight[i] = static_cast<float>(values->At(i)->AsDouble(NAN));
+                        if (std::all_of(weight.begin(), weight.end(), [](float v) { return std::isfinite(v); }))
+                            clip.fieldWeights = weight;
+                    }
+                }
+                if (const auto* curves = rowClip.Find("weightCurves"); prop.fieldTarget && fieldConstraintWeight &&
+                    curves && curves->IsArray() && curves->Size() == 1 + clip.bones.size()) {
+                    for (const auto& vector : curves->arrayItems) {
+                        std::array<AuthoredScalarCurve, 3> channels;
+                        if (!vector.IsArray() || vector.Size() != channels.size()) break;
+                        bool valid = true;
+                        for (size_t axis = 0; axis < channels.size(); ++axis) valid &= channels[axis].Load(vector.At(axis));
+                        if (!valid) break;
+                        clip.weightCurves.push_back(std::move(channels));
+                    }
+                    if (clip.weightCurves.size() != curves->Size()) clip.weightCurves.clear();
+                }
+                if (const auto* weights = rowClip.Find("sourceWeights"); weights &&
+                    weights->IsArray() && weights->Size() == clip.bones.size()) {
+                    for (const auto& row : weights->arrayItems) {
+                        if (!row.IsArray() || row.Size() != 3) break;
+                        Vec3 weight{};
+                        for (size_t i = 0; i < weight.size(); ++i)
+                            weight[i] = static_cast<float>(row.At(i)->AsDouble(NAN));
+                        if (!std::all_of(weight.begin(), weight.end(), [](float v) { return std::isfinite(v); })) break;
+                        clip.authoredWeights.push_back(weight);
+                    }
+                    if (clip.authoredWeights.size() != clip.bones.size()) clip.authoredWeights.clear();
+                }
+                prop.branch = branch;
+                prop.path = path;
+                prop.clips.push_back(std::move(clip));
+            }
+            if (prop.clips.size() == clips->Size()) props.push_back(std::move(prop));
+            else {
+                Release(il, prop.prefab);
+                Release(il, prop.fieldTarget);
+                for (auto& clip : prop.clips) {
+                    Release(il, clip.animation);
+                    Release(il, clip.nativeTargets);
+                }
+            }
+        }
+    }
+
+    template<typename FindActor>
+    void Tick(UnityIl2CppBridge& il, void* camera, const std::array<int, nativeActorSlots>& cast, double seconds, FindActor findActor) {
+        sampledCount = failedCount = 0;
+        leftHandDistance = -1.f;
+        status = props.empty() ? "unavailable" : "no_actor_selected";
+        for (auto& prop : props) {
+            const int id = cast[prop.slot];
+            const auto [actorRoot, actorController] = findActor(id);
+            if (!actorRoot || (prop.actorId && prop.actorId != id)) RemoveClone(il, prop);
+            if (id != prop.failedActor) {
+                prop.failedActor = 0;
+                prop.failedClip = SIZE_MAX;
+            }
+            if (id && !actorRoot) { status = "actor_root_unavailable"; ++failedCount; continue; }
+            if (!actorRoot) continue;
+            const auto clip = std::find_if(prop.clips.rbegin(), prop.clips.rend(), [&](const Clip& item) {
+                return seconds >= item.start - 0.00001 && seconds < item.end;
+            });
+            if (clip == prop.clips.rend()) {
+                status = "outside_prop_clip";
+                if (auto* root = prop.proxy ? il.gcTarget(prop.proxy) : nullptr; root && prop.visible) {
+                    bool active = false;
+                    void* args[]{&active};
+                    il.InvokeSetter(setActive, root, args);
+                    prop.visible = false;
+                }
+                continue;
+            }
+            const auto index = static_cast<size_t>(std::distance(clip, prop.clips.rend()) - 1);
+            if (prop.failedActor == id && prop.failedClip == index) {
+                status = prop.failure;
+                ++failedCount;
+                continue;
+            }
+            const auto fail = [&](const char* reason) {
+                RemoveClone(il, prop);
+                prop.failedActor = id;
+                prop.failedClip = index;
+                status = prop.failure = reason;
+                ++failedCount;
+            };
+            if (!prop.proxy && !Clone(il, prop, id, camera)) { fail(prop.failure); continue; }
+            auto* root = il.gcTarget(prop.proxy);
+            auto* constraint = il.gcTarget(prop.constraint);
+            if (!root || !constraint) { fail("prop_instance_unavailable"); continue; }
+            if (!prop.visible) {
+                bool active = true;
+                void* activeArgs[]{&active};
+                if (!il.InvokeSetter(setActive, root, activeArgs)) { fail("prop_activation_failed"); continue; }
+                prop.visible = true;
+            }
+            const bool binding = index != prop.sampledClip;
+            if (binding) {
+                std::array<void*, maxSources> targets{};
+                if (!BindBones(il, *clip, actorRoot, actorController, constraint, targets)) {
+                    fail(clip->adaptScale ? "prop_native_scale_binding_failed" : "prop_bone_binding_failed");
+                    continue;
+                }
+                if (!BindUnitySources(il, constraint, *clip, targets)) {
+                    fail("prop_unity_constraint_binding_failed");
+                    continue;
+                }
+                if (prop.fieldTarget) {
+                    auto* field = il.gcTarget(prop.fieldTarget);
+                    if (!field) { fail("prop_field_anchor_unavailable"); continue; }
+                    writeObjectField(constraint, fieldConstraintSource, field);
+                    if (readObject(fieldConstraintSource, constraint) != field) {
+                        fail("prop_field_anchor_rejected");
+                        continue;
+                    }
+                }
+                Release(il, prop.hand);
+                for (size_t i = 0; i < clip->bones.size(); ++i)
+                    if (clip->bones[i].utf8 == "LeftHand1_I") prop.hand = il.gcNew(targets[i], false);
+            }
+            float time = static_cast<float>(std::max(0.0, seconds - clip->start) * clip->speed + clip->clipIn);
+            void* args[]{root, &time};
+            if (!il.InvokeSetter(sample, il.gcTarget(clip->animation), args)) { fail("prop_animation_sample_failed"); continue; }
+            // The phone prefab starts with zero weights. The compiled character clips
+            // bind these constants through the native actor, which the standalone clone lacks.
+            if (!clip->authoredWeights.empty()) {
+                bool fieldsReady = true;
+                for (size_t i = 0; i < clip->authoredWeights.size(); ++i) {
+                    if (!weightFields[i]) { fieldsReady = false; break; }
+                    auto weights = clip->authoredWeights[i];
+                    writeField(constraint, weightFields[i], weights.data());
+                }
+                if (!fieldsReady) { fail("prop_weight_fields_unavailable"); continue; }
+            }
+            if (clip->fieldWeights) {
+                auto weights = *clip->fieldWeights;
+                writeField(constraint, fieldConstraintWeight, weights.data());
+            }
+            if (!clip->weightCurves.empty()) {
+                bool ready = true;
+                for (size_t i = 0; i < clip->weightCurves.size(); ++i) {
+                    auto* field = i == clip->bones.size() ? fieldConstraintWeight : weightFields[i];
+                    if (!field) { ready = false; break; }
+                    Vec3 weight{};
+                    for (size_t axis = 0; axis < weight.size(); ++axis) weight[axis] = clip->weightCurves[i][axis].Sample(time);
+                    if (!std::all_of(weight.begin(), weight.end(), [](float value) { return std::isfinite(value); })) {
+                        ready = false;
+                        break;
+                    }
+                    writeField(constraint, field, weight.data());
+                }
+                if (!ready) { fail("prop_field_weight_curve_unavailable"); continue; }
+            }
+            if (binding && !SourcesReady(il, *clip, constraint)) {
+                fail("prop_constraint_sources_rejected");
+                continue;
+            }
+            if (!il.InvokeSetter(lateUpdate, constraint, nullptr)) { fail("prop_constraint_update_failed"); continue; }
+            if (prop.hand && prop.propTransform) {
+                const auto hand = il.ReadValue<Vec3>(getPosition, il.gcTarget(prop.hand), {NAN, NAN, NAN});
+                const auto item = il.ReadValue<Vec3>(getPosition, il.gcTarget(prop.propTransform), {NAN, NAN, NAN});
+                const auto distance = std::hypot(hand[0] - item[0], hand[1] - item[1], hand[2] - item[2]);
+                if (std::isfinite(distance)) leftHandDistance = distance;
+            }
+            prop.sampledClip = index;
+            prop.failedActor = 0;
+            prop.failedClip = SIZE_MAX;
+            status = "prop_sampled";
+            ++sampledCount;
+        }
+    }
+};
+}

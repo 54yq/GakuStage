@@ -1,0 +1,142 @@
+#pragma once
+
+#include "UnityStageRuntime.hpp"
+#include "MeniStageTracks.hpp"
+#include "../include/GakuStageMotionInput.h"
+#include <limits>
+#include <span>
+
+namespace GakuStage::meni {
+inline constexpr char bundle[] = "meni-shuki-rush-scene.bundle";
+inline constexpr float sourceScale = 0.07795f;
+inline constexpr float duration = 4805.f / 30.f;
+using KineTexture::Quaternion;
+using KineTexture::Vector3;
+
+inline Vector3 StagePosition(const Vector3& anchor, float frame) {
+    const auto p = source_vmd::Sample(meniRoot, frame).position;
+    return {anchor.x + (-31.2703667f - p.x) * sourceScale,
+            anchor.y + p.y * sourceScale,
+            anchor.z + (87.4059677f + p.z) * sourceScale};
+}
+
+class GeometryRuntime {
+    static constexpr std::array<const wchar_t*, 6> objects{
+        L"Meni Shuki Rush Stage", L"StageDoor_iron_grate_l", L"StageDoor_iron_grate_r",
+        L"StageAnimated_st_light_l_001", L"StageAnimated_moon", L"StageAnimated_star"};
+    std::array<void*, objects.size()> transforms{};
+    void* setWorldPosition = nullptr;
+    void* setLocalPosition = nullptr;
+    void* setWorldRotation = nullptr;
+    void* setLocalRotation = nullptr;
+    void* setShaderFloat = nullptr;
+    Vector3 anchor{};
+    float appliedFrame = -1.f;
+
+    bool ShaderFrame(UnityIl2CppBridge& il, float frame) {
+        void* property = il.stringNew("_GakuExternalStageLightFrame");
+        if (!property || !setShaderFloat) return false;
+        void* args[]{property, &frame};
+        void* exception = nullptr;
+        il.runtimeInvoke(setShaderFloat, nullptr, args, &exception);
+        return exception == nullptr;
+    }
+
+    template<class T>
+    bool Write(UnityIl2CppBridge& il, void* method, size_t index, T value) {
+        if (!transforms[index]) return false;
+        void* args[]{&value};
+        return il.InvokeSetter(method, il.gcTarget(transforms[index]), args);
+    }
+
+public:
+    bool Bound() const { return transforms[0] != nullptr; }
+
+    void Reset(UnityIl2CppBridge& il) {
+        if (Bound()) ShaderFrame(il, 0.f);
+        for (void*& handle : transforms) {
+            if (handle) il.gcFree(handle);
+            handle = nullptr;
+        }
+        appliedFrame = -1.f;
+    }
+
+    bool Bind(UnityIl2CppBridge& il, int scene, const GakuStageMotionInput& motion,
+              const GakuStageMotionRigV1& rig) {
+        Reset(il);
+        void* gameObject = il.FindClass("UnityEngine", "GameObject");
+        void* transform = il.FindClass("UnityEngine", "Transform");
+        void* shader = il.FindClass("UnityEngine", "Shader");
+        if (!gameObject || !transform || !shader || !il.mObjectGetName || !motion.primaryActor) return false;
+        void* getTransform = il.classGetMethod(gameObject, "get_transform", 0);
+        void* getPosition = il.classGetMethod(transform, "get_position", 0);
+        setWorldPosition = il.classGetMethod(transform, "set_position", 1);
+        setLocalPosition = il.classGetMethod(transform, "set_localPosition", 1);
+        setWorldRotation = il.classGetMethod(transform, "set_rotation", 1);
+        setLocalRotation = il.classGetMethod(transform, "set_localRotation", 1);
+        setShaderFloat = il.FindMethodWithParams(shader, "SetGlobalFloat", 2, "System.String", "System.Single");
+        if (!getTransform || !getPosition || !setWorldPosition || !setLocalPosition ||
+            !setWorldRotation || !setLocalRotation || !setShaderFloat) return false;
+
+        void* actor = il.Invoke(il.mComponentGetGo, motion.primaryActor);
+        if (!actor || il.ReadSceneHandle(actor) != motion.ownerScene) return false;
+        void* actorTransform = il.Invoke(getTransform, actor);
+        constexpr float invalid = std::numeric_limits<float>::quiet_NaN();
+        anchor = il.ReadValue<Vector3>(getPosition, actorTransform, {invalid, invalid, invalid});
+        GakuStageRigPose left{}, right{};
+        if (!motion.playing && rig.readBoneWorldPose &&
+            rig.readBoneWorldPose(motion.primaryActor, 5, &left) &&
+            rig.readBoneWorldPose(motion.primaryActor, 6, &right)) {
+            anchor = {(left.position[0] + right.position[0]) * 0.5f, std::min(left.position[1], right.position[1]),
+                      (left.position[2] + right.position[2]) * 0.5f};
+        }
+        if (!std::isfinite(anchor.x) || !std::isfinite(anchor.y) || !std::isfinite(anchor.z)) return false;
+
+        void* type = il.typeGetObject(il.classGetType(gameObject));
+        if (!type) return false;
+        bool inactive = true;
+        void* args[]{type, &inactive};
+        void* array = il.Invoke(il.mFindObjectsOfType, nullptr, args);
+        void* pin = array ? il.gcNew(array, true) : nullptr;
+        if (!pin) return false;
+        auto** entries = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+        const auto count = il.arrayLength(array);
+        for (uintptr_t i = 0; i < count; ++i) {
+            void* object = entries[i];
+            if (!object || il.ReadSceneHandle(object) != scene) continue;
+            const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, object));
+            const auto match = std::find(objects.begin(), objects.end(), name);
+            if (match == objects.end()) continue;
+            auto& handle = transforms[match - objects.begin()];
+            if (!handle) {
+                if (void* tr = il.Invoke(getTransform, object)) handle = il.gcNew(tr, false);
+            }
+        }
+        il.gcFree(pin);
+        if (std::all_of(transforms.begin(), transforms.end(), [](void* h) { return h != nullptr; }) &&
+            Write(il, setWorldRotation, 0, Quaternion{0, 0, 0, 1}) && Tick(il, motion)) return true;
+        Reset(il);
+        return false;
+    }
+
+    bool Tick(UnityIl2CppBridge& il, const GakuStageMotionInput& motion) {
+        if (!Bound()) return false;
+        const float time = motion.hasMotion && std::isfinite(motion.sourceSeconds) ? motion.sourceSeconds : 0.f;
+        const float frame = std::clamp(time, 0.f, duration) * 30.f;
+        if (frame == appliedFrame) return true;
+        bool ok = ShaderFrame(il, frame) && Write(il, setWorldPosition, 0, StagePosition(anchor, frame));
+        const std::array<std::span<const source_vmd::BoneKey>, 2> doors{meniLeftDoor, meniRightDoor};
+        for (size_t i = 0; i < doors.size(); ++i) {
+            const auto q = source_vmd::Sample(doors[i], frame).rotation;
+            ok = Write(il, setLocalRotation, i + 1, Quaternion{q.x, -q.y, -q.z, q.w}) && ok;
+        }
+        const std::array<std::span<const source_vmd::BoneKey>, 3> meshes{st_light_l_001, moon, star};
+        for (size_t i = 0; i < meshes.size(); ++i) {
+            const auto p = source_vmd::Sample(meshes[i], frame).position;
+            ok = Write(il, setLocalPosition, i + 3, Vector3{-p.x, p.y, p.z}) && ok;
+        }
+        if (ok) appliedFrame = frame;
+        return ok;
+    }
+};
+}
