@@ -1953,7 +1953,7 @@ static void StageTick(void*, float deltaTime) {
                 muteGobo02OnMount);
             if (state.performanceProfile.IsObject()) {
                 state.roarPerformance.Bind(il, scene, state.performanceProfile,
-                    std::filesystem::path(state.pluginsDir).parent_path().parent_path());
+                    std::filesystem::path(state.pluginsDir).parent_path().parent_path(), mount.log);
                 state.roarPerformance.BindVirtualActorShader(il, state.roarRunner.dependencyHandles);
                 state.performanceCamera = state.roarPerformance.CameraReady();
                 state.actorPropsEnabled = state.actorSweatEnabled = state.subtitlesEnabled = true;

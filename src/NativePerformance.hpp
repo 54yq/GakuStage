@@ -14,6 +14,7 @@
 #include "StageFirstEvaluation.hpp"
 #include "StagePhotographyPlayback.hpp"
 #include "StagePhotographySettling.hpp"
+#include "StageLiveLayout.hpp"
 #include "StageSwingTime.hpp"
 #include "StageMotionBridge.hpp"
 #include "UnityStageRuntime.hpp"
@@ -95,6 +96,14 @@ class NativePerformance {
     std::array<int, nativeActorSlots> bound{};
     std::array<bool, nativeActorSlots> forceAuthoredMotion{}, boundAuthoredMotion{};
     ActorLayout layout;
+    StageLiveLayout liveLayout;
+    GakuLogService liveLayoutLog{};
+    std::array<const char*, nativeActorSlots> layoutFailure{};
+    std::array<bool, nativeActorSlots> layoutAttempted{}, layoutVerified{};
+    std::array<int, nativeActorSlots> photoCastSlots{-1, -1, -1}, photoCastIds{};
+    using PhotoSlots = std::array<StageLiveLayout::PhotoSlot, nativeActorSlots>;
+    std::array<std::array<int, 4>, nativeActorSlots> previousPhotoSlots{};
+    void *getActorBinding{}, *getInstanceId{};
     NativeActorProps actorProps;
     NativeActorRigMotions actorRigMotions;
     NativeActorMotionVariants actorMotionVariants, actorFaceVariants;
@@ -534,6 +543,59 @@ class NativePerformance {
         return director && il.InvokeSetter(setTime, director, args) && il.InvokeSetter(evaluate, director, nullptr);
     }
 
+    void ReleaseLiveLayouts(UnityIl2CppBridge& il, const PhotoSlots& photo = {}) {
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            auto* controller = liveLayout.Controller(il, slot);
+            const auto current = std::find_if(photo.begin(), photo.end(), [&](const auto& entry) {
+                return controller && entry.controller == controller;
+            });
+            liveLayout.Release(il, slot, current == photo.end() ? nullptr : current->locator);
+        }
+        layoutAttempted = {};
+        layoutFailure = {};
+        layoutVerified = {};
+    }
+
+    void LogActorLayout(size_t slot, const char* reason, bool baked) const {
+        if (!liveLayoutLog.write) return;
+        std::string message = "[GakuStage] Actor layout slot=" + std::to_string(slot) + " actor=" + std::to_string(bound[slot]);
+        if (reason) message += std::string(" path=") + (baked ? "baked_fallback" : "photography") + " reason=" + reason;
+        else message += std::string(" path=native cmmnHeight=") + (liveLayout.CorrectsHeight() ? "true" : "false");
+        liveLayoutLog.write(liveLayoutLog.context, GAKU_LOG_INFO, message.c_str());
+    }
+
+    void UpdateLiveLayouts(UnityIl2CppBridge& il, const PhotoSlots& photo,
+                           const std::array<PerformerPlacement, nativeActorSlots>& settings) {
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            if (!bound[slot]) continue;
+            if (!settings[slot].followLayout) {
+                if (liveLayout.Active(slot)) {
+                    liveLayout.Release(il, slot);
+                    lastActorSample.reset();
+                }
+                layoutAttempted[slot] = false;
+                layoutVerified[slot] = false;
+                layoutFailure[slot] = nullptr;
+                continue;
+            }
+            if (layoutAttempted[slot] || (!liveLayout.HasLocator(slot) && !layout.Has(slot) && !endlessDancePlacement)) continue;
+            layoutAttempted[slot] = true;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& entry) { return entry.id == bound[slot]; });
+            if (actor == actors.end()) continue;
+            auto* controller = actor->controller ? il.gcTarget(actor->controller) : nullptr;
+            const auto stock = std::find_if(photo.begin(), photo.end(), [&](const auto& entry) {
+                return controller && entry.controller == controller;
+            });
+            // Release any previous placement while its original Photography transform is still current.
+            ReleasePlacement(il, placementLeases[slot], false);
+            layoutFailure[slot] = liveLayout.Acquire(il, slot, controller, il.gcTarget(actor->animation),
+                il.gcTarget(actor->player), actor->root ? il.gcTarget(actor->root) : nullptr,
+                stock != photo.end() ? stock->locator : nullptr);
+            if (layoutFailure[slot]) LogActorLayout(slot, layoutFailure[slot], layout.Has(slot) || (endlessDancePlacement && slot == 0));
+            lastActorSample.reset();
+        }
+    }
+
     bool EvaluateStageActors(UnityIl2CppBridge& il, void* director, double time,
                              bool traceFirst, GbbContext context, const std::wstring& pluginsDir,
                              bool timeAlreadySet = false) {
@@ -938,7 +1000,7 @@ class NativePerformance {
         };
         const auto wanted = [&](size_t slot) {
             const auto& setting = settings[slot];
-            return selected[slot] && (proportionForSlot(slot) || (setting.followLayout && layout.Has(slot)) ||
+            return selected[slot] && !liveLayout.Active(slot) && (proportionForSlot(slot) || (setting.followLayout && layout.Has(slot)) ||
                 setting.offset != Vec{} || setting.yaw != 0);
         };
         for (size_t slot = 0; slot < selected.size(); ++slot) {
@@ -1019,6 +1081,57 @@ class NativePerformance {
                 lease.lastRotation = rotation;
                 lease.hasLastPosition = true;
             }
+        }
+    }
+
+    bool CheckLiveLayouts(UnityIl2CppBridge& il, bool mayRetry, bool sampled = true) {
+        bool retry = false;
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            if (!liveLayout.Active(slot)) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) { return value.id == bound[slot]; });
+            auto* root = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+            auto* locator = liveLayout.Locator(il, slot);
+            const Vec invalid{NAN, NAN, NAN};
+            const auto position = root ? il.ReadValue<Vec>(getPosition, root, invalid) : invalid;
+            const auto rotation = root ? il.ReadValue<Quat>(getRotation, root) : Quat{};
+            const auto target = locator ? il.ReadValue<Vec>(getPosition, locator, invalid) : invalid;
+            const auto targetRotation = locator ? il.ReadValue<Quat>(getRotation, locator) : Quat{};
+            if (sampled && SamePlacement(position, rotation, target, targetRotation)) {
+                if (!layoutVerified[slot]) LogActorLayout(slot, nullptr, false);
+                layoutVerified[slot] = true;
+                continue;
+            }
+            if (mayRetry && liveLayout.Reapply(il, slot)) {
+                retry = true;
+                continue;
+            }
+            liveLayout.Release(il, slot);
+            layoutVerified[slot] = false;
+            layoutFailure[slot] = "actor_root_did_not_follow_live_locator";
+            LogActorLayout(slot, layoutFailure[slot], layout.Has(slot) || (endlessDancePlacement && slot == 0));
+        }
+        return retry;
+    }
+
+    void ApplyLiveOffsets(UnityIl2CppBridge& il, const std::array<PerformerPlacement, nativeActorSlots>& settings) {
+        for (size_t slot = 0; slot < bound.size(); ++slot) {
+            if (!liveLayout.Active(slot) || (settings[slot].offset == Vec{} && settings[slot].yaw == 0.f)) continue;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) { return value.id == bound[slot]; });
+            if (actor == actors.end() || !actor->root) continue;
+            auto* root = il.gcTarget(actor->root);
+            auto* locator = liveLayout.Locator(il, slot);
+            auto position = il.ReadValue<Vec>(getPosition, locator, {NAN, NAN, NAN});
+            auto rotation = il.ReadValue<Quat>(getRotation, locator);
+            for (size_t axis = 0; axis < position.size(); ++axis) position[axis] += settings[slot].offset[axis];
+            if (settings[slot].yaw != 0.f) {
+                Vec angles{0.f, settings[slot].yaw, 0.f};
+                void* args[]{angles.data()};
+                const auto adjustment = il.ReadValue<Quat>(eulerMethod, nullptr, {}, args);
+                if (adjustment == Quat{}) continue;
+                rotation = ComposeRotation(adjustment, rotation);
+            }
+            void* args[]{position.data(), rotation.data()};
+            il.InvokeSetter(setPose, root, args);
         }
     }
 
@@ -1174,11 +1287,22 @@ class NativePerformance {
         virtualActorEffect.Apply(il, actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr);
     }
 
-    bool ConfigureActors(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected) {
+    bool ConfigureActors(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected,
+                         bool force = false, const PhotoSlots& photo = {}) {
         auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
         if (!director || !ActorReady() || !setBinding || !clearBinding) return false;
-        if (selected == bound && forceAuthoredMotion == boundAuthoredMotion && selectedFaces == boundFaces && nativeVocalFaces == boundVocalFaces && bindingValid &&
-            std::all_of(selected.begin(), selected.end(), [&](int id) { return !id || HasActor(id); })) return true;
+        if (!force && selected == bound && forceAuthoredMotion == boundAuthoredMotion && selectedFaces == boundFaces &&
+            nativeVocalFaces == boundVocalFaces && bindingValid) {
+            bool current = true;
+            for (size_t i = 0; current && i < selected.size(); ++i) {
+                if (!selected[i]) continue;
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) { return value.id == selected[i]; });
+                void* args[]{tracks[i] ? il.gcTarget(tracks[i]) : nullptr};
+                current = actor != actors.end() && actor->player && args[0] && getActorBinding &&
+                    il.Invoke(getActorBinding, director, args) == il.gcTarget(actor->player);
+            }
+            if (current) return true;
+        }
         lastActorSample.reset();
         swingTime.CastChanged();
         for (const auto& actor : actors) {
@@ -1188,6 +1312,7 @@ class NativePerformance {
         }
         motionPhysics.ClearForCast(il, selected);
         il.Invoke(stop, director);
+        ReleaseLiveLayouts(il, photo);
         headHold.Clear(il);
         for (auto& face : liveFaces) ClearLiveFace(il, face);
         stageFace.Clear(il, headHold);
@@ -1229,7 +1354,8 @@ class NativePerformance {
                 ok &= il.InvokeSetter(clearBinding, director, args) && selected[i] == 0;
             } else {
                 void* args[]{track, il.gcTarget(actor->player)};
-                ok &= args[1] && il.InvokeSetter(setBinding, director, args);
+                ok &= args[1] && il.InvokeSetter(setBinding, director, args) &&
+                    (!getActorBinding || il.Invoke(getActorBinding, director, args) == args[1]);
             }
         }
         bindingValid = ok && (std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; }) || il.InvokeSetter(rebuild, director, nullptr));
@@ -1238,7 +1364,7 @@ class NativePerformance {
                 return value.id == selected[slot] && value.actorsAdded;
             });
             if (!bindingValid || actor == actors.end()) actorPhysicsHandoffs[slot] = PhysicsHandoff::Idle;
-            else if (bound[slot] != selected[slot] || boundAuthoredMotion[slot] != forceAuthoredMotion[slot] ||
+            else if (force || bound[slot] != selected[slot] || boundAuthoredMotion[slot] != forceAuthoredMotion[slot] ||
                      actorPhysicsHandoffs[slot] == PhysicsHandoff::Idle)
                 actorPhysicsHandoffs[slot] = PhysicsHandoff::Pending;
         }
@@ -1927,7 +2053,7 @@ public:
     const std::wstring& VocalFaceChoice(size_t slot) const { return nativeVocalFaces[slot]; }
     std::wstring_view BoundVocalFaceChoice(size_t slot) const {
         if (!bindingValid || !bound[slot] || boundFaces[slot] != L"auto" ||
-            actorRigMotions.Status(slot) == "model_rig") return {};
+            actorRigMotions.Status(slot) == std::string_view("model_rig")) return {};
         return boundVocalFaces[slot];
     }
     bool SetFaceChoice(size_t slot, const std::wstring& choice) {
@@ -2048,9 +2174,23 @@ public:
             void* args[]{track};
             auto* target = director && track ? il.Invoke(getBinding, director, args) : nullptr;
             auto* player = actor.player ? il.gcTarget(actor.player) : nullptr;
+            auto* locator = isBound ? liveLayout.Locator(il, index) : nullptr;
+            const auto id = [&](void* object) {
+                return object ? std::to_string(il.ReadValue<int>(getInstanceId, object)) : std::string("null");
+            };
+            const char* path = !isBound ? "idle" : layoutVerified[index] ? "native" :
+                liveLayout.Active(index) ? "native_pending" :
+                layoutFailure[index] && (layout.Has(index) || (endlessDancePlacement && index == 0)) ? "baked_fallback" : "photography";
             json += "{\"id\":" + std::to_string(actor.id) +
                 ",\"actorsAdded\":" + (actor.actorsAdded ? "true" : "false") +
                 ",\"slot\":" + (isBound ? std::to_string(index) : "null") +
+                ",\"photographySlot\":" + (isBound && photoCastSlots[index] >= 0 ? std::to_string(photoCastSlots[index]) : "null") +
+                ",\"actorLayoutPath\":" + ExternalPackages::JsonString(path) +
+                ",\"actorLayoutFailure\":" + (isBound && layoutFailure[index] ? ExternalPackages::JsonString(layoutFailure[index]) : "null") +
+                ",\"liveLocatorId\":" + id(locator) +
+                ",\"liveLocatorPosition\":" + actor_parameter_probe::ReadVector<3>(il, getPosition, locator) +
+                ",\"liveLocatorRotation\":" + actor_parameter_probe::ReadVector<4>(il, getRotation, locator) +
+                ",\"playerId\":" + id(player) + ",\"timelineBindingId\":" + id(target) +
                 ",\"timelineBindingMatchesPlayer\":" + (target && player ? (target == player ? "true" : "false") : "null") +
                 ",\"swingBridge\":" + (isBound ? motionPhysics.Inspect(index) : "null") +
                 ",\"parameters\":" + ReadStageActorParameters(il,
@@ -2698,7 +2838,7 @@ public:
         }
     }
     bool PlacementReady() const { return getPosition && getRotation && setPose && objectAlive && eulerMethod; }
-    bool HasLayout(size_t slot) const { return PlacementReady() && layout.Has(slot); }
+    bool HasLayout(size_t slot) const { return slot < tracks.size() && (liveLayout.HasLocator(slot) || (PlacementReady() && layout.Has(slot))); }
     bool ActorHasRoot(int id) const {
         return PlacementReady() && std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) {
             return actor.id == id && actor.root;
@@ -3082,7 +3222,13 @@ public:
         actorProportionEnabled = nativeCameraHeightEnabled = true;
         actorLightMovementSlots = 0;
         probeCostumeRhapsodySpotlight = false;
-        if (ActorReady()) ConfigureActors(il, {});
+        if (ActorReady()) ConfigureActors(il, {}, false,
+            discoveredScene ? liveLayout.ReadPhotoSlots(il, discoveredScene) : PhotoSlots{});
+        liveLayout.Reset(il, actorDirector ? il.gcTarget(actorDirector) : nullptr);
+        liveLayoutLog = {};
+        photoCastSlots.fill(-1);
+        photoCastIds = {};
+        previousPhotoSlots = {};
         photographyPlayback.ReleaseAll(il);
         actorRigMotions.Clear(il);
         for (auto& face : liveFaces) ClearLiveFace(il, face);
@@ -3118,8 +3264,9 @@ public:
     }
 
     void Bind(UnityIl2CppBridge& il, int scene, const GakuMotion::jsonlite::Value& profile,
-              const std::filesystem::path& gameRoot) {
+              const std::filesystem::path& gameRoot, const GakuLogService* log) {
         Reset(il);
+        if (log) liveLayoutLog = *log;
         auto* director = il.FindClass("UnityEngine.Playables", "PlayableDirector");
         auto* timeline = il.FindClass("UnityEngine.Timeline", "TimelineAsset");
         auto* goClass = il.FindClass("UnityEngine", "GameObject");
@@ -3135,6 +3282,7 @@ public:
         auto* getTrackCount = il.classGetMethod(timeline, "get_outputTrackCount", 0);
         setBinding = il.classGetMethod(director, "SetGenericBinding", 2);
         clearBinding = il.classGetMethod(director, "ClearGenericBinding", 1);
+        getActorBinding = il.classGetMethod(director, "GetGenericBinding", 1);
         getTransform = il.classGetMethod(goClass, "get_transform", 0);
         getPosition = il.classGetMethod(transform, "get_position", 0);
         getRotation = il.classGetMethod(transform, "get_rotation", 0);
@@ -3181,6 +3329,7 @@ public:
         auto* unityObject = il.FindClass("UnityEngine", "Object");
         auto* quaternion = il.FindClass("UnityEngine", "Quaternion");
         objectAlive = unityObject ? il.classGetMethod(unityObject, "op_Implicit", 1) : nullptr;
+        getInstanceId = unityObject ? il.classGetMethod(unityObject, "GetInstanceID", 0) : nullptr;
         eulerMethod = quaternion ? il.FindMethodWithParams(quaternion, "Euler", 1, "Vector3") : nullptr;
         layout.Load(profile.Find("actorLayout"));
         endlessDancePlacement = profile.StringPath("stage", "") == "env_3d_live_all014-00-night" &&
@@ -3305,21 +3454,36 @@ public:
         const auto* actorSpecs = profile.Find("actorTracks");
         if (actorDirector && getAsset && getTrack && getTrackCount && setBinding && clearBinding &&
             actorSpecs && actorSpecs->IsArray() && actorSpecs->Size() <= tracks.size()) {
-            auto* asset = il.Invoke(getAsset, il.gcTarget(actorDirector));
+            auto* actorDirectorObject = il.gcTarget(actorDirector);
+            auto* asset = il.Invoke(getAsset, actorDirectorObject);
+            void* layoutTrack = nullptr;
+            std::array<int, nativeActorSlots> indices{-1, -1, -1};
             const int count = std::clamp(il.ReadValue<int>(getTrackCount, asset), 0, 256);
             for (int index = 0; asset && index < count; ++index) {
                 void* args[]{&index};
                 auto* track = il.Invoke(getTrack, asset, args);
                 if (!track) continue;
                 const auto actual = Name(il, track);
+                if (actual == L"ActorLayout") layoutTrack = track;
                 for (size_t slot = 0; slot < actorSpecs->Size(); ++slot) {
                     const auto name = actorSpecs->arrayItems[slot].AsString("");
                     if (!name.empty() && !tracks[slot] && actual == std::wstring(name.begin(), name.end())) {
                         tracks[slot] = il.gcNew(track, false);
+                        if (actual.size() == 8 && actual.starts_with(L"Actor_") &&
+                            actual[6] >= L'0' && actual[6] <= L'9' && actual[7] >= L'0' && actual[7] <= L'9')
+                            indices[slot] = (actual[6] - L'0') * 10 + actual[7] - L'0';
                         break;
                     }
                 }
             }
+            // DMM 2026-11-08 dump, CampusLiveBinder.SetupAsync applies the Live
+            // layout in addition to setting the Actor director's generic bindings.
+            auto* type = il.FindClass("Campus.Common.Live", "CampusLiveTimelineController");
+            void* controller = nullptr;
+            Visit(il, type, scene, [&](void* component, void* go) {
+                if (Name(il, go) == L"MasterTimeline") controller = component;
+            }, true);
+            liveLayout.Resolve(il, controller, actorDirectorObject, layoutTrack, indices);
         }
         if (const auto* weights = profile.Find("actorSweat")) {
             const auto loadSweat = [&](const auto& weight) {
@@ -3597,7 +3761,7 @@ public:
         cameraBound = shots.size() == manifest->Size() && il.InvokeSetter(rebuild, il.gcTarget(cameraDirector), nullptr);
     }
 
-    void RefreshActors(UnityIl2CppBridge& il, const StagePhotographyInput& input) {
+    void RefreshActors(UnityIl2CppBridge& il, const StagePhotographyInput& input, bool force = false) {
         if (!input.photography || !input.ownerScene) {
             CancelPhotographyPreparation(il);
             ConfigureActors(il, {});
@@ -3615,7 +3779,7 @@ public:
             discoveredScene = input.ownerScene;
             probeTicks = 0;
         }
-        if (probeTicks && --probeTicks) return;
+        if (!force && probeTicks && --probeTicks) return;
         probeTicks = 30;
         ClearActors(il);
         auto* klass = il.FindClass("Campus.Common", "CampusActorAnimation");
@@ -3776,12 +3940,53 @@ public:
     }
 
     bool TickActors(UnityIl2CppBridge& il, const StagePhotographyInput& input,
-                    const std::array<int, nativeActorSlots>& selected, double seconds, bool motionOwnsPose, bool discontinuity, bool paused, bool freezeHead, bool stagePupils,
+                    std::array<int, nativeActorSlots>& requested, double seconds, bool motionOwnsPose, bool discontinuity, bool paused, bool freezeHead, bool stagePupils,
                     const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment,
                     const std::wstring& pluginsDir) {
         if (!ActorReady()) return false;
+        if (input.session != actorSession || input.ownerScene != discoveredScene || !input.photography) {
+            photoCastSlots.fill(-1);
+            photoCastIds = {};
+            previousPhotoSlots = {};
+        }
+        const bool trackingCast = ActorsActive() || std::any_of(requested.begin(), requested.end(), [](int id) { return id != 0; });
+        const auto photo = input.photography && input.ownerScene && trackingCast
+            ? liveLayout.ReadPhotoSlots(il, input.ownerScene) : PhotoSlots{};
+        auto photoSlots = previousPhotoSlots;
+        for (size_t i = 0; i < photo.size(); ++i) {
+            const auto& entry = photo[i];
+            const auto id = [&](void* object) { return object ? il.ReadValue<int>(getInstanceId, object) : 0; };
+            photoSlots[i] = {id(entry.controller), id(entry.locator), id(entry.player), id(entry.body)};
+        }
+        const bool photoChanged = photoSlots != previousPhotoSlots;
+        previousPhotoSlots = photoSlots;
+        RefreshActors(il, input, photoChanged);
+        auto selected = requested;
+        for (size_t i = 0; i < selected.size(); ++i) {
+            if (photoCastIds[i] != requested[i]) {
+                photoCastIds[i] = requested[i];
+                photoCastSlots[i] = -1;
+            }
+            if (!requested[i]) continue;
+            if (photoCastSlots[i] < 0) {
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) { return value.id == requested[i]; });
+                if (actor == actors.end() || !actor->controller) continue;
+                const auto stock = std::find_if(photo.begin(), photo.end(), [&](const auto& entry) {
+                    return entry.controller == il.gcTarget(actor->controller);
+                });
+                if (stock != photo.end()) photoCastSlots[i] = static_cast<int>(stock - photo.begin());
+            }
+            if (photoCastSlots[i] >= 0) {
+                const auto& stock = photo[photoCastSlots[i]];
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+                    return stock.controller && stock.player && value.controller && il.gcTarget(value.controller) == stock.controller &&
+                        il.gcTarget(value.player) == stock.player;
+                });
+                selected[i] = actor == actors.end() ? 0 : actor->id;
+                if (selected[i]) requested[i] = photoCastIds[i] = selected[i];
+            }
+        }
         if (!input.photography || motionOwnsPose || selected != bound) RestoreRailLegs(il);
-        RefreshActors(il, input);
         const bool duplicate = std::any_of(selected.begin(), selected.end(), [&](int id) {
             return id != 0 && std::count(selected.begin(), selected.end(), id) > 1;
         });
@@ -3790,7 +3995,7 @@ public:
             lastActorSample.reset();
             motionPhysics.ClearAll(il, true);
             swingProbe.Stop(il, "stage_pose_inactive");
-            ConfigureActors(il, {});
+            ConfigureActors(il, {}, false, photo);
             for (auto& lease : placementLeases) ReleasePlacement(il, lease);
             return std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; });
         }
@@ -3838,7 +4043,8 @@ public:
             firstEvaluation.InspectGraphs(il, traceAnimation, nullptr, traceRoot, pluginsDir, true);
         }
         const auto previousCast = bound;
-        if (ConfigureActors(il, selected)) {
+        if (ConfigureActors(il, selected, photoChanged && selected == bound && ActorsActive(), photo)) {
+            UpdateLiveLayouts(il, photo, settings);
             if (comparisonFrame) initialResetComparison.afterBinding = snapshotComparisonActor();
             if (discontinuity) motionPhysics.ClearAll(il);
             for (size_t slot = 0; slot < bound.size(); ++slot) {
@@ -3950,6 +4156,11 @@ public:
                     return swingTime.Sample(resetBeforeEvaluate ? 1.f / 60.f : swingDelta, evaluateActors, resetBeforeEvaluate);
                 };
                 if (!ActorsActive() || sampleActors()) {
+                    // Photography can reassign a still-live actor's locator when another slot is rebuilt.
+                    if (CheckLiveLayouts(il, true)) {
+                        const bool reapplied = Evaluate(il, il.gcTarget(actorDirector), seconds);
+                        CheckLiveLayouts(il, false, reapplied);
+                    }
                     if (comparisonFrame) initialResetComparison.afterTimeline = snapshotComparisonActor();
                     swingProbe.AfterTimeline(il, sampledRoot);
                     ApplyLiveFaces(il);
@@ -3967,7 +4178,8 @@ public:
                     }
                     ApplyPlacement(il, selected, seconds, settings, alignment, false, selecting || discontinuity,
                         nullptr, resetBeforeEvaluate);
-                    ApplyRailLegs(il, bound[0], seconds, alignment);
+                    ApplyLiveOffsets(il, settings);
+                    if (settings[0].followLayout && !liveLayout.Active(0)) ApplyRailLegs(il, bound[0], seconds, alignment);
                     swingProbe.BeforeReset(il);
                     if (comparisonFrame) initialResetComparison.beforeReset = snapshotComparisonActor();
                     if (!paused || seconds != 0.0)
