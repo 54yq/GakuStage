@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases"><img src="https://img.shields.io/badge/release-v1.0.12-3b82f6?style=flat-square" alt="Release v1.0.12" /></a>
+  <a href="https://github.com/54yq/GakuStage/releases"><img src="https://img.shields.io/badge/release-v1.0.14-3b82f6?style=flat-square" alt="Release v1.0.14" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-64748b?style=flat-square" alt="Windows x64" />
   <img src="https://img.shields.io/badge/host-GakuLoader-8b5cf6?style=flat-square" alt="GakuLoader" />
 </p>
@@ -44,7 +44,7 @@
 - 已安装 **GakuLoader**（以及联动的 **GakuMotion** / **GakuActors** 插件环境）。
 
 ### 2. 安装 1.0 极简包
-1. 前往 [Releases](https://github.com/54yq/GakuStage/releases) 下载 `GakuStage-v1.0.12-minimal.zip`。
+1. 前往 [Releases](https://github.com/54yq/GakuStage/releases) 下载 `GakuStage-v1.0.14-minimal.zip`。
 2. 解压到游戏的 `GakuLoader/plugins/` 目录，目录结构如下：
    ```text
    GakuLoader/plugins/
