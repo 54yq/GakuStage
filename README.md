@@ -94,3 +94,14 @@ node tools/build-panel.mjs
 - [原生舞台导入与验收](docs/原生舞台导入与验收.md)
 - [摄影演出预设说明](docs/摄影演出预设.md)
 - [1.x 后续能力规划方案](docs/GakuStage-1.x-后续能力规划方案.md)
+
+---
+
+## 🙏 致谢
+
+本项目离不开以下关联项目与开源工具的支持与启发：
+
+- **GakuLoader**：提供插件加载框架、WebView 控制面板宿主与运行时服务接口。
+- **[GakuMotion](https://github.com/crested-ezios/GakuMotion)**：提供摄影角色/时钟联动桥接、外部舞台曲线采样参考及场景背景音乐屏蔽思路（相关许可说明见 [`include/GakuMotion-LICENSE.txt`](include/GakuMotion-LICENSE.txt)）。
+- **GakuActors**：提供摄影多角色导入、骨骼与物理联动支持。
+- **UnityPy** & **Vite / React**：分别支撑离线舞台资产解析工具链与前端控制面板构建。
