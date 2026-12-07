@@ -488,7 +488,7 @@ let checkResetTimer = 0
 async function checkLatestRelease(manual = false) {
   const verEl = document.getElementById('stage-version')
   const checkBtn = document.getElementById('stage-check-update')
-  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.12'
+  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.14'
   if (manual && checkBtn) {
     window.clearTimeout(checkResetTimer)
     checkBtn.disabled = true
