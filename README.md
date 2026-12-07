@@ -1,59 +1,96 @@
 <p align="center">
-  <img src="docs/icon.svg" width="72" height="72" alt="GakuStage Icon" />
+  <img src="docs/icon.svg" width="84" height="84" alt="GakuStage Icon" />
 </p>
 
-# GakuStage
+<h1 align="center">GakuStage</h1>
 
-GakuStage 是《学园偶像大师》的独立 GakuLoader 舞台插件。alpha.28 左侧提供「舞台库」和「舞台控制台」。库内选择内部或外部舞台，接入当前摄影后可用控制台控制该舞台。详见 [舞台库与控制台交接说明](docs/舞台库与控制台.md)。
+<p align="center">
+  《学园偶像大师》（Gakumas）独立 3D Live 舞台宿主与控制面板插件（基于 GakuLoader）
+</p>
 
-## 摄影接入验证
+<p align="center">
+  <a href="https://github.com/54yq/GakuStage/releases"><img src="https://img.shields.io/badge/release-v1.0.12-3b82f6?style=flat-square" alt="Release v1.0.12" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-64748b?style=flat-square" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/host-GakuLoader-8b5cf6?style=flat-square" alt="GakuLoader" />
+</p>
 
-构建面板时，运行 `node tools/build-panel.mjs`。默认使用同工作区的 GakuMotion 发布校验前端及其依赖，也可把对应的 Motion `frontend` 目录传给脚本。Stage 负责内外部场景挂载、卸载和外部包管理，兼容已有舞台包目录。Meni 的场景动画由 Stage 求值，通过 Motion 获取摄影角色、定位和时钟。
+---
 
-- 将 `build/native/GakuStage.dll` 和 `build/panel/GakuStage.UI` 放在 `GakuLoader/plugins` 下。将 `build/GakuStage.Assets` 内的样板文件合并到插件的同名目录。
-- 进入摄影，在 Stage 面板接入外部 Meni 场景包。插件会从 `GakuStage.Assets` 或现有的 `GakuMotion.ExternalStage` 读取包。验证时先卸载 Motion 当前挂载的外部舞台，避免同一个场景同时归两个插件管理。
-- 接入全员舞台 `env_3d_live_all001-00-noon`，检查舞台出现、摄影原背景隐藏和人物仍可见。卸载后检查原背景恢复，再重复接入。面板只有收到插件的挂载确认才显示“已接入”。
+## ✨ 这是什么
 
-离线生成样板文件可运行以下命令。可选的同名 `.bundle.deps` 文件按加载顺序逐行列出与主包同目录的依赖文件。
+**GakuStage** 可以让你在游戏的摄影模式中，**热接入游戏内置的 3D Live 舞台或外部自定义舞台**，并提供一套完整的舞台控制台，用于微调角色演出、预设镜头、舞台灯光、机关特效与歌曲音源。
 
+---
+
+## 🎯 核心功能
+
+- **舞台库（内部舞台 + 外部舞台）**
+  - 支持分类筛选（全员 Live / 角色个人曲 / 通用与活动舞台）、关键词搜索、已就绪筛选、快速定位当前舞台及按需显示资产 ID。
+  - 支持直接复用游戏本地 Octo 缓存中的原生 3D 舞台模型，避免重复占用磁盘空间。
+  - 兼容外部独立舞台包（`.bundle` / `.unity3d`），内置 `Meni Shuki Rush` 外部舞台示例。
+- **舞台控制台**
+  - **主控台与时间轴**：支持播放/暂停、逐帧前后步进（上一帧 / 下一帧）、进度拖动、循环播放、双语歌词预览、镜头/Live 出画实时帧率监控，以及顶部拉手条一键收放。
+  - **演出与站位**：支持多角色位绑定摄影角色、表情与口型来源切换、跟随原演出站位或自由微调坐标（X/Y/Z/转向），以及比例适配、瞳孔跟随、暂停定格、角色道具与出汗曲线微调。
+  - **镜头与光学**：支持切换原 Live 预设镜头、原曲镜头高度校正、原 Live 景深、镜头倍率、上下黑边（Letterbox）与原背景碰撞隔离。
+  - **灯光与舞台环境**：支持光影冲突处理、7 组灯光快捷开关，以及 8 条原生舞台轨道独立控制（灯光、设备与机关、舞台特效、环境与场景、Gobo 投影、实体屏幕、道具灯效、Titan 叠层）。
+  - **音频与场景 BGM 管理**：支持切换演出音源版本、选人自动切音源、独立音量与静音；进入摄影自动屏蔽游戏场景背景音乐，退出摄影自动恢复（支持手动切换与跨插件接管）。
+  - **高级 · 原生轨道检查器**：内置双栏轨道搜索与片段查看器，方便排查和定位原生时间轴轨道。
+
+---
+
+## 📦 安装与使用
+
+### 1. 环境要求
+- 已安装 **GakuLoader**（以及联动的 **GakuMotion** / **GakuActors** 插件环境）。
+
+### 2. 安装 1.0 极简包
+1. 前往 [Releases](https://github.com/54yq/GakuStage/releases) 下载 `GakuStage-v1.0.12-minimal.zip`。
+2. 解压到游戏的 `GakuLoader/plugins/` 目录，目录结构如下：
+   ```text
+   GakuLoader/plugins/
+   ├── GakuStage.dll              # 插件本体
+   ├── GakuStage.UI/              # 前端控制面板
+   ├── GakuStage.Assets/          # 舞台索引与独立演出资源缓存目录
+   ├── GakuMotion.ExternalStage/  # 外部舞台示例包（Meni Shuki Rush）
+   ├── GakuStage.AudioCache.json  # 按需音频解码配置
+   └── GakuStage.Downloader.json  # 下载器配置
+   ```
+3. 启动游戏并进入摄影模式，打开 **GakuStage** 面板即可使用外部舞台示例或接入已就绪的内置舞台。
+
+> **关于内置 Live 完整演出资源**：  
+> 为避免基础安装包体积过大，1.0 极简包（约 10 MB）不含离线预编译的演出时间轴包（`tln_live_*-stage-performance.bundle`）、演出配置（`*.performance.json`）及封面图（`covers/`）。如需体验全部内置 Live 的完整动作/镜头/灯光演出，请将对应的独立演出资源包放入 `GakuStage.Assets/`。
+
+---
+
+## 🛠 开发者构建指南
+
+本仓库包含完整的插件源码、前端源码及离线资产处理工具链：
+
+### 1. 编译 C++ 插件（`GakuStage.dll`）
 ```powershell
-python tools/prepare_native_bundles.py --cache 'G:/Game/Normal/gakumas/octo/v1/400' env_3d_live_all001-00-noon
+.\build.ps1
 ```
+编译产物默认输出到 `build/native/GakuStage.dll`。
 
-## 原生播放时间轴
+### 2. 构建前端面板（`GakuStage.UI`）
+```powershell
+node tools/build-panel.mjs
+```
+构建产物默认输出到 `build/panel/GakuStage.UI/`。
 
-已核对全员舞台的环境包和 `tln_live_all-001` 是两个独立的 Unity 场景包。后者含 15 个 PlayableDirector 和 302 个 AnimationClip，并有 20 个目录依赖，均在本机缓存。环境样板已准备好，时间轴尚未接入运行时。接下来需核对曲目与演出版本对应的时间轴、场景对象绑定和播放时钟，再从该时间轴接入舞台相关轨道。游戏的 Live 加载流程会单独装配环境、时间轴、演员、摄影机及音频。
+### 3. 离线舞台提取与校验工具（`tools/`）
+- `tools/prepare_selected_stage.py`：单曲舞台资源与依赖准备
+- `tools/build_native_live_batch.py`：批量构建内置 Live 摄影演出包
+- `tools/extract_stage_covers.py`：从游戏本地缓存提取舞台封面与曲目方图
+- `tools/verify_native_live_batch.py`：批量验收已安装的舞台与演出数据
 
-## Meni 场景和舞台曲线验证
+---
 
-alpha.8 提供独立的 `stage.mountMeniGeometry` 面板桥接入口，供隔离验证。入口读取现有 `GakuMotion.ExternalStage/meni-shuki-rush-scene.bundle`，通过 Motion 的摄影、角色和源时间接口取得输入。Stage 自己加载场景，在接管摄影背景前绑定舞台根、两扇门及三组动态网格，再按原 VMD 关键帧和 30 fps 源时间更新相应物体及材质灯光帧。其他演出效果继续走原入口，待迁移完整后再切换默认入口。
+## 📚 技术文档
 
-本地验证通过舞台源帧采样，以及对现有 Unity 场景包的六个对象名称和流式场景类型核对。游戏安装和实机渲染尚未验证。舞台曲线与其采样数学来自 GakuMotion 的现有 Meni 实现，见 `include/GakuMotion-LICENSE.txt`。
-
-## 内部舞台按需下载
-
-alpha.11 在内部舞台列表上提供「下载舞台」。点击后按目录里的依赖顺序准备资源，优先使用已校验的本地库和游戏缓存，再请求缺少的资源。下载完成后按钮变为「接入当前摄影」。按需准备只处理所选场景和它的依赖。
-
-本机安装时将 build/GakuStage.Downloader.json 放入 GakuLoader/plugins。它记录 Python、prepare_selected_stage.py 和进度文件的绝对路径。本机使用工作区中的现有资源清单和下载缓存。内置场景包与原生演出时间轴分开发行，场景下载完成只代表可以尝试加载场景。
-
-## Roar 摄影时间轴样板
-
-alpha.13 为 env_3d_live_jsna006-00-noon 追加 roar-stage-timeline.bundle。运行 tools/prepare_roar_timeline.py 可从已经解析的 jsna006-timeline-audit 工作目录构建摄影样板。样板保留 Light、EquipmentController、Effect、Environment、Gobo 的绑定，将这五个 Director 设为手动求值，停用其余 Director、包内 Camera、AudioSource 和摄影不需要的演员根。Stage 先装载环境，再装载时间轴场景。卸载先停图并释放时间轴场景，再卸载环境及恢复摄影背景。
-
-页面播放、暂停和进度会调用同一个舞台时钟。实机验收按原背景、暂停于两个不同时间点的舞台图和卸载恢复图检查，另外核对状态中 nativeTimeline、time、duration、playing。其他内置舞台仍走各自的静态环境载入流程。
-
-## 摄影演出预设
-
-《Roar》样板包含两条可绑定到当前摄影角色的原生动作轨与 74 个原生镜头切点。控制台的「演出预设」沿用舞台播放时钟。具体的资产、相机交接和物理覆盖范围见 [演出预设交接说明](docs/摄影演出预设.md)。
-
-原生舞台的资源盘点、摄影适配和实机对照共用一套清单。见 [原生舞台导入与验收](docs/原生舞台导入与验收.md)。
-
-## 默认歌曲和换唱音源
-
-默认版本按原生 `tln_live_*` 时间轴里 BGM 轨道的 AudioClip 引用读取。换唱配置使用相应的 `sud_music_live_*-<演唱者>_true-001` 原始资源包，并沿用同一条 BGM 轨的起点、裁剪和增益。舞台时间轴继续驱动烟花等演出效果。
-
-插件先查游戏安装目录里的 Octo 缓存，再查 Stage 的原始资源缓存。音源配方启用按需获取时，缺失资源从游戏官方资源端下载并按目录校验。解码结果通过管道送回插件内存。换唱期间旧版本继续播放，替换版就绪时以当前舞台时间切换，暂停状态和表情设置一并交接。
-
-`tools/verify_library_audio.py` 从现有安装的演出配置读取音源，只有采样参数和 PCM 都与旧 WAV 一致的版本才加入发布配方。完整曲库使用装有 UnityPy 的 Python 运行 `tools/build_compact_acceptance.py --full-library`，默认读取项目的音源配方。有演出配置缺少游戏音源路径，或有舞台对象仍引用歌曲包时，打包会报错。打包在副本中解除停用的 Audio Director 和预载表对歌曲的引用。发布包包含 `GakuStage.AudioRecipes.json`。用户本机的 `GakuStage.AudioCache.json` 提供 Python、解码 worker 和游戏资源目录数据库路径。
-
-Actors 导入角色在摄影演出中的零时间步 Swing 修复、交还验收及复盘，见 [0.2.28 修复复盘](<docs/Actors 导入角色零时间步 Swing 修复复盘.md>)。
+更多内部实现与验收记录见 `docs/` 目录：
+- [舞台库与控制台设计说明](docs/舞台库与控制台.md)
+- [缓存复用与精简发布计划](docs/缓存复用与精简发布计划.md)
+- [原生舞台导入与验收](docs/原生舞台导入与验收.md)
+- [摄影演出预设说明](docs/摄影演出预设.md)
+- [1.x 后续能力规划方案](docs/GakuStage-1.x-后续能力规划方案.md)
