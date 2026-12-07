@@ -103,6 +103,6 @@ node tools/build-panel.mjs
 
 - **GakuLoader 生态**（[@crested-ezios](https://github.com/crested-ezios)）：提供插件加载框架、WebView 控制面板宿主与运行时服务接口。
 - **[GakuMotion](https://github.com/crested-ezios/GakuMotion)**：提供摄影角色/时钟联动桥接、外部舞台曲线采样参考及场景背景音乐屏蔽思路（相关许可说明见 [`include/GakuMotion-LICENSE.txt`](include/GakuMotion-LICENSE.txt)）。
-- **[GakuActors](https://github.com/54yq/GakuActors)**（上游：[crested-ezios/GakuActors](https://github.com/crested-ezios/GakuActors)）：提供摄影多角色导入、骨骼与物理联动支持。
+- **[GakuActors](https://github.com/54yq/GakuActors)**：提供摄影多角色导入、骨骼与物理联动支持。
 - **[GakuBurstBridge](https://github.com/crested-ezios/GakuBurstBridge)** & **[GakuAutoTools](https://github.com/crested-ezios/GakuAutoTools)**：提供底层桥接头文件与实机自动化验收支持。
 - **UnityPy** & **Vite / React**：分别支撑离线舞台资产解析工具链与前端控制面板构建。
