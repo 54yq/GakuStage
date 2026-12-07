@@ -77,8 +77,19 @@ html, body, * {
 .version {
   font-size: 11px; font-weight: 500; color: var(--stage-primary);
   background: var(--stage-primary-bg); padding: 1px 7px; border-radius: 99px;
-  cursor: pointer; user-select: none;
+  user-select: none;
 }
+.version-check-btn {
+  font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 99px;
+  background: transparent; color: var(--stage-muted);
+  border: 1px solid var(--stage-border-strong);
+  cursor: pointer; user-select: none;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.version-check-btn:hover:not(:disabled) {
+  color: var(--stage-text); border-color: var(--stage-primary); background: var(--stage-primary-bg);
+}
+.version-check-btn:disabled { opacity: 0.6; cursor: wait; }
 .version-update {
   font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 99px;
   background: var(--stage-success-bg); color: var(--stage-success);

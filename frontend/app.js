@@ -471,19 +471,29 @@ function isNewerVersion(latest, current) {
 
 function syncUpdateBadge(currentVer) {
   const badge = document.getElementById('stage-update-badge')
+  const checkBtn = document.getElementById('stage-check-update')
   if (!badge || !latestReleaseInfo) return
   if (isNewerVersion(latestReleaseInfo.tag, currentVer)) {
     badge.textContent = `发现新版本 ${latestReleaseInfo.tag} ↗`
     badge.href = latestReleaseInfo.url || 'https://github.com/54yq/GakuStage/releases/latest'
     badge.hidden = false
+    if (checkBtn) checkBtn.hidden = true
   } else {
     badge.hidden = true
+    if (checkBtn) checkBtn.hidden = false
   }
 }
 
+let checkResetTimer = 0
 async function checkLatestRelease(manual = false) {
   const verEl = document.getElementById('stage-version')
+  const checkBtn = document.getElementById('stage-check-update')
   const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.12'
+  if (manual && checkBtn) {
+    window.clearTimeout(checkResetTimer)
+    checkBtn.disabled = true
+    checkBtn.textContent = '检查中…'
+  }
   try {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 6000)
@@ -492,20 +502,26 @@ async function checkLatestRelease(manual = false) {
       signal: controller.signal,
     })
     window.clearTimeout(timer)
-    if (!res.ok) return
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
-    if (!data?.tag_name) return
+    if (!data?.tag_name) throw new Error('no tag')
     latestReleaseInfo = { tag: data.tag_name, url: data.html_url }
     syncUpdateBadge(currentVer)
-    if (manual && !isNewerVersion(data.tag_name, currentVer)) {
-      libraryFeedback(`当前已是最新版本（${verEl?.textContent || currentVer}）。`)
+    if (manual && checkBtn && !isNewerVersion(data.tag_name, currentVer)) {
+      checkBtn.disabled = false
+      checkBtn.textContent = '已是最新'
+      checkResetTimer = window.setTimeout(() => { checkBtn.textContent = '检查更新' }, 3000)
     }
   } catch {
-    if (manual) libraryFeedback('检查更新失败，请稍后重试。')
+    if (manual && checkBtn) {
+      checkBtn.disabled = false
+      checkBtn.textContent = '检查失败'
+      checkResetTimer = window.setTimeout(() => { checkBtn.textContent = '检查更新' }, 3000)
+    }
   }
 }
 
-document.getElementById('stage-version')?.addEventListener('click', () => void checkLatestRelease(true))
+document.getElementById('stage-check-update')?.addEventListener('click', () => void checkLatestRelease(true))
 void checkLatestRelease(false)
 
 if (webview) {
