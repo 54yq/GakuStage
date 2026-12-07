@@ -77,7 +77,16 @@ html, body, * {
 .version {
   font-size: 11px; font-weight: 500; color: var(--stage-primary);
   background: var(--stage-primary-bg); padding: 1px 7px; border-radius: 99px;
+  cursor: pointer; user-select: none;
 }
+.version-update {
+  font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 99px;
+  background: var(--stage-success-bg); color: var(--stage-success);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  text-decoration: none; user-select: none;
+  transition: filter 0.15s;
+}
+.version-update:hover { filter: brightness(1.12); }
 .subtitle, .muted { margin: 2px 0 0; color: var(--stage-muted); font-size: 12px; }
 
 .status-cluster, .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -90,7 +90,10 @@ function updateTopStatus(snapshot, item) {
   const text = document.getElementById('top-active-text')
   const navBadge = document.getElementById('nav-console-badge')
   const verEl = document.getElementById('stage-version')
-  if (verEl && snapshot?.pluginVersion) verEl.textContent = `v${snapshot.pluginVersion}`
+  if (verEl && snapshot?.pluginVersion) {
+    verEl.textContent = `v${snapshot.pluginVersion}`
+    if (latestReleaseInfo) syncUpdateBadge(snapshot.pluginVersion)
+  }
   const mounted = snapshot?.mountStatus === 1
   if (pill && text) {
     pill.classList.toggle('idle', !mounted)
@@ -449,6 +452,61 @@ function loadAvailability() {
 }
 
 attachFreeCamera(webview ? requestStage : null)
+
+let latestReleaseInfo = null
+
+function parseSemver(tag) {
+  return String(tag || '').replace(/^v/i, '').split('.').map(n => Number.parseInt(n, 10) || 0)
+}
+
+function isNewerVersion(latest, current) {
+  const a = parseSemver(latest)
+  const b = parseSemver(current)
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; ++i) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0)
+  }
+  return false
+}
+
+function syncUpdateBadge(currentVer) {
+  const badge = document.getElementById('stage-update-badge')
+  if (!badge || !latestReleaseInfo) return
+  if (isNewerVersion(latestReleaseInfo.tag, currentVer)) {
+    badge.textContent = `发现新版本 ${latestReleaseInfo.tag} ↗`
+    badge.href = latestReleaseInfo.url || 'https://github.com/54yq/GakuStage/releases/latest'
+    badge.hidden = false
+  } else {
+    badge.hidden = true
+  }
+}
+
+async function checkLatestRelease(manual = false) {
+  const verEl = document.getElementById('stage-version')
+  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.12'
+  try {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 6000)
+    const res = await fetch('https://api.github.com/repos/54yq/GakuStage/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    })
+    window.clearTimeout(timer)
+    if (!res.ok) return
+    const data = await res.json()
+    if (!data?.tag_name) return
+    latestReleaseInfo = { tag: data.tag_name, url: data.html_url }
+    syncUpdateBadge(currentVer)
+    if (manual && !isNewerVersion(data.tag_name, currentVer)) {
+      libraryFeedback(`当前已是最新版本（${verEl?.textContent || currentVer}）。`)
+    }
+  } catch {
+    if (manual) libraryFeedback('检查更新失败，请稍后重试。')
+  }
+}
+
+document.getElementById('stage-version')?.addEventListener('click', () => void checkLatestRelease(true))
+void checkLatestRelease(false)
 
 if (webview) {
   loadAvailability()
