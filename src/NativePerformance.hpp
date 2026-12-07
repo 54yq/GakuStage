@@ -1426,13 +1426,7 @@ class NativePerformance {
         focusStatus = "no_shot";
         focusBinding = "native";
         focusActorSlot = -1;
-        if (cameraShot < 0) {
-            lightingProbe.SetStageDepth(true);
-            stageOutput.IncludeVolumeLayers(il, 0);
-            focusVolume.Restore(il);
-            return;
-        }
-        if (!usePresetDepth) {
+        if (cameraShot < 0 || !usePresetDepth) {
             lightingProbe.SetStageDepth(false);
             stageOutput.IncludeVolumeLayers(il, 0);
             focusVolume.Restore(il);
