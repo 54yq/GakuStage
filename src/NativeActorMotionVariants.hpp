@@ -26,6 +26,10 @@ public:
         bool ready = true;
         for (auto& row : variants) {
             if (row.slot != slot || !row.applied) continue;
+            if (!row.asset && !row.original && !row.motion) {
+                row.applied = false;
+                continue;
+            }
             auto* asset = il.gcTarget(row.asset);
             auto* original = il.gcTarget(row.original);
             if (!asset || !original) { ready = false; continue; }
@@ -40,6 +44,10 @@ public:
         for (auto& row : variants) {
             if (row.slot != slot || (row.replacementOnly ? row.character == character :
                 !allowCharacterVariant || row.character != character)) continue;
+            if (!row.asset && !row.original && !row.motion) {
+                row.applied = true;
+                continue;
+            }
             auto* asset = il.gcTarget(row.asset);
             auto* variant = il.gcTarget(row.motion);
             if (!asset || !variant) return false;
@@ -112,8 +120,7 @@ public:
             const auto name = row.StringPath("authoredMotion", "");
             const auto bundleName = row.StringPath("bundle", "");
             const auto assetPath = row.StringPath("asset", "");
-            if (slot < 0 || slot >= static_cast<int>(tracks.size()) || !tracks[slot] ||
-                character.empty() || name.empty() || bundleName.empty() || assetPath.empty()) continue;
+            if (slot < 0 || slot >= static_cast<int>(tracks.size()) || !tracks[slot] || character.empty()) continue;
             FaceCurves weights;
             if (const auto* rows = row.Find("weights"); rows && rows->IsArray() && rows->Size() <= 256) {
                 for (const auto& channel : rows->arrayItems) {
@@ -129,18 +136,27 @@ public:
                 }
             }
             void* replacement = nullptr;
-            for (auto* handle : dependencies) {
-                auto* bundle = il.gcTarget(handle);
-                if (!bundle) continue;
-                const auto actual = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, bundle));
-                const std::wstring wanted(bundleName.begin(), bundleName.end());
-                if (actual != wanted && actual != wanted + L".bundle") continue;
-                void* args[]{il.stringNew(assetPath.c_str()), motionType};
-                auto* test = args[0] ? il.Invoke(load, bundle, args) : nullptr;
-                if (test && assignable(motionClass, getClass(test))) replacement = il.gcNew(test, false);
-                break;
+            if (!name.empty() && !bundleName.empty() && !assetPath.empty()) {
+                for (auto* handle : dependencies) {
+                    auto* bundle = il.gcTarget(handle);
+                    if (!bundle) continue;
+                    const auto actual = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, bundle));
+                    const std::wstring wanted(bundleName.begin(), bundleName.end());
+                    if (actual != wanted && actual != wanted + L".bundle") continue;
+                    void* args[]{il.stringNew(assetPath.c_str()), motionType};
+                    auto* test = args[0] ? il.Invoke(load, bundle, args) : nullptr;
+                    if (test && assignable(motionClass, getClass(test))) replacement = il.gcNew(test, false);
+                    break;
+                }
             }
-            if (!replacement) continue;
+            if (!replacement) {
+                if (!weights.empty()) {
+                    variants.push_back(Variant{static_cast<size_t>(slot), std::wstring(character.begin(), character.end()),
+                                               nullptr, nullptr, nullptr, std::move(weights),
+                                               !originalCharacter.empty(), false});
+                }
+                continue;
+            }
             auto* clips = il.Invoke(getClips, il.gcTarget(tracks[slot]));
             auto* pin = clips ? il.gcNew(clips, true) : nullptr;
             if (pin) {

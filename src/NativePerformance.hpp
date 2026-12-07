@@ -1223,7 +1223,10 @@ class NativePerformance {
                 // used where no slot-specific secondary-bone adaptation owns it.
                 if (actorRigMotions.Status(i) != std::string_view("model_rig")) {
                     const auto& choice = selectedFaces[i];
-                    const auto& automatic = nativeVocalFaces[i].empty() ? character : nativeVocalFaces[i];
+                    const bool multiSlotStage = std::count_if(tracks.begin(), tracks.end(), [](void* t) { return t != nullptr; }) > 1;
+                    const std::wstring automatic = !nativeVocalFaces[i].empty()
+                        ? nativeVocalFaces[i]
+                        : (multiSlotStage ? std::wstring{} : character);
                     ok &= actorFaceVariants.Select(il, i, choice == L"auto" ? automatic : choice);
                 }
             }
