@@ -7,8 +7,8 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 ## 下载与安装
 
 1. 安装 Windows x64 版 GakuLoader，退出游戏。
-2. 下载 `GakuStage-v1.1.5-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.1.5](https://github.com/54yq/GakuStage/releases/tag/v1.1.5)
-3. 如需内置 Live 的摄影演出，下载所需的资源包，并解压到同一个 `plugins/` 目录。全量包已经包含另外两组的曲目，选一套即可。[GakuStage-Assets v1.1.5](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.1.5)
+2. 下载 `GakuStage-v1.1.2-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.1.2](https://github.com/54yq/GakuStage/releases/tag/v1.1.2)
+3. 如需内置 Live 的摄影演出，下载所需的资源包，并解压到同一个 `plugins/` 目录。全量包已经包含另外两组的曲目，选一套即可。[GakuStage-Assets v1.1.2](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.1.2)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
 | 资源包 | 内容 |
@@ -38,7 +38,11 @@ GakuLoader/plugins/
 - **镜头**可使用原 Live 预设镜头及景深，支持镜头倍率、画幅黑边和原背景碰撞隔离。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
 
-## v1.1.5 更新
+## v1.1.5 源码预览
+
+预览版提供源码归档。安装插件和曲库请使用上方的 v1.1.2 下载入口。[v1.1.5-preview](https://github.com/54yq/GakuStage/releases/tag/v1.1.5-preview)
+
+### 预览更新
 
 - 舞台库增加独立舞台、结局舞台和组合曲分类，可显示资产 ID。
 - H.I.F. 主舞台新增灯光和角色动作，选拔赛主舞台加入独立舞台演出配置。
