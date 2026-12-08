@@ -1233,6 +1233,18 @@
         "fetchMissing": true,
         "timeline": "tln_live_all-015",
         "vocalOverride": true
+      },
+      "vocal-hrnm": {
+        "timeline": "tln_live_all-015",
+        "audioResource": "sud_music_live_all-015-hrnm_true-001",
+        "vocalOverride": true,
+        "fetchMissing": true
+      },
+      "vocal-ttmr": {
+        "timeline": "tln_live_all-015",
+        "audioResource": "sud_music_live_all-015-ttmr_true-001",
+        "vocalOverride": true,
+        "fetchMissing": true
       }
     }
   },
@@ -1836,5 +1848,10 @@
     "audioResource": "sud_music_live_unit-005-unit_true-001",
     "fetchMissing": true,
     "timeline": "tln_live_unit-005"
+  },
+  "env_3d_live_unit006-00-noon": {
+    "timeline": "tln_live_unit-006",
+    "audioResource": "sud_music_live_unit-006-unit_true-001",
+    "fetchMissing": true
   }
 }

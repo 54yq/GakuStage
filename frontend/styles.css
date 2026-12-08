@@ -101,6 +101,7 @@ html, body, * {
 .subtitle, .muted { margin: 2px 0 0; color: var(--stage-muted); font-size: 12px; }
 
 .status-cluster, .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#camera-toggle { flex-shrink: 0; white-space: nowrap; }
 
 .active-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -306,6 +307,7 @@ html, body, * {
 }
 .jacket-thumb.fallback { border-style: dashed; font-weight: 500; }
 .cover-titles { min-width: 0; flex: 1; }
+#console-stage-name, .stage-title { user-select: text; cursor: text; }
 .stage-title {
   margin: 0; font-weight: 600; font-size: 13.5px; color: #fff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -604,3 +606,8 @@ select.styled-select-native {
 .cselect-opt:disabled { opacity: 0.4; cursor: not-allowed; }
 .cselect-opt.selected { background: var(--stage-primary-bg); color: var(--stage-primary); font-weight: 500; }
 .cselect-opt.selected::after { content: "✓"; font-size: 11px; }
+.cselect-opt-badge {
+  flex: none; margin-inline-start: auto; padding: 2px 6px; border-radius: 5px;
+  background: var(--stage-primary-bg); color: var(--stage-primary);
+  font-size: 11px; white-space: nowrap;
+}

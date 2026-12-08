@@ -3,35 +3,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 
 const stage = fileURLToPath(new URL('../', import.meta.url))
-const motion = path.resolve(process.argv[2] || path.join(stage, '../../06_分支和发布准备/GakuMotion-20261126-发布校验/frontend'))
-const outDir = path.resolve(process.argv[3] || path.join(stage, 'build/panel/GakuStage.UI'))
-const trackDir = path.resolve(process.argv[4] || path.join(stage, 'build/roar-performance'))
-const require = createRequire(path.join(motion, 'package.json'))
+const outDir = path.resolve(process.argv[2] || path.join(stage, 'build/panel/GakuStage.UI'))
+const trackDir = path.resolve(process.argv[3] || path.join(stage, 'build/roar-performance'))
+const require = createRequire(path.join(stage, 'package.json'))
 const { build } = await import(pathToFileURL(require.resolve('vite')).href)
 const { default: react } = await import(pathToFileURL(require.resolve('@vitejs/plugin-react')).href)
-const { default: tokens } = await import(pathToFileURL(path.join(motion, 'tailwind.config.js')).href)
-const tailwind = require('tailwindcss')
-const autoprefixer = require('autoprefixer')
-
 await build({
   configFile: false,
   root: path.join(stage, 'frontend'),
   base: './',
   plugins: [react()],
-  resolve: {
-    alias: {
-      '@': path.join(motion, 'src'),
-      '@remixicon/react': path.join(motion, 'node_modules/@remixicon/react'),
-      react: path.join(motion, 'node_modules/react'),
-      'react-dom': path.join(motion, 'node_modules/react-dom'),
-    },
-  },
-  css: {
-    postcss: { plugins: [tailwind({ ...tokens, content: [
-      path.join(motion, 'src/**/*.{ts,tsx}').replaceAll('\\', '/'),
-      path.join(stage, 'frontend/**/*.{ts,tsx}').replaceAll('\\', '/'),
-    ] }), autoprefixer()] },
-  },
   build: { outDir, emptyOutDir: true, target: 'chrome110' },
 })
 const { copyFile, cp, readdir } = await import('node:fs/promises')

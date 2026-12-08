@@ -9,7 +9,8 @@
 #include "../include/GakuWebPanel.h"
 #include "../include/GakuStageApi.h"
 #include "../include/GakuAutoToolsRegistry.h"
-#include "../include/GakuStageMotionInput.h"
+#include "StagePhotographyScene.hpp"
+#include "../include/GakuStageSceneOwnership.h"
 #include "../include/GkJsonLite.hpp"
 #include "UnityStageRuntime.hpp"
 #include "ExternalPackages.hpp"
@@ -20,7 +21,6 @@
 #include "CachedStageAudio.hpp"
 #include "SceneBgmSuppressor.hpp"
 #include "NativePerformance.hpp"
-#include "StageMotionPose.hpp"
 #include "PhotographyLighting.hpp"
 #include "NativeStageEquipment.hpp"
 #include "NativeStageSky.hpp"
@@ -63,7 +63,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.0.14";
+constexpr char kPluginVersion[] = "1.1.2";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -98,7 +98,6 @@ struct StageRuntimeState {
     std::atomic<bool> ownsPhotographyBackground{false};
     uint64_t externalOwnerSession = 0;
     int32_t externalOwnerScene = 0;
-    bool followMotionClock = false;
     bool gradeEnabled = true;
     bool actorAmbientEnabled = true;
     bool contactShadowsEnabled = true;
@@ -131,6 +130,10 @@ struct StageRuntimeState {
     std::array<int, nativeActorSlots> performanceCast{};
     std::array<PerformerPlacement, nativeActorSlots> performancePlacements{};
     bool performanceCamera = false;
+    bool freeCameraWaitingForStage = false;
+    bool presetCameraSuspended = false;
+    bool WantsPresetCamera() const { return performanceCamera && !presetCameraSuspended; }
+    const char* freeCameraHandoffError = nullptr;
     bool nativeOcclusionTest = false;
     bool nativeOcclusionTestApplied = false;
     bool performanceLiveZoom = true;
@@ -183,8 +186,6 @@ struct StageRuntimeState {
     meni::GeometryRuntime meniGeometry;
     bool useMeniGeometry = false;
     bool meniPlaying = false;
-    std::atomic<float> externalClockSeconds{0.0f};
-    std::atomic<bool> externalClockPlaying{false};
     std::wstring pluginsDir;
     std::wstring uiDir;
     std::wstring assetsDir;
@@ -394,7 +395,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.externalOwnerSession = 0;
     st.externalOwnerScene = 0;
     st.useMeniGeometry = false;
-    st.followMotionClock = st.meniPlaying = false;
+    st.meniPlaying = false;
     st.timeSeconds = st.durationSeconds = 0.0f;
     st.runner.expectedBackground = 0;
     st.sourceKind = GAKU_STAGE_SOURCE_NATIVE_LIVE;
@@ -418,16 +419,16 @@ static std::string ResolveBundleFullPath(const std::string& fileName) {
     const auto file = std::filesystem::path(std::u8string(fileName.begin(), fileName.end()));
     if (file.empty() || file != file.filename() || file.has_root_path()) return {};
     std::error_code error;
-    std::filesystem::path candidate = std::filesystem::path(st.assetsDir) / file;
-    if (std::filesystem::is_regular_file(candidate, error)) {
-        auto u8 = candidate.u8string();
-        return std::string(reinterpret_cast<const char*>(u8.c_str()));
-    }
-    // Fallback to existing GakuMotion.ExternalStage directory for Meni Shuki Rush etc.
-    std::filesystem::path legacy = std::filesystem::path(st.pluginsDir) / L"GakuMotion.ExternalStage" / file;
-    if (std::filesystem::is_regular_file(legacy, error)) {
-        auto u8 = legacy.u8string();
-        return std::string(reinterpret_cast<const char*>(u8.c_str()));
+    const auto plugins = std::filesystem::path(st.pluginsDir);
+    // Older installations may still have standalone Unity bundles in the legacy directory.
+    const std::filesystem::path roots[]{std::filesystem::path(st.assetsDir),
+        plugins / L"GakuStage.ExternalStage", plugins / L"GakuMotion.ExternalStage"};
+    for (const auto& root : roots) {
+        const auto candidate = root / file;
+        if (std::filesystem::is_regular_file(candidate, error)) {
+            const auto utf8 = candidate.u8string();
+            return {utf8.begin(), utf8.end()};
+        }
     }
     return {};
 }
@@ -452,7 +453,6 @@ static bool MountExternalBundle(const char* bundlePath, bool requirePhotographyI
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = requirePhotographyInput;
     st.useMeniGeometry = meniGeometry;
-    st.followMotionClock = meniGeometry;
     st.meniPlaying = false;
     st.timeSeconds = 0.0f;
     st.durationSeconds = meniGeometry ? meni::duration : 0.0f;
@@ -489,7 +489,7 @@ static bool UnmountStageImpl() {
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = false;
     st.useMeniGeometry = false;
-    st.followMotionClock = st.meniPlaying = false;
+    st.meniPlaying = false;
     st.timeSeconds = st.durationSeconds = 0.0f;
     st.sourceKind = GAKU_STAGE_SOURCE_NONE;
     const bool pending = st.runner.mountedSceneHandle || st.runner.opHandle ||
@@ -511,11 +511,10 @@ static bool GetStatusImpl(GakuStageStatusSnapshot* outSnapshot) {
     outSnapshot->sourceKind = static_cast<int32_t>(st.sourceKind);
     outSnapshot->mountStatus = static_cast<int32_t>(st.mountStatus);
     outSnapshot->enabled = st.enabled;
-    outSnapshot->followMotionClock = st.followMotionClock;
     outSnapshot->gradeEnabled = st.gradeEnabled;
     outSnapshot->actorAmbientEnabled = st.actorAmbientEnabled;
     outSnapshot->contactShadowsEnabled = st.contactShadowsEnabled;
-    outSnapshot->timeSeconds = st.followMotionClock ? st.externalClockSeconds.load() : st.timeSeconds;
+    outSnapshot->timeSeconds = st.timeSeconds;
     outSnapshot->durationSeconds = st.durationSeconds;
     outSnapshot->shadowSize = st.shadowSize;
     outSnapshot->offsetX = st.offsetX;
@@ -527,11 +526,8 @@ static bool GetStatusImpl(GakuStageStatusSnapshot* outSnapshot) {
     return true;
 }
 
-static void PushMotionClockImpl(float playbackSeconds, bool isPlaying) {
-    auto& st = State();
-    st.externalClockSeconds.store(playbackSeconds);
-    st.externalClockPlaying.store(isPlaying);
-}
+// Retain the existing public service layout for older clients.
+static void PushMotionClockImpl(float, bool) {}
 
 static GakuStageServiceV1 g_service{
     kGakuStageApiVersion,
@@ -567,81 +563,60 @@ static void WebPanel_SetEventSink(void*, GakuWebPanelEventSink sink, void* userD
 
 using GakuMotion::jsonlite::Value;
 
-static GakuStageMotionInputV1 FindMotionInput() {
-    const auto& host = State().host;
-    GakuStageMotionInputV1 service{};
-    if (host.queryService && host.queryService(host.hostContext, kGakuStageMotionInputService,
-            kGakuStageMotionInputVersion, sizeof(service), &service) == GAKU_OK) return service;
-    return {};
+static GakuActorsFreeCameraV1 FindFreeCamera(const GakuHostApi& host) {
+    GakuActorsFreeCameraV1 camera{};
+    if (!host.queryService ||
+        host.queryService(host.hostContext, GAKU_SERVICE_ACTORS_FREE_CAMERA, 1, sizeof(camera), &camera) != GAKU_OK ||
+        camera.abiVersion != 1 || camera.structSize < sizeof(camera) || !camera.getState || !camera.setEnabled) return {};
+    return camera;
 }
 
-static GakuWebPanelServiceV1 FindMotionPanel() {
-    const auto& host = State().host;
-    GakuWebPanelServiceV1 service{};
-    if (host.queryService && host.queryService(host.hostContext, "gakumotion.web-panel/v1",
-            GAKU_WEB_PANEL_VERSION, sizeof(service), &service) == GAKU_OK) {
-        return service;
+static const char* SetFreeCamera(const GakuActorsFreeCameraV1& camera, bool enabled) {
+    if (!camera.setEnabled) return "当前 GakuActors 版本未提供自由视角入口。";
+    switch (camera.setEnabled(camera.context, enabled ? 1u : 0u)) {
+    case GAKU_OK: return nullptr;
+    case GAKU_E_UNAVAILABLE: return "当前场景的相机组件尚未就绪。";
+    case GAKU_E_CONFLICT: return "上一条自由视角指令正在处理。";
+    default: return "暂时无法切换自由视角。";
     }
-    return {};
-}
-
-static bool ReadMotionPanelResult(const GakuWebPanelServiceV1& service, const char* request, Value& envelope) {
-    if (!service.handleMessage) return false;
-    std::string buffer(4096, '\0');
-    uint32_t size = 0;
-    auto status = service.handleMessage(service.context, request,
-        static_cast<uint32_t>(buffer.size()), buffer.data(), &size);
-    if (status == GAKU_E_SIZE && size > buffer.size() && size <= 4u * 1024u * 1024u) {
-        buffer.resize(size);
-        status = service.handleMessage(service.context, request,
-            static_cast<uint32_t>(buffer.size()), buffer.data(), &size);
-    }
-    std::string error;
-    return status == GAKU_OK && size > 0 && size <= buffer.size() &&
-        GakuMotion::jsonlite::ParseText(buffer.c_str(), envelope, error);
-}
-
-static bool MotionOwnsStage(const GakuWebPanelServiceV1& service) {
-    if (!service.handleMessage) return false;
-    constexpr char request[] = R"({"v":1,"id":0,"type":"request","method":"fork.get","params":{}})";
-    Value envelope;
-    if (!ReadMotionPanelResult(service, request, envelope)) return true;
-    const auto* state = envelope.Find("result");
-    return !state || state->BoolPath("externalStageEnabled", false) ||
-        state->IntPath("externalStageStatus", 0) != 0;
 }
 
 static const char* HandleCameraRequest(const std::string& method, const Value* params, std::string& result) {
-    const auto& host = State().host;
-    GakuActorsFreeCameraV1 camera{};
-    const bool available = host.queryService &&
-        host.queryService(host.hostContext, GAKU_SERVICE_ACTORS_FREE_CAMERA, 1, sizeof(camera), &camera) == GAKU_OK &&
-        camera.abiVersion == 1 && camera.structSize >= sizeof(camera) && camera.getState && camera.setEnabled;
+    auto& st = State();
+    std::lock_guard lock(st.mutex);
+    const auto camera = FindFreeCamera(st.host);
     GakuActorsFreeCameraStateV1 state{};
+    const bool ready = camera.getState && camera.getState(camera.context, &state) == GAKU_OK;
     if (method == "stage.camera.setEnabled") {
         const auto* enabled = params ? params->Find("enabled") : nullptr;
         if (!enabled || !enabled->IsBool()) return "请选择开启或关闭自由视角。";
-        if (!available) return "当前 GakuActors 版本未提供自由视角入口。";
-        if (enabled->boolValue) {
-            auto& st = State();
-            std::lock_guard lock(st.mutex);
-            if (st.performanceCamera || st.roarPerformance.CameraActive())
-                return "请先在舞台控制台关闭演出镜头。";
-        }
-        switch (camera.setEnabled(camera.context, enabled->boolValue ? 1u : 0u)) {
-        case GAKU_OK: break;
-        case GAKU_E_UNAVAILABLE: return "当前场景的相机组件尚未就绪。";
-        case GAKU_E_CONFLICT: return "上一条自由视角指令正在处理。";
-        default: return "暂时无法切换自由视角。";
+        st.freeCameraHandoffError = nullptr;
+        if (st.freeCameraWaitingForStage) {
+            if (!enabled->boolValue) {
+                st.freeCameraWaitingForStage = false;
+                st.presetCameraSuspended = false;
+            }
+        } else if (enabled->boolValue && ready && !state.enabled && !state.handoffPending &&
+            (st.performanceCamera || st.roarPerformance.StageCameraOutput())) {
+            if (state.commandQueued) return "上一条自由视角指令正在处理。";
+            if (!state.canEnable) return "当前场景的相机组件尚未就绪。";
+            st.freeCameraWaitingForStage = true;
+            st.presetCameraSuspended = true;
+        } else {
+            if (const auto* error = SetFreeCamera(camera, enabled->boolValue)) return error;
+            if (enabled->boolValue) st.presetCameraSuspended = true;
+            camera.getState(camera.context, &state);
         }
     }
-    const bool ready = available && camera.getState(camera.context, &state) == GAKU_OK;
+    const char* message = !ready ? "当前 GakuActors 版本未提供自由视角入口。" :
+        st.freeCameraWaitingForStage ? "正在等待 Stage 释放相机" :
+        st.freeCameraHandoffError ? st.freeCameraHandoffError : state.message;
     result = std::string(R"({"available":)") + (ready ? "true" : "false") +
         R"(,"canEnable":)" + (state.canEnable ? "true" : "false") +
         R"(,"enabled":)" + (state.enabled ? "true" : "false") +
-        R"(,"handoffPending":)" + (state.handoffPending ? "true" : "false") +
+        R"(,"handoffPending":)" + (state.handoffPending || st.freeCameraWaitingForStage ? "true" : "false") +
         R"(,"commandQueued":)" + (state.commandQueued ? "true" : "false") +
-        R"(,"message":)" + ExternalPackages::JsonString(ready ? state.message : "当前 GakuActors 版本未提供自由视角入口。") + "}";
+        R"(,"message":)" + ExternalPackages::JsonString(message) + "}";
     return nullptr;
 }
 
@@ -655,14 +630,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     const auto requestId = request.IntPath("id", 0);
     const auto method = request.StringPath("method", "");
     const auto* params = request.Find("params");
-    const auto action = params ? params->StringPath("action", "") : std::string{};
-    const bool packageAction = action == "externalStage.select" || action == "externalStage.openFolder" ||
-        action == "externalStage.importBundle";
-    const bool motionRequest = method == "fork.get" || method == "telemetry.get" ||
-        (method == "fork.command" && action.starts_with("externalStage.") && !packageAction);
     const char* failure = nullptr;
     std::string result;
-    const auto motion = FindMotionPanel();
     if (method == "stage.camera.status" || method == "stage.camera.setEnabled") {
         failure = HandleCameraRequest(method, params, result);
     } else if (method.starts_with("stage.packages.")) {
@@ -677,22 +646,9 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             if (!packages.BeginImport()) failure = "无法打开文件选择器，或已有导入正在进行。";
         } else if (method == "stage.packages.pollImport") result = packages.PollImport();
         else failure = "未知的舞台包操作。";
-    } else if (motionRequest) {
-        bool stageBusy = false;
-        if (action == "externalStage.enable" && params && params->BoolPath("value", false)) {
-            auto& st = State();
-            std::lock_guard<std::mutex> lock(st.mutex);
-            stageBusy = st.sourceKind != GAKU_STAGE_SOURCE_NONE || st.runner.wantUnmount ||
-                st.runner.mountedSceneHandle != 0 || st.runner.opHandle != nullptr;
-        }
-        if (stageBusy) failure = "请先卸载当前内部舞台，再启用外部舞台。";
-        else if (!motion.handleMessage) failure = "GakuMotion 外部舞台运行时不可用。";
-        else return motion.handleMessage(motion.context, requestJson, responseCapacity, responseJson, requiredBytes);
     } else if (method == "stage.mountNative") {
         const auto assetKey = params ? params->StringPath("id", "") : std::string{};
-        if (MotionOwnsStage(motion)) failure = "请先在 GakuMotion 卸载旧版外部舞台，再接入内部舞台。";
-        else if (!FindMotionInput().read) failure = "当前 GakuMotion 未提供摄影场景验证接口。";
-        else if (!MountNativeStageVersion(assetKey.c_str(), params ? params->StringPath("version", "") : ""))
+        if (!MountNativeStageVersion(assetKey.c_str(), params ? params->StringPath("version", "") : ""))
             failure = "这个舞台或所选演出版本尚未准备。";
     } else if (method == "stage.native.download") {
         const auto id = params ? params->StringPath("id", "") : std::string{};
@@ -839,20 +795,34 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             if (slot < 0 || slot >= static_cast<int>(nativeActorSlots) || !st.roarPerformance.ActorSlotReady(static_cast<size_t>(slot)))
                 failure = "当前舞台没有此预设角色槽。";
             else if (id && !st.roarPerformance.HasActor(id)) failure = "该角色已不在当前摄影场景。";
-            else if (id && st.performanceCast[slot] != id &&
-                     std::find(st.performanceCast.begin(), st.performanceCast.end(), id) != st.performanceCast.end()) failure = "同一角色只能选入一个预设角色槽。";
             else if (id && !st.roarPerformance.ActorRigAvailable(static_cast<size_t>(slot), id))
                 failure = "此角色槽的换模动作包未就绪，保留当前绑定。";
             else {
-                if (slot == 0 && st.performanceCast[slot] != id) {
-                    st.pendingVocalActor = st.autoVocalActor ? id : 0;
+                auto nextCast = st.performanceCast;
+                const auto occupied = id ? std::find(nextCast.begin(), nextCast.end(), id) : nextCast.end();
+                if (occupied != nextCast.end() && occupied != nextCast.begin() + slot) {
+                    const auto otherSlot = static_cast<size_t>(occupied - nextCast.begin());
+                    const int displaced = nextCast[slot];
+                    if (!st.roarPerformance.ActorSlotReady(otherSlot) ||
+                        (displaced && (!st.roarPerformance.HasActor(displaced) ||
+                            !st.roarPerformance.ActorRigAvailable(otherSlot, displaced)))) {
+                        failure = "当前角色无法绑定到对方角色位，已保留原绑定。";
+                    } else {
+                        *occupied = displaced;
+                    }
+                }
+                nextCast[slot] = id;
+                if (!failure && nextCast[0] != st.performanceCast[0]) {
+                    st.pendingVocalActor = st.autoVocalActor ? nextCast[0] : 0;
                     if (st.pendingVocalActor && st.pendingVocal) {
                         st.cachedVocal.Cancel();
                         st.pendingVocal.reset();
                     }
                 }
-                st.performanceCast[slot] = id;
-                st.performanceError = nullptr;
+                if (!failure) {
+                    st.performanceCast = nextCast;
+                    st.performanceError = nullptr;
+                }
             }
         } else if (target == "actorFace") {
             const int slot = params->IntPath("slot", -1);
@@ -979,30 +949,22 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             failure = "请先挂载 Meni 舞台。";
         } else {
             const auto operation = params->StringPath("operation", "");
-            if (operation == "follow") {
-                if (st.followMotionClock) st.timeSeconds = st.externalClockSeconds.load();
-                st.followMotionClock = params->BoolPath("value", false);
-                st.meniPlaying = false;
-            } else if (operation == "play" && !st.followMotionClock) {
+            if (operation == "play") {
                 st.meniPlaying = params->BoolPath("value", false);
                 if (st.meniPlaying && st.timeSeconds >= meni::duration) st.timeSeconds = 0.f;
-            } else if (operation == "seek" && !st.followMotionClock) {
+            } else if (operation == "seek") {
                 const float seconds = params->FloatPath("seconds", -1.0f);
                 if (std::isfinite(seconds) && seconds >= 0.0f) st.timeSeconds = std::min(seconds, meni::duration);
                 else failure = "播放位置无效。";
-            } else failure = "请先关闭跟随 Motion，再手动播放或跳转。";
+            } else failure = "未知的舞台时间轴操作。";
         }
     } else if (method == "stage.mountMeniGeometry") {
-        if (MotionOwnsStage(motion)) failure = "请先关闭 Motion 正在运行的外部舞台。";
-        else if (!FindMotionInput().read) failure = "当前 GakuMotion 未提供摄影角色和播放时钟接口。";
-        else if (!MountExternalBundle(meni::bundle, true, true)) failure = "找不到 Meni 原舞台包。";
+        if (!MountExternalBundle(meni::bundle, true, true)) failure = "找不到 Meni 原舞台包。";
     } else if (method == "stage.mountExternal") {
         const auto file = params ? params->StringPath("fileName", "") : std::string{};
         const auto extension = std::filesystem::path(std::u8string(file.begin(), file.end())).extension();
         if (_stricmp(file.c_str(), "meni-shuki-rush.bundle") == 0)
             failure = "这是旧版 Meni 预制体包，请使用列表中的 Meni 舞台。";
-        else if (MotionOwnsStage(motion)) failure = "请先关闭 Motion 正在运行的外部舞台。";
-        else if (!FindMotionInput().read) failure = "当前 GakuMotion 未提供摄影角色和播放时钟接口。";
         else if ((_wcsicmp(extension.c_str(), L".bundle") != 0 &&
                   _wcsicmp(extension.c_str(), L".unity3d") != 0) ||
                  _stricmp(file.c_str(), "meni-shuki-rush-scene.bundle") == 0) {
@@ -1073,7 +1035,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             ",\"sourceKind\":" + std::to_string(snapshot.sourceKind) +
             ",\"activeStageId\":" + ExternalPackages::JsonString(snapshot.activeStageId) +
             ",\"meni\":" + (st.useMeniGeometry ? "true" : "false") +
-            ",\"playing\":" + (st.meniPlaying || st.roarPlaying || (st.followMotionClock && st.externalClockPlaying.load()) ? "true" : "false") +
+            ",\"playing\":" + (st.meniPlaying || st.roarPlaying ? "true" : "false") +
             ",\"nativeTimeline\":" + (snapshot.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE && snapshot.durationSeconds > 0 ? "true" : "false") +
             ",\"photographyLightingReady\":" + ((st.stageLightingReady || st.roarLightingReady) ? "true" : "false") +
             ",\"pluginVersion\":" + ExternalPackages::JsonString(kPluginVersion) +
@@ -1112,6 +1074,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"actorPropsFailed":)" + std::to_string(st.roarPerformance.ActorPropsFailed()) +
             R"(,"actorPropsSampled":)" + std::to_string(st.roarPerformance.ActorPropsSampled()) +
             R"(,"actorPropsStatus":)" + ExternalPackages::JsonString(st.roarPerformance.ActorPropsStatus()) +
+            R"(,"suitcaseScale":)" + std::to_string(st.roarPerformance.SuitcaseScale()) +
             R"(,"actorPropLeftHandDistance":)" + std::to_string(st.roarPerformance.ActorPropLeftHandDistance()) +
             R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled ? "true" : "false") +
             R"(,"actorRigDiagnostic":[)" + (st.roarPerformance.ActorRigDiagnostic(0) ? "true" : "false") + "," +
@@ -1138,7 +1101,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"availableStageTracks":)" + std::to_string(st.roarTimeline.AvailableTracks()) +
             R"(,"failedStageTracks":)" + std::to_string(st.roarTimeline.FailedTracks()) +
             R"(,"cameraPresetReady":)" + (st.roarPerformance.CameraReady() ? "true" : "false") +
-            R"(,"presetCameraRequested":)" + (st.performanceCamera ? "true" : "false") +
+            R"(,"presetCameraRequested":)" + (st.WantsPresetCamera() ? "true" : "false") +
+            R"(,"presetCameraSuspended":)" + (st.presetCameraSuspended ? "true" : "false") +
             R"(,"presetCameraUseLiveZoom":)" + (st.performanceLiveZoom ? "true" : "false") +
             R"(,"presetCameraUseLiveDepth":)" + (st.performanceLiveDepth ? "true" : "false") +
             R"(,"presetCameraLetterboxRequested":)" + (st.performanceLetterbox ? "true" : "false") +
@@ -1803,18 +1767,28 @@ static void StageTick(void*, float deltaTime) {
         }
         return;
     }
-    GakuStageMotionInput input{};
+    if (st.freeCameraWaitingForStage) {
+        st.roarPerformance.ReleaseCamera(st.il2cpp);
+        st.freeCameraHandoffError = SetFreeCamera(FindFreeCamera(st.host), true);
+        st.freeCameraWaitingForStage = false;
+    } else if (st.presetCameraSuspended) {
+        const auto camera = FindFreeCamera(st.host);
+        GakuActorsFreeCameraStateV1 state{};
+        // Actors publishes the new state only after completing its queued command.
+        if (camera.getState && camera.getState(camera.context, &state) == GAKU_OK &&
+            !state.enabled && !state.handoffPending && !state.commandQueued)
+            st.presetCameraSuspended = false;
+    }
+    auto input = ReadStagePhotography(st.il2cpp, st.runner.mountedSceneHandle,
+        st.roarRunner.mountedSceneHandle, st.runner.step == LiveBundleMountRunner::Step::LoadingScene || !st.runner.pendingBundlePath.empty());
     struct StageMountContext {
         meni::GeometryRuntime& runtime;
-        const GakuStageMotionInput& input;
-        GakuStageMotionRigV1 rig{};
+        const StagePhotographyInput& input;
         StageRuntimeState& state;
         GakuLogService* log;
-    } mountContext{st.meniGeometry, input, {}, st, st.hasLogService ? &st.logService : nullptr};
+    } mountContext{st.meniGeometry, input, st, st.hasLogService ? &st.logService : nullptr};
     if (st.requirePhotographyInput) {
-        const auto motion = FindMotionInput();
-        const bool admitted = motion.read && motion.read(&input) &&
-            input.photography && input.ownerScene && input.backgroundScene;
+        const bool admitted = input.photography && input.backgroundScene;
         const bool ownerChanged = st.externalOwnerScene &&
             (st.externalOwnerScene != input.ownerScene || st.externalOwnerSession != input.session || st.runner.expectedBackground != input.backgroundScene);
         if (!admitted || ownerChanged) {
@@ -1823,7 +1797,7 @@ static void StageTick(void*, float deltaTime) {
             st.roarRunner.RequestUnmount(leavingPhotography);
             st.requirePhotographyInput = false;
             st.useMeniGeometry = false;
-            st.followMotionClock = st.meniPlaying = st.roarPlaying = false;
+            st.meniPlaying = st.roarPlaying = false;
             st.performanceCamera = false;
             st.performanceCast = {};
             st.performancePlacements = {};
@@ -1840,27 +1814,18 @@ static void StageTick(void*, float deltaTime) {
             st.externalOwnerScene = input.ownerScene;
             st.externalOwnerSession = input.session;
             st.runner.expectedBackground = input.backgroundScene;
-            st.externalClockSeconds.store(input.hasMotion && std::isfinite(input.sourceSeconds)
-                ? std::clamp(input.sourceSeconds, 0.0f, meni::duration) : 0.0f);
-            if (st.useMeniGeometry && !st.followMotionClock) {
-                if (st.meniPlaying && std::isfinite(deltaTime) && deltaTime > 0.0f)
-                    st.timeSeconds = std::min(st.timeSeconds + deltaTime, meni::duration);
+            if (st.useMeniGeometry && st.meniPlaying && std::isfinite(deltaTime) && deltaTime > 0.0f) {
+                st.timeSeconds = std::min(st.timeSeconds + deltaTime, meni::duration);
                 if (st.timeSeconds >= meni::duration) st.meniPlaying = false;
-                input.hasMotion = true;
-                input.sourceSeconds = st.timeSeconds;
             }
-            st.externalClockPlaying.store(input.playing);
+            input.sourceSeconds = st.timeSeconds;
         }
     }
     if (!st.useMeniGeometry || !st.runner.pendingBundlePath.empty() || st.runner.wantUnmount)
         st.meniGeometry.Reset(st.il2cpp);
-    if (st.useMeniGeometry && st.host.queryService) {
-        st.host.queryService(st.host.hostContext, kGakuStageMotionRigService, 1,
-            sizeof(mountContext.rig), &mountContext.rig);
-    }
     const auto prepareStage = [](UnityIl2CppBridge& il, int scene, void* context) {
         auto& mount = *static_cast<StageMountContext*>(context);
-        if (mount.state.useMeniGeometry && !mount.runtime.Bind(il, scene, mount.input, mount.rig)) return false;
+        if (mount.state.useMeniGeometry && !mount.runtime.Bind(il, scene, mount.input)) return false;
         mount.state.stageLightingReady = mount.state.stageLighting.Bind(il, scene, mount.state.useMeniGeometry, mount.log);
         mount.state.stageLighting.Apply(il, mount.state.preservePhotography);
         return true;
@@ -1902,11 +1867,8 @@ static void StageTick(void*, float deltaTime) {
         }
     }
     st.runner.fallbackOffset = {};
-    if (st.runner.step == LiveBundleMountRunner::Step::LoadingScene && !st.requirePhotographyInput) {
-        const auto motion = FindMotionInput();
-        if (motion.read && motion.read(&input) && input.photography && input.backgroundScene != input.ownerScene)
-            st.runner.expectedBackground = input.backgroundScene;
-    }
+    if (st.runner.step == LiveBundleMountRunner::Step::LoadingScene && input.photography)
+        st.runner.expectedBackground = input.backgroundScene;
     if (!st.roarBundle.empty() && !st.roarFailed && input.photography && input.primaryActor &&
         st.runner.step == LiveBundleMountRunner::Step::LoadingScene) {
         auto& il = st.il2cpp;
@@ -2068,36 +2030,14 @@ static void StageTick(void*, float deltaTime) {
                 seeking |= st.roarPlaying;
                 st.roarActorSeekPending |= st.roarPlaying;
             }
-            GakuStageMotionInput performanceInput{};
-            if (st.performanceProfile.IsObject()) {
-                const auto motion = FindMotionInput();
-                if (motion.read) motion.read(&performanceInput);
-            }
             if (st.roarPerformance.ActorReady()) {
-                Value motionTelemetry;
-                if (std::any_of(st.performanceCast.begin(), st.performanceCast.end(), [](int id) { return id != 0; }) && performanceInput.photography &&
-                    performanceInput.hasMotion && !performanceInput.playing) {
-                    constexpr char request[] = R"({"v":1,"id":0,"type":"request","method":"telemetry.get","params":{}})";
-                    ReadMotionPanelResult(FindMotionPanel(), request, motionTelemetry);
-                }
-                const auto pose = StageMotionPose(performanceInput, motionTelemetry);
-                if (!st.roarPerformance.TickActors(st.il2cpp, performanceInput, st.performanceCast,
+                if (!st.roarPerformance.TickActors(st.il2cpp, input, st.performanceCast,
                         st.performanceDuration > 0 ? std::min(st.timeSeconds, st.performanceDuration - 0.0001f) :
-                            st.timeSeconds, pose != MotionPose::Idle, std::exchange(st.roarActorSeekPending, false),
+                            st.timeSeconds, false, std::exchange(st.roarActorSeekPending, false),
                         !st.roarPlaying, st.freezePausedHead && !st.roarPlaying, st.performanceStagePupils,
                         st.performancePlacements, st.roarOffset, st.pluginsDir)) {
                     st.performanceCast = {};
-                    switch (pose) {
-                        case MotionPose::Busy:
-                            st.performanceError = "Motion 正在播放、暂停持姿势或预览，请在 Motion 停止动作后重新选人。";
-                            break;
-                        case MotionPose::Unknown:
-                            st.performanceError = "未能读取 Motion 的动作状态，请稍后重试。";
-                            break;
-                        case MotionPose::Idle:
-                            st.performanceError = "预设动作绑定或原生求值失败，已交还角色。";
-                            break;
-                    }
+                    st.performanceError = "预设动作绑定或原生求值失败，已交还角色。";
                     if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
                 }
             }
@@ -2107,9 +2047,9 @@ static void StageTick(void*, float deltaTime) {
                 if (!character.empty() && character != st.performanceSinger)
                     SwitchStageVocal(st, "vocal-" + character);
             }
-            st.roarPerformance.TickActorVisibility(st.il2cpp, performanceInput.photography);
+            st.roarPerformance.TickActorVisibility(st.il2cpp, input.photography);
             const bool actorLightPoseChanged = st.roarPerformance.SyncActorLightAnchors(
-                st.il2cpp, performanceInput.photography && (tracks & 1u));
+                st.il2cpp, input.photography && (tracks & 1u));
             st.roarPerformance.ReleaseFocusBeforeTimeline(st.il2cpp);
             if (backgroundReady && st.roarTimeline.Duration() > 0 &&
                 !st.roarTimeline.Seek(st.il2cpp, st.timeSeconds, tracks, st.roarPlaying, seeking, actorLightPoseChanged))
@@ -2137,12 +2077,12 @@ static void StageTick(void*, float deltaTime) {
                 ? equipmentTime : st.timeSeconds;
             const double lightTime = st.roarTimeline.LightingDirectorTime(st.il2cpp, 0);
             st.roarPerformance.SetCameraSpotlightsEnabled(st.il2cpp,
-                status == GAKU_STAGE_STATUS_LOADED && performanceInput.photography && !st.preservePhotography &&
+                status == GAKU_STAGE_STATUS_LOADED && input.photography && !st.preservePhotography &&
                 (tracks & st.roarTimeline.AvailableTracks() & 1u) &&
                 (st.lightingGroups & (1u << NativeStageEquipment::Local)),
                 std::isfinite(lightTime) && lightTime >= 0. ? lightTime : st.timeSeconds);
             st.roarPerformance.TickLighting(st.il2cpp, directionalTime, status == GAKU_STAGE_STATUS_LOADED &&
-                performanceInput.photography && !st.preservePhotography && (tracks & (1u << 1)) &&
+                input.photography && !st.preservePhotography && (tracks & (1u << 1)) &&
                 (st.roarTimeline.AvailableTracks() & (1u << 1)) &&
                 (st.lightingGroups & (1u << NativeStageEquipment::Directional)));
             if (st.roarPerformance.LightingProbeRecording())
@@ -2150,28 +2090,28 @@ static void StageTick(void*, float deltaTime) {
                     st.roarTimeline.LightingDirectorTime(st.il2cpp, 0), equipmentTime, st.roarPlaying);
             if (st.roarPerformance.ActorReady() || st.performanceCamera || st.roarPerformance.StageCameraOutput()) {
                 st.roarPerformance.TickActorSweat(st.il2cpp, st.actorSweatEnabled &&
-                    status == GAKU_STAGE_STATUS_LOADED && performanceInput.photography, st.timeSeconds);
+                    status == GAKU_STAGE_STATUS_LOADED && input.photography, st.timeSeconds);
                 st.roarPerformance.TickStageRenderers(st.il2cpp,
-                    performanceInput.photography && !st.preservePhotography);
+                    input.photography && !st.preservePhotography);
                 if (!st.roarPerformance.TickCamera(st.il2cpp, st.host,
-                        st.performanceCamera && performanceInput.photography, st.performanceLiveZoom,
-                        st.performanceLiveDepth, st.performanceLetterbox, performanceInput.ownerScene, presentationTime)) {
+                        st.WantsPresetCamera() && input.photography, st.performanceLiveZoom,
+                        st.performanceLiveDepth, st.performanceLetterbox, input.ownerScene, presentationTime)) {
                     st.performanceCamera = false;
                     const auto* reason = st.roarPerformance.CameraFailure();
                     st.performanceError = reason ? reason : "演出镜头接管或采样失败，已交还摄影相机。";
                     if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
-                } else if (!performanceInput.photography) {
+                } else if (!input.photography) {
                     st.performanceCamera = false;
                 }
                 st.roarPerformance.TickActorProps(st.il2cpp, st.actorPropsEnabled &&
-                    status == GAKU_STAGE_STATUS_LOADED && performanceInput.photography, st.timeSeconds);
+                    status == GAKU_STAGE_STATUS_LOADED && input.photography, st.timeSeconds);
             }
             st.nativeOcclusionTestApplied = st.roarPerformance.ApplyNativeOcclusionTest(st.il2cpp,
                 st.nativeOcclusionTest && (st.activeStageId == "env_3d_live_hume002-00-noon" ||
                     st.activeStageId == "env_3d_live_all002-00-noon"),
                 st.activeStageId == "env_3d_live_hume002-00-noon");
             st.roarPerformance.TickBackground(st.il2cpp,
-                performanceInput.photography && movieTrackEnabled && backgroundReady, presentationTime,
+                input.photography && movieTrackEnabled && backgroundReady, presentationTime,
                 st.roarPlaying && backgroundReady, seeking);
             const auto& movies = st.roarPerformance.BackgroundMovies();
             const auto activeMovie = movies.Selected();
@@ -2188,7 +2128,7 @@ static void StageTick(void*, float deltaTime) {
                 (1u << NativeStageEquipment::Projection);
             const unsigned shotLighting = cityCloseup ? st.lightingGroups & ~venueLightEffects : st.lightingGroups;
             const bool gobo02TrackEnabled = st.roarTimeline.Gobo02TrackEnabled();
-            const auto actorBounds = st.stageEquipment.GoboRangeBound() && gobo02TrackEnabled && performanceInput.photography &&
+            const auto actorBounds = st.stageEquipment.GoboRangeBound() && gobo02TrackEnabled && input.photography &&
                 !st.preservePhotography ? st.roarPerformance.ActorLightBounds(st.il2cpp) :
                 std::vector<std::array<float, 6>>{};
             st.stageEquipment.Apply(st.il2cpp, st.preservePhotography ? 0 : shotLighting, gobo02TrackEnabled, actorBounds);
@@ -2224,10 +2164,10 @@ static void StageTick(void*, float deltaTime) {
                     " canvas=" + st.roarPerformance.BackgroundStatus();
                 log->write(log->context, GAKU_LOG_INFO, message.c_str());
             }
-            st.roarPerformance.TickTitanOverlay(st.il2cpp, performanceInput.photography &&
+            st.roarPerformance.TickTitanOverlay(st.il2cpp, input.photography &&
                 (st.roarTimeline.AvailableTracks() & tracks & RoarTimeline::titanTrack),
-                performanceInput.photography ? SubtitleAt(st) : std::string{});
-            st.roarPerformance.TickStageShadows(st.il2cpp, performanceInput.photography && !st.preservePhotography);
+                input.photography ? SubtitleAt(st) : std::string{});
+            st.roarPerformance.TickStageShadows(st.il2cpp, input.photography && !st.preservePhotography);
         }
         if (status == GAKU_STAGE_STATUS_FAILED) {
             st.roarFailed = true;

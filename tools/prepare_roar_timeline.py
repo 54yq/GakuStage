@@ -607,8 +607,36 @@ def field_target_path(obj):
     return list(reversed(path))
 
 
+def actor_sweat_keys(obj, clip, bindings):
+    """Read the bound scalar without applying the neighboring actor channels."""
+    # For scalar MonoBehaviour bindings, binding order is channel order.
+    if not bindings or any(binding["typeID"] != 114 or binding["isPPtrCurve"]
+                           for binding in bindings):
+        return None
+    sweat_attribute = zlib.crc32(b"_sweatWeight")
+    indices = []
+    for index, binding in enumerate(bindings):
+        script = binding["script"]
+        if (binding["path"], binding["attribute"], script["m_FileID"]) != (0, sweat_attribute, 0):
+            continue
+        if obj.assets_file.objects[script["m_PathID"]].read().m_ClassName == "CampusVirtualActorController":
+            indices.append(index)
+    if len(indices) != 1:
+        return None
+    channels = streamed_keys(clip, allow_dense=True)
+    if len(channels) != len(bindings):
+        return None
+    keys = channels[indices[0]]
+    if not keys or not all(a[0] < b[0] for a, b in zip(keys, keys[1:])):
+        raise ValueError("Unexpected virtual actor sweat key times")
+    if keys[0][0] > 0:
+        # Unity holds the first value before the first authored key.
+        keys.insert(0, [0.0, 0.0, 0.0, 0.0, keys[0][4]])
+    return keys
+
+
 def authored_actor_sweat(timeline, mixed, inventory):
-    """Read the standalone scalar authored on VirtualActor_00."""
+    """Read the sweat channels authored on the original virtual actors."""
     source = inventory[mixed["source"]]
     branch = next((track for track in source["tracks"] if track["name"] == "Actor"), None)
     if not branch:
@@ -617,26 +645,23 @@ def authored_actor_sweat(timeline, mixed, inventory):
                  and o.read().m_GameObject.read().m_Name == mixed["source"])
     owner = director.m_PlayableAsset.deref().assets_file
     matches = []
+    slots = {f"VirtualActor_{slot:02}": slot for slot in range(3)}
     for track in branch["children"]:
         ref = track["infiniteClip"]
-        if not ref or not ref["m_PathID"] or ref["m_FileID"] or track["target"] != "VirtualActor_00":
+        slot = slots.get(track["target"])
+        if not ref or not ref["m_PathID"] or ref["m_FileID"] or slot is None or track["muted"]:
             continue
         obj = owner.objects[ref["m_PathID"]]
         clip = obj.read_typetree()
         bindings = clip["m_ClipBindingConstant"]["genericBindings"]
-        if len(bindings) != 1:
+        keys = actor_sweat_keys(obj, clip, bindings)
+        if keys is None:
             continue
-        binding = bindings[0]
-        script = obj.assets_file.objects[binding["script"]["m_PathID"]].read()
-        if (binding["path"], binding["typeID"], script.m_ClassName, binding["attribute"]) != (
-                0, 114, "CampusVirtualActorController", zlib.crc32(b"_sweatWeight")):
-            continue
-        keys, = streamed_keys(clip)
-        if not keys or keys[0][0] != 0 or not all(a[0] < b[0] for a,b in zip(keys, keys[1:])):
-            raise ValueError("Unexpected virtual actor weight key times")
-        matches.append({"slot": 0, "track": track["name"], "source": clip["m_Name"],
+        matches.append({"slot": slot, "track": track["name"], "source": clip["m_Name"],
                         "pathId": obj.path_id, "property": "_sweatWeight", "keys": keys})
-    return matches[0] if len(matches) == 1 else None
+    if len({match["slot"] for match in matches}) != len(matches):
+        raise ValueError("Multiple sweat tracks target the same virtual actor")
+    return sorted(matches, key=lambda match: match["slot"])
 
 
 def authored_subtitles(environment, directors):
@@ -697,7 +722,10 @@ def track_controls(source, packaged, profile, equipment):
     routing = {"Actor": "actor", "Camera": "camera", "Audio": "audio", "Subtitle": "subtitles"}
     aliases = {"Other": "PropPresentation"}
     equipment = {item["trackPathId"]: item for item in equipment}
-    sweat = profile.get("actorSweat")
+    sweat = profile.get("actorSweat") or []
+    if isinstance(sweat, dict):
+        sweat = [sweat]
+    sweat_tracks = {(item["pathId"], f'VirtualActor_{item["slot"]:02}'): item for item in sweat}
     result = []
 
     def flatten(tracks, parents=()):
@@ -730,9 +758,9 @@ def track_controls(source, packaged, profile, equipment):
                 control = None
             elif director == "Other" and root == "Actor":
                 group = None
-                if sweat and infinite == sweat["pathId"] and track["target"] == "VirtualActor_00":
+                if curve := sweat_tracks.get((infinite, track["target"])):
                     control = "sweat"
-                    keys = [[key[0], key[4]] for key in sweat["keys"]]
+                    keys = [[key[0], key[4]] for key in curve["keys"]]
             if root == "Markers" or track["type"] == "MarkerTrack":
                 group = control = None
             source_only = not active_content and not keys and not track["markers"] and not is_node
@@ -796,7 +824,7 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
     source_scene = scene_inventory(env)
     actor_props = authored_actor_props(env, (row for row in assets if row is not timeline),
                                        inventory, spec["actorTracks"]) if performance else []
-    actor_sweat = optional_adapter("actorSweat", lambda: authored_actor_sweat(env, mixed, inventory), None) if performance else None
+    actor_sweat = optional_adapter("actorSweat", lambda: authored_actor_sweat(env, mixed, inventory), []) if performance else []
     directional = optional_adapter(
         "directionalLight", lambda: authored_directional_light(env, spec.get("directionalController")), None
     ) if performance else None
@@ -1026,7 +1054,7 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
             row["includedBranches"] = props
             row["pendingBranches"] = [track["name"] for track in row["tracks"] if track["name"] not in props]
             if actor_sweat:
-                row["adaptedBindings"] = [actor_sweat]
+                row["adaptedBindings"] = actor_sweat
         elif name == "Audio" and performance:
             row["export"] = "external" if audio_source else "requires_external_audio"
         elif name == "Subtitle" and subtitles:

@@ -2,7 +2,7 @@
 
 #include "UnityStageRuntime.hpp"
 #include "MeniStageTracks.hpp"
-#include "../include/GakuStageMotionInput.h"
+#include "StagePhotographyScene.hpp"
 #include <limits>
 #include <span>
 
@@ -61,8 +61,7 @@ public:
         appliedFrame = -1.f;
     }
 
-    bool Bind(UnityIl2CppBridge& il, int scene, const GakuStageMotionInput& motion,
-              const GakuStageMotionRigV1& rig) {
+    bool Bind(UnityIl2CppBridge& il, int scene, const StagePhotographyInput& motion) {
         Reset(il);
         void* gameObject = il.FindClass("UnityEngine", "GameObject");
         void* transform = il.FindClass("UnityEngine", "Transform");
@@ -83,12 +82,20 @@ public:
         void* actorTransform = il.Invoke(getTransform, actor);
         constexpr float invalid = std::numeric_limits<float>::quiet_NaN();
         anchor = il.ReadValue<Vector3>(getPosition, actorTransform, {invalid, invalid, invalid});
-        GakuStageRigPose left{}, right{};
-        if (!motion.playing && rig.readBoneWorldPose &&
-            rig.readBoneWorldPose(motion.primaryActor, 5, &left) &&
-            rig.readBoneWorldPose(motion.primaryActor, 6, &right)) {
-            anchor = {(left.position[0] + right.position[0]) * 0.5f, std::min(left.position[1], right.position[1]),
-                      (left.position[2] + right.position[2]) * 0.5f};
+        auto* animatorClass = il.FindClass("UnityEngine", "Animator");
+        auto* findAnimator = il.FindMethodWithParams(gameObject, "GetComponentInChildren", 1, "System.Type");
+        auto* getBone = il.FindMethodWithParams(animatorClass, "GetBoneTransform", 1, "HumanBodyBones");
+        void* typeArgs[]{animatorClass ? il.typeGetObject(il.classGetType(animatorClass)) : nullptr};
+        auto* animator = typeArgs[0] && findAnimator ? il.Invoke(findAnimator, actor, typeArgs) : nullptr;
+        int leftFoot = 5, rightFoot = 6;
+        void* leftArgs[]{&leftFoot}, *rightArgs[]{&rightFoot};
+        auto* left = animator && getBone ? il.Invoke(getBone, animator, leftArgs) : nullptr;
+        auto* right = animator && getBone ? il.Invoke(getBone, animator, rightArgs) : nullptr;
+        if (left && right) {
+            const auto l = il.ReadValue<Vector3>(getPosition, left, {invalid, invalid, invalid});
+            const auto r = il.ReadValue<Vector3>(getPosition, right, {invalid, invalid, invalid});
+            const Vector3 feet{(l.x + r.x) * .5f, std::min(l.y, r.y), (l.z + r.z) * .5f};
+            if (std::isfinite(feet.x) && std::isfinite(feet.y) && std::isfinite(feet.z)) anchor = feet;
         }
         if (!std::isfinite(anchor.x) || !std::isfinite(anchor.y) || !std::isfinite(anchor.z)) return false;
 
@@ -119,9 +126,9 @@ public:
         return false;
     }
 
-    bool Tick(UnityIl2CppBridge& il, const GakuStageMotionInput& motion) {
+    bool Tick(UnityIl2CppBridge& il, const StagePhotographyInput& motion) {
         if (!Bound()) return false;
-        const float time = motion.hasMotion && std::isfinite(motion.sourceSeconds) ? motion.sourceSeconds : 0.f;
+        const float time = std::isfinite(motion.sourceSeconds) ? motion.sourceSeconds : 0.f;
         const float frame = std::clamp(time, 0.f, duration) * 30.f;
         if (frame == appliedFrame) return true;
         bool ok = ShaderFrame(il, frame) && Write(il, setWorldPosition, 0, StagePosition(anchor, frame));

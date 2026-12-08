@@ -23,7 +23,7 @@ const stageCharacters = {
   hski: '花海咲季', ttmr: '月村手毬', fktn: '藤田琴音', amao: '有村麻央',
   kcna: '仓本千奈', kllj: '葛城莉莉娅', ssmk: '紫云清夏', shro: '筱泽广',
   hume: '花海佑芽', jsna: '十王星南', hmsz: '秦谷美铃', atbm: '雨夜燕',
-  hrnm: '姬崎莉波', hkne: '初音未来', krnh: '贺阳燐羽', nasr: '老师（nasr）',
+  hrnm: '姬崎莉波', hkne: '冰渡香名江', krnh: '贺阳燐羽', nasr: '老师（nasr）',
 }
 
 const byId = id => document.getElementById(id)
@@ -89,7 +89,6 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const play = byId('transport-play')
   const prevFrame = byId('transport-prev-frame')
   const nextFrame = byId('transport-next-frame')
-  const follow = byId('transport-follow')
   const loop = byId('transport-loop')
   const stageSubtitles = byId('stage-subtitles')
   const lyrics = byId('stage-subtitle-text')
@@ -210,8 +209,12 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     actorField.className = 'field-stack'
     const select = document.createElement('select')
     select.id = `performance-actor-${slot}`
-    select.addEventListener('change', () => void command('stage.performance.set',
-      { target: 'actor', slot, actor: Number(select.value) }))
+    select.addEventListener('change', () => {
+      const actor = Number(select.value)
+      const boundActor = snapshot?.presetCast?.[slot] ?? 0
+      select.value = String(boundActor)
+      if (actor !== boundActor) void command('stage.performance.set', { target: 'actor', slot, actor })
+    })
     actorField.append('绑定摄影角色', select)
     topGrid.append(actorField)
     cast.push(select)
@@ -284,6 +287,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   // 人物表现微调子折叠区
   const actorFine = document.createElement('details')
   actorFine.className = 'sub-details'
+  actorFine.open = true
   const actorFineSummary = document.createElement('summary')
   actorFineSummary.textContent = '人物表现微调（比例 · 瞳孔 · 暂停定格 · 角色道具 · 出汗曲线）'
   actorFine.append(actorFineSummary)
@@ -526,7 +530,6 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   }
   prevFrame?.addEventListener('click', () => stepFrame(-1))
   nextFrame?.addEventListener('click', () => stepFrame(1))
-  follow.addEventListener('change', () => transport('follow', { value: follow.checked }))
   loop.addEventListener('change', () => settings('loop', loop.checked))
   unload.addEventListener('click', () => {
     if (!operating) void changeStage('stage.unmount')
@@ -550,15 +553,17 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const roar = native && Boolean(next.nativeTimeline)
     const meni = mounted && next.sourceKind === 2 && Boolean(next.meni)
     const timeline = (roar || meni) && next.duration > 0
-    const locked = changing || (meni && next.follow)
+    const locked = changing
 
     inspector.render(next, roar && timeline, locked)
     accInspector.wrap.hidden = mounted ? !(roar && timeline) : false
 
     const name = native ? (catalogItem?.musicTitle ? `${catalogItem.musicTitle} · ${catalogItem.displayName}` : (catalogItem?.displayName ?? next.activeStageId)) :
       meni ? 'Meni Shuki Rush' : next.activeStageId?.replace(/\.(bundle|unity3d)$/i, '')
-    byId('console-stage-name').textContent = mounted ? name :
+    const stageName = byId('console-stage-name')
+    const stageTitle = mounted ? (name ?? '') :
       changing ? '正在切换舞台' : next.mountStatus === -1 ? '舞台接入失败' : '未接入舞台'
+    if (stageName.textContent !== stageTitle) stageName.textContent = stageTitle
     byId('console-stage-source').textContent = mounted
       ? [native ? '内部舞台' : '外部舞台', next.activeStageId || '', timeline ? '' : '场景已接入，暂无时间轴'].filter(Boolean).join(' · ')
       : '从舞台库选择舞台并接入摄影。'
@@ -630,7 +635,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         for (const actor of roster) {
           const label = actor.label ? `${actor.label} (${actor.id})` : `摄影角色 ${actor.id}`
           const option = new Option(label, String(actor.id))
-          option.disabled = currentCast.some((id, index) => index !== slot && id === actor.id)
+          const occupiedSlot = currentCast.indexOf(actor.id)
+          if (occupiedSlot >= 0) option.dataset.badge = `角色位 ${occupiedSlot + 1}`
           select.add(option)
         }
         select.value = String(currentCast[slot] ?? 0)
@@ -702,7 +708,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     freezeHead.checked = next.freezePausedHead !== false
     stagePupils.disabled = changing || !next.actorPresetReady
     stagePupils.checked = next.stagePupils !== false
-    actorSweat.parentElement.hidden = !next.actorSweatReady
+    actorSweat.closest('label').hidden = !next.actorSweatReady
     actorSweat.disabled = changing || !next.actorSweatReady
     actorSweat.checked = Boolean(next.actorSweatEnabled)
     actorProps.parentElement.hidden = !next.actorPropsReady
@@ -710,7 +716,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     actorProps.checked = Boolean(next.actorPropsEnabled)
 
     // Camera & Optics
-    presetCamera.disabled = changing || !next.cameraPresetReady
+    presetCamera.disabled = changing || !next.cameraPresetReady || Boolean(next.presetCameraSuspended)
     presetCamera.checked = mounted && Boolean(next.presetCameraRequested)
     nativeCameraHeight.disabled = changing || !next.cameraPresetReady
     nativeCameraHeight.checked = next.nativeCameraHeightEnabled === true
@@ -736,17 +742,14 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     }
 
     presetStatus.textContent = next.performanceError ||
-      (next.presetCameraRequested && !next.presetCameraActive ? '正在等待相机交接' :
-        next.presetActorsActive || next.presetCameraActive ? '已接管的预设跟随舞台时间轴' :
+      (next.presetActorsActive || next.presetCameraActive ? '已接管的预设跟随舞台时间轴' :
         next.actorPresetReady || next.cameraPresetReady ? '从当前摄影角色中选人，动作和镜头可分别启用。' :
         '当前舞台没有可用的演出动作或镜头预设。')
 
     // Transport
-    byId('transport-follow-row').hidden = !meni
     byId('transport-loop-row').hidden = !roar || next.loop === undefined
-    follow.checked = Boolean(next.follow)
     loop.checked = Boolean(next.loop)
-    follow.disabled = loop.disabled = changing
+    loop.disabled = changing
     position.disabled = play.disabled = locked
     if (prevFrame) prevFrame.disabled = locked
     if (nextFrame) nextFrame.disabled = locked

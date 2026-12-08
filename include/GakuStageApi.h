@@ -25,7 +25,7 @@ struct GakuStageStatusSnapshot {
     int32_t sourceKind;
     int32_t mountStatus;
     bool enabled;
-    bool followMotionClock;
+    bool followMotionClock; // Reserved for ABI compatibility.
     bool gradeEnabled;
     bool actorAmbientEnabled;
     bool contactShadowsEnabled;
@@ -40,13 +40,14 @@ struct GakuStageStatusSnapshot {
     char activeAssetKey[160];
 };
 
-// Cross-plugin service interface exposed by GakuStage.dll to GakuActors.dll / GakuMotion.dll
+// Cross-plugin service interface exposed by GakuStage.dll
 struct GakuStageServiceV1 {
     uint32_t apiVersion;
     bool (*MountNativeStage)(const char* assetKey);
     bool (*MountExternalBundle)(const char* bundlePath);
     bool (*UnmountStage)();
     bool (*GetStatus)(GakuStageStatusSnapshot* outSnapshot);
+    // Reserved for ABI compatibility. Stage owns its playback clock.
     void (*PushMotionClock)(float playbackSeconds, bool isPlaying);
 };
 

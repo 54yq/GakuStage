@@ -42,7 +42,7 @@
           <div>
             <h1>
               GakuStage
-              <span id="stage-version" class="version">v1.0.14</span>
+              <span id="stage-version" class="version">v1.1.2</span>
               <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本">检查更新</button>
               <a id="stage-update-badge" class="version-update" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener noreferrer" hidden></a>
             </h1>
@@ -50,6 +50,10 @@
           </div>
         </div>
         <div class="status-cluster">
+          <label id="stage-mute-scene-bgm-row" class="switch-row muted" title="进入摄影时自动开启，退出摄影时自动关闭；可随时手动切换">
+            <span class="switch"><input type="checkbox" id="stage-mute-scene-bgm" /><span class="switch-track"></span></span>
+            屏蔽场景背景音乐
+          </label>
           <button id="page-reload" class="btn btn-outline btn-sm btn-icon" type="button" title="刷新当前页面" aria-label="刷新当前页面">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M21 12A9 9 0 1 1 18.36 5.64" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -61,7 +65,7 @@
             <span id="top-active-text">未接入舞台</span>
           </button>
           <span id="camera-status" class="camera-status muted" role="status" hidden></span>
-          <button id="camera-toggle" class="btn btn-outline btn-sm" type="button" aria-pressed="false" aria-describedby="camera-status" disabled>自由视角</button>
+          <button id="camera-toggle" class="btn btn-outline btn-sm" type="button" aria-pressed="false" aria-describedby="camera-status" disabled>开启自由视角</button>
           <span id="host-badge" class="badge badge-muted">预览模式</span>
         </div>
       </header>
@@ -84,10 +88,6 @@
               <button class="seg-btn active" data-library="internal" type="button" aria-pressed="true">内部舞台</button>
               <button class="seg-btn" data-library="external" type="button" aria-pressed="false">外部舞台</button>
             </div>
-            <label id="stage-mute-scene-bgm-row" class="switch-row muted" title="进入摄影时自动开启，退出摄影时自动关闭；可随时手动切换">
-              <span class="switch"><input type="checkbox" id="stage-mute-scene-bgm" /><span class="switch-track"></span></span>
-              屏蔽场景背景音乐
-            </label>
           </div>
           <p id="active-stage-desc" class="notice" role="status" hidden></p>
 
@@ -168,10 +168,6 @@
                   <button id="transport-prev-frame" class="btn btn-outline btn-sm" type="button" title="后退一帧">◀ 上一帧</button>
                   <button id="transport-play" class="btn btn-sm" type="button">▶ 播放舞台</button>
                   <button id="transport-next-frame" class="btn btn-outline btn-sm" type="button" title="前进一帧">下一帧 ▶</button>
-                  <label id="transport-follow-row" class="switch-row muted" hidden>
-                    <span class="switch"><input type="checkbox" id="transport-follow" /><span class="switch-track"></span></span>
-                    跟随 Motion 曲目
-                  </label>
                   <label id="transport-loop-row" class="switch-row muted" hidden>
                     <span class="switch"><input type="checkbox" id="transport-loop" /><span class="switch-track"></span></span>
                     循环播放

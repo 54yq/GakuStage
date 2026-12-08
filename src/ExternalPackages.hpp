@@ -7,7 +7,7 @@
 
 namespace GakuStage {
 class ExternalPackages {
-    std::filesystem::path directory;
+    std::filesystem::path directory, legacyDirectory;
     GakuFileDialogService dialog{};
     uint64_t ticket = 0;
     std::string selection;
@@ -46,16 +46,19 @@ public:
     }
 
     void Init(const std::wstring& plugins, const GakuHostApi& host) {
-        directory = std::filesystem::path(plugins) / L"GakuMotion.ExternalStage";
+        directory = std::filesystem::path(plugins) / L"GakuStage.ExternalStage";
+        legacyDirectory = std::filesystem::path(plugins) / L"GakuMotion.ExternalStage";
         if (host.queryService) host.queryService(host.hostContext, GAKU_SERVICE_FILE_DIALOG,
             GAKU_SERVICE_VERSION, sizeof(dialog), &dialog);
     }
 
     std::string Snapshot() const {
         std::set<std::string> files;
-        std::error_code error;
-        for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
-            if (Supported(it->path())) files.insert(Utf8(it->path().filename()));
+        for (const auto& root : {directory, legacyDirectory}) {
+            std::error_code error;
+            for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+                if (Supported(it->path())) files.insert(Utf8(it->path().filename()));
+            }
         }
         std::string response = "{\"selection\":" + JsonString(selection) + ",\"packages\":[";
         bool first = true;
@@ -69,7 +72,8 @@ public:
 
     bool Select(const std::string& name) {
         const auto file = std::filesystem::path(std::u8string(name.begin(), name.end()));
-        if (!name.empty() && (file != file.filename() || file.has_root_path() || !Supported(directory / file))) return false;
+        if (!name.empty() && (file != file.filename() || file.has_root_path() ||
+            (!Supported(directory / file) && !Supported(legacyDirectory / file)))) return false;
         selection = name;
         return true;
     }

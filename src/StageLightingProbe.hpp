@@ -456,6 +456,8 @@ private:
     void* depthType{};
     void (*writeField)(void*, void*, void*){};
     void *depthCamera{}, *depthLease{}, *depthRestoreSetter{}, *depthActiveLease{};
+    void (*beforeStageVolume)(void*, uint32_t, void*){};
+    void* beforeStageVolumeContext{};
     bool depthLeaseActive{}, depthEnabled{true};
     float depthDistance{NAN}, depthOriginalValue{};
     uint64_t depthHookCalls{}, depthHookNanoseconds{};
@@ -475,7 +477,16 @@ private:
         const bool onUnityThread = self && GetCurrentThreadId() == self->unityThread;
         const bool measure = onUnityThread && self->depthCamera;
         const auto begin = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        if (onUnityThread) self->RestoreDepthLease();
+        if (onUnityThread) {
+            self->RestoreDepthLease();
+            if (self->beforeStageVolume && self->depthCamera && trigger) {
+                auto& il = *self->bridge;
+                auto* data = self->CameraData(self->depthCamera);
+                auto* expected = data ? il.Invoke(self->cameraTrigger, data) : nullptr;
+                if (!expected) expected = il.Invoke(self->cameraTransform, self->depthCamera);
+                if (trigger == expected) self->beforeStageVolume(self->beforeStageVolumeContext, 2, self->depthCamera);
+            }
+        }
         const auto beforeOriginal = measure ? std::chrono::steady_clock::now() : begin;
         if (original) original(manager, stack, trigger, mask, method);
         const auto afterOriginal = measure ? std::chrono::steady_clock::now() : beforeOriginal;
@@ -1332,6 +1343,13 @@ public:
         return true;
     }
 
+    bool ObserveStageVolume(void (*callback)(void*, uint32_t, void*), void* context) {
+        if (!depthCamera) return false;
+        beforeStageVolume = callback;
+        beforeStageVolumeContext = context;
+        return true;
+    }
+
     void SetStageDepth(bool enabled, float distance = NAN) {
         if (depthEnabled != enabled) depthStatus = "waiting_for_volume_blend";
         depthEnabled = enabled;
@@ -1384,6 +1402,8 @@ public:
     void DisconnectStageDepth() {
         RestoreDepthLease();
         depthCamera = nullptr;
+        beforeStageVolume = nullptr;
+        beforeStageVolumeContext = nullptr;
         depthDistance = NAN;
         depthEnabled = true;
         if (!Recording()) observer.store(nullptr, std::memory_order_release);

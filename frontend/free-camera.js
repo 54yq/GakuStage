@@ -17,13 +17,12 @@ export function attachFreeCamera(request) {
     const enabled = Boolean(state?.enabled)
     const waiting = Boolean(state?.handoffPending)
     const queued = Boolean(state?.commandQueued) || submitting
-    button.textContent = waiting ? '取消开启自由视角' : enabled ? '关闭自由视角' : '开启自由视角'
+    button.textContent = waiting ? '取消自由视角' : enabled ? '关闭自由视角' : '开启自由视角'
     button.disabled = !state?.available || queued || !(state.canEnable || enabled || waiting)
     button.setAttribute('aria-pressed', String(enabled))
     const status = error || (!state ? '正在连接相机' :
       !state.available ? state.message :
-      queued ? '正在切换自由视角…' :
-      waiting ? state.message :
+      queued || waiting ? '' :
       !state.canEnable && !enabled ? '当前场景的相机组件尚未就绪' :
       !enabled && state.message !== '自由视角未启用' && state.message !== '自由视角已关闭' ? state.message : '')
     notice.textContent = status

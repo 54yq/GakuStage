@@ -35,3 +35,4 @@ frontend/covers/
 GakuStage.Downloader.json
 .env
 .env.*
+/node_modules/

@@ -55,12 +55,23 @@ function openCustomSelect(sel, trigger) {
     item.type = 'button'
     item.className = idx === sel.selectedIndex ? 'cselect-opt selected' : 'cselect-opt'
     item.disabled = Boolean(opt.disabled)
-    item.textContent = opt.textContent
+    if (opt.dataset.badge) {
+      const label = document.createElement('span')
+      label.textContent = opt.textContent
+      const badge = document.createElement('span')
+      badge.className = 'cselect-opt-badge'
+      badge.textContent = opt.dataset.badge
+      item.append(label, badge)
+    } else {
+      item.textContent = opt.textContent
+    }
     item.addEventListener('click', event => {
       event.stopPropagation()
-      if (opt.disabled) return
+      if (sel.disabled || opt.disabled || sel.options[idx] !== opt) {
+        closeCustomSelect()
+        return
+      }
       sel.selectedIndex = idx
-      syncCustomSelect(sel)
       closeCustomSelect()
       sel.dispatchEvent(new Event('change', { bubbles: true }))
     })

@@ -212,7 +212,7 @@ export function ExternalStagePage({
                     disabled={!packages || switching || loading}
                     onClick={() => handleMountClick(preset)}
                   >
-                    {isMounted ? '卸载并还原原背景' : isMounting ? '正在接入…' : '接入当前摄影'}
+                    {isMounted ? '卸载并还原原背景' : '接入当前摄影'}
                   </button>
                 </div>
               </article>

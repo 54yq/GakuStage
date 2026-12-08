@@ -31,7 +31,7 @@
 #include "StageLetterbox.hpp"
 #include "StagePresentationFit.hpp"
 #include "NativeDirectionalLighting.hpp"
-#include "../include/GakuStageMotionInput.h"
+#include "StagePhotographyScene.hpp"
 #include "../include/GkJsonLite.hpp"
 #include <GakuActorsCamera.h>
 #include <atomic>
@@ -82,19 +82,11 @@ class NativePerformance {
         double focalClipIn{}, focalSpeed{1.};
         Vec actorFocusWorldOffset{};
     };
-    struct Handoff {
-        uint32_t abiVersion, structSize;
-        uint32_t (*request)(uint32_t);
-        uint32_t (*isReleased)();
-    } handoff{};
-    using WriteCallback = void (*)(void*, uint32_t, void*);
-    struct CameraWrites {
-        uint32_t abiVersion, structSize;
-        uint32_t (*nativeAbi)();
-        GakuStatus (*subscribe)(WriteCallback, void*);
-        GakuStatus (*unsubscribe)(WriteCallback, void*);
-        GakuStatus (*setTargets)(void*, void*, void*);
-    } cameraWrites{};
+    using CameraRenderFn = void (*)(void*, void*, void*);
+    inline static std::atomic<NativePerformance*> renderOwner{};
+    inline static CameraRenderFn originalCameraRender{};
+    GakuHookService cameraHooks{};
+    void* cameraRenderTarget{};
     struct CameraPose { Vec position; Quat rotation; float fov; };
     std::vector<Actor> actors;
     void *actorBoundsChildren{}, *actorBoundsType{}, *actorBoundsMask{}, *actorBoundsEnabled{};
@@ -289,10 +281,14 @@ class NativePerformance {
         }, true);
     }
     StagePupilControl pupilControl;
-    AuthoredScalarCurve sweat;
-    void *sweatType{}, *sweatGetComponent{}, *sweatGet{}, *sweatSet{}, *sweatTarget{};
-    float previousSweat{}, activeSweat = -1.f;
-    int sweatSlot = -1;
+    struct ActorSweat {
+        AuthoredScalarCurve curve;
+        void* target{};
+        float previous{};
+    };
+    std::array<ActorSweat, nativeActorSlots> actorSweat;
+    void *sweatType{}, *sweatGetComponent{}, *sweatGet{}, *sweatSet{};
+    float activeSweat = -1.f;
     struct PlacementLease {
         int id{};
         void* root{};
@@ -508,7 +504,6 @@ class NativePerformance {
     const char* letterboxParent = "unbound";
     unsigned letterboxNativeSurfaces{};
     unsigned probeTicks{};
-    bool handoffRequested{};
     ULONGLONG cameraDeadline{};
     StageSwingProbe swingProbe;
     StageMotionBridge motionPhysics;
@@ -566,15 +561,14 @@ class NativePerformance {
         actors.clear();
     }
 
-    void RestoreSweat(UnityIl2CppBridge& il) {
-        activeSweat = -1.f;
-        auto* target = sweatTarget ? il.gcTarget(sweatTarget) : nullptr;
+    void RestoreSweat(UnityIl2CppBridge& il, ActorSweat& slot) {
+        auto* target = slot.target ? il.gcTarget(slot.target) : nullptr;
         void* aliveArgs[]{target};
         if (target && il.ReadValue<bool>(objectAlive, nullptr, false, aliveArgs)) {
-            void* args[]{&previousSweat};
+            void* args[]{&slot.previous};
             il.InvokeSetter(sweatSet, target, args);
         }
-        Release(il, sweatTarget);
+        Release(il, slot.target);
     }
 
     static void Release(UnityIl2CppBridge& il, void*& handle) {
@@ -1804,6 +1798,28 @@ class NativePerformance {
         }
     }
 
+    static void BeforeCameraRender(void* context, void* camera, void* method) {
+        if (auto* owner = renderOwner.load(std::memory_order_acquire)) CameraWritten(owner, 2, camera);
+        if (originalCameraRender) originalCameraRender(context, camera, method);
+    }
+
+    bool ConnectCameraRender(UnityIl2CppBridge& il, const GakuHostApi& host) {
+        auto* manager = il.FindClass("UnityEngine.Rendering", "RenderPipelineManager");
+        auto* method = il.FindMethodWithParams(manager, "BeginCameraRendering", 2, "ScriptableRenderContext", "Camera");
+        if (!method) {
+            auto* pipeline = il.FindClass("UnityEngine.Rendering", "RenderPipeline");
+            method = il.FindMethodWithParams(pipeline, "BeginCameraRendering", 2, "ScriptableRenderContext", "Camera");
+        }
+        auto* address = method ? *static_cast<void**>(method) : nullptr;
+        if (!address || !host.queryService || host.queryService(host.hostContext, GAKU_SERVICE_HOOKS,
+            1, sizeof(cameraHooks), &cameraHooks) != GAKU_OK || !cameraHooks.acquire || !cameraHooks.release) return false;
+        if (cameraHooks.acquire(cameraHooks.context, address, reinterpret_cast<void*>(&BeforeCameraRender),
+            reinterpret_cast<void**>(&originalCameraRender)) != GAKU_OK) return false;
+        cameraRenderTarget = address;
+        renderOwner.store(this, std::memory_order_release);
+        return true;
+    }
+
     static void CameraWritten(void* context, uint32_t kind, void* rendered) {
         auto& self = *static_cast<NativePerformance*>(context);
         if (GetCurrentThreadId() != self.cameraThread.load(std::memory_order_acquire) || self.writingCamera ||
@@ -1925,6 +1941,7 @@ public:
     unsigned ActorPropsFailed() const { return actorProps.Failed(); }
     const char* ActorPropsStatus() const { return actorProps.Status(); }
     float ActorPropLeftHandDistance() const { return actorProps.LeftHandDistance(); }
+    float SuitcaseScale() const { return actorProps.SuitcaseScale(); }
 
     void BindActorRigMotions(UnityIl2CppBridge& il, const GakuMotion::jsonlite::Value& profile,
                              const std::vector<void*>& dependencies) {
@@ -2272,7 +2289,18 @@ public:
     }
 
     void TickActorProps(UnityIl2CppBridge& il, bool enabled, double seconds) {
-        actorProps.Tick(il, RenderCamera(il), enabled && bindingValid ? bound : std::array<int, nativeActorSlots>{}, seconds, [&](int id) {
+        std::array<NativeActorProps::Normalization, nativeActorSlots> normalizations{};
+        for (size_t slot = 0; slot < normalizations.size(); ++slot) {
+            const auto& lease = placementLeases[slot];
+            if (lease.id != bound[slot] || !lease.proportionBone || lease.proportionFactor == 1.f) continue;
+            auto* bone = il.gcTarget(lease.proportionBone);
+            if (!bone) continue;
+            const auto pivot = il.ReadValue<Vec>(getPosition, bone, {NAN, NAN, NAN});
+            if (std::all_of(pivot.begin(), pivot.end(), [](float value) { return std::isfinite(value); }))
+                normalizations[slot] = {pivot, lease.proportionPlacementOffset, lease.proportionFactor, bone};
+        }
+        actorProps.Tick(il, RenderCamera(il), enabled && bindingValid ? bound : std::array<int, nativeActorSlots>{},
+                        seconds, normalizations, [&](int id) {
             auto it = std::find_if(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == id; });
             if (it == actors.end() || !it->root) return std::pair<void*, void*>{};
             return std::pair{il.gcTarget(it->root), it->controller ? il.gcTarget(it->controller) : nullptr};
@@ -2280,27 +2308,41 @@ public:
     }
 
     float ActorSweatValue() const { return activeSweat; }
-    bool ActorSweatReady() const { return sweatSlot >= 0 && sweatType; }
+    bool ActorSweatReady() const { return sweatType != nullptr; }
 
     void TickActorSweat(UnityIl2CppBridge& il, bool enabled, double seconds) {
         if (!ActorSweatReady()) return;
-        const int id = enabled && bindingValid ? bound[sweatSlot] : 0;
-        auto actor = std::find_if(actors.begin(), actors.end(), [id](const Actor& item) { return item.id == id; });
-        auto* root = id && actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
-        auto* owner = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
-        void* componentArgs[]{il.gcTarget(sweatType)};
-        auto* current = owner && componentArgs[0] ? il.Invoke(sweatGetComponent, owner, componentArgs) : nullptr;
-        if (!sweatTarget || current != il.gcTarget(sweatTarget)) {
-            RestoreSweat(il);
-            if (!current) return;
-            previousSweat = il.ReadValue<float>(sweatGet, current, NAN);
-            if (!std::isfinite(previousSweat) || !(sweatTarget = il.gcNew(current, false))) return;
+        activeSweat = -1.f;
+        std::array<void*, nativeActorSlots> targets{};
+        for (size_t index = 0; index < actorSweat.size(); ++index) {
+            auto& slot = actorSweat[index];
+            if (!slot.curve.HasKeys()) continue;
+            const int id = enabled && bindingValid ? bound[index] : 0;
+            const auto actor = std::find_if(actors.begin(), actors.end(), [id](const Actor& item) { return item.id == id; });
+            auto* root = id && actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
+            auto* owner = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
+            void* componentArgs[]{il.gcTarget(sweatType)};
+            auto* current = owner && componentArgs[0] ? il.Invoke(sweatGetComponent, owner, componentArgs) : nullptr;
+            if (current && std::find(targets.begin(), targets.begin() + index, current) == targets.begin() + index)
+                targets[index] = current;
+            if (slot.target && targets[index] != il.gcTarget(slot.target))
+                RestoreSweat(il, slot);
         }
-        auto weight = sweat.Sample(seconds);
-        void* args[]{&weight};
-        const float observed = il.InvokeSetter(sweatSet, current, args)
-            ? il.ReadValue<float>(sweatGet, current, -1.f) : -1.f;
-        activeSweat = std::isfinite(observed) ? observed : -1.f;
+        // Release old owners before capturing any new baseline when performers change slots.
+        for (size_t index = 0; index < actorSweat.size(); ++index) {
+            auto& slot = actorSweat[index];
+            auto* current = targets[index];
+            if (!current) continue;
+            if (!slot.target) {
+                slot.previous = il.ReadValue<float>(sweatGet, current, NAN);
+                if (!std::isfinite(slot.previous) || !(slot.target = il.gcNew(current, false))) continue;
+            }
+            auto weight = slot.curve.Sample(seconds);
+            void* args[]{&weight};
+            const float observed = il.InvokeSetter(sweatSet, current, args)
+                ? il.ReadValue<float>(sweatGet, current, -1.f) : -1.f;
+            if (activeSweat < 0.f && std::isfinite(observed)) activeSweat = observed;
+        }
     }
 
     bool ActorSlotReady(size_t slot) const { return actorDirector && slot < tracks.size() && tracks[slot]; }
@@ -2925,10 +2967,12 @@ public:
         lightingProbe.Stop();
         cameraThread.store(0, std::memory_order_release);
         currentCameraValid = false;
-        if (observingWrites) {
-            cameraWrites.unsubscribe(&CameraWritten, this);
-            observingWrites = false;
+        if (cameraRenderTarget) {
+            renderOwner.store(nullptr, std::memory_order_release);
+            cameraHooks.release(cameraHooks.context, cameraRenderTarget);
+            cameraRenderTarget = nullptr;
         }
+        observingWrites = false;
         cameraBridge = nullptr;
         focusVolume.RestoreStageDepth(il);
         focusVolume.Restore(il);
@@ -2970,8 +3014,6 @@ public:
         sampledFocusDistance = 0.f;
         Release(il, cameraHandle);
         Release(il, cameraTransform);
-        if (handoffRequested && handoff.request) handoff.request(0);
-        handoffRequested = false;
         cameraDeadline = 0;
         cameraRenderWrites = 0;
         lastStageRenderFrame = -1;
@@ -2998,9 +3040,10 @@ public:
         faceProbeFrame = nullptr;
         swingProbe.Stop(il, "stage_reset");
         actorProps.Reset(il);
-        RestoreSweat(il);
+        for (auto& slot : actorSweat) RestoreSweat(il, slot);
+        actorSweat = {};
+        activeSweat = -1.f;
         Release(il, sweatType);
-        sweatSlot = -1;
         ReleaseCamera(il);
         ReleaseStageShadows(il);
         focusVolume.Clear(il);
@@ -3278,20 +3321,26 @@ public:
                 }
             }
         }
-        if (const auto* weight = profile.Find("actorSweat"); weight && weight->IsObject()) {
-            const int slot = weight->IntPath("slot", -1);
+        if (const auto* weights = profile.Find("actorSweat")) {
+            const auto loadSweat = [&](const auto& weight) {
+                const int slot = weight.IntPath("slot", -1);
+                if (slot >= 0 && slot < static_cast<int>(actorSweat.size()) &&
+                    weight.StringPath("property", "") == "_sweatWeight")
+                    actorSweat[slot].curve.Load(weight.Find("keys"));
+            };
+            if (weights->IsObject()) loadSweat(*weights);
+            if (weights->IsArray())
+                for (const auto& weight : weights->arrayItems) loadSweat(weight);
             auto* actorClass = il.FindClass("Campus.Common", "CampusActorController");
             auto* goClass = il.FindClass("UnityEngine", "GameObject");
-            if (slot >= 0 && slot < static_cast<int>(tracks.size()) && actorClass && objectAlive &&
-                weight->StringPath("property", "") == "_sweatWeight" && sweat.Load(weight->Find("keys"))) {
+            if (actorClass && goClass && objectAlive &&
+                std::any_of(actorSweat.begin(), actorSweat.end(), [](const auto& slot) { return slot.curve.HasKeys(); })) {
                 sweatGetComponent = il.FindMethodWithParams(goClass, "GetComponent", 1, "System.Type");
                 sweatGet = il.classGetMethod(actorClass, "get_SweatWeight", 0);
                 sweatSet = il.FindMethodWithParams(actorClass, "set_SweatWeight", 1, "Single");
                 if (auto* type = il.typeGetObject(il.classGetType(actorClass));
-                    type && sweatGetComponent && sweatGet && sweatSet) {
+                    type && sweatGetComponent && sweatGet && sweatSet)
                     sweatType = il.gcNew(type, false);
-                    sweatSlot = slot;
-                }
             }
         }
         const auto* manifest = profile.Find("cameraShots");
@@ -3548,7 +3597,7 @@ public:
         cameraBound = shots.size() == manifest->Size() && il.InvokeSetter(rebuild, il.gcTarget(cameraDirector), nullptr);
     }
 
-    void RefreshActors(UnityIl2CppBridge& il, const GakuStageMotionInput& input) {
+    void RefreshActors(UnityIl2CppBridge& il, const StagePhotographyInput& input) {
         if (!input.photography || !input.ownerScene) {
             CancelPhotographyPreparation(il);
             ConfigureActors(il, {});
@@ -3726,7 +3775,7 @@ public:
         std::sort(actors.begin(), actors.end(), [](const Actor& a, const Actor& b) { return a.id < b.id; });
     }
 
-    bool TickActors(UnityIl2CppBridge& il, const GakuStageMotionInput& input,
+    bool TickActors(UnityIl2CppBridge& il, const StagePhotographyInput& input,
                     const std::array<int, nativeActorSlots>& selected, double seconds, bool motionOwnsPose, bool discontinuity, bool paused, bool freezeHead, bool stagePupils,
                     const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment,
                     const std::wstring& pluginsDir) {
@@ -3976,19 +4025,6 @@ public:
             ReleaseCamera(il);
             return false;
         }
-        if (!handoffRequested) {
-            if (!host.queryService || host.queryService(host.hostContext, "gakumotion.camera-handoff",
-                1, sizeof(handoff), &handoff) != GAKU_OK || !handoff.request || !handoff.isReleased ||
-                handoff.isReleased() || !handoff.request(1)) return false;
-            handoffRequested = true;
-            cameraDeadline = GetTickCount64() + 15000;
-        }
-        if (!handoff.isReleased()) {
-            if (GetTickCount64() < cameraDeadline) return true;
-            cameraFailure = "等待 Motion 释放摄影相机超时。";
-            ReleaseCamera(il);
-            return false;
-        }
         auto* camera = stageOutput.Output(il);
         if (!camera) {
             if (!stageOutput.Create(il, il.Invoke(il.mCameraMain, nullptr))) {
@@ -4022,23 +4058,17 @@ public:
                 ReleaseCamera(il);
                 return false;
             }
-            observingWrites = false;
-            if (host.queryService &&
-                host.queryService(host.hostContext, "gakumotion.camera-render-observer/v1", 1,
-                    sizeof(cameraWrites), &cameraWrites) == GAKU_OK && cameraWrites.nativeAbi &&
-                cameraWrites.nativeAbi() && cameraWrites.subscribe && cameraWrites.unsubscribe &&
-                cameraWrites.setTargets && cameraWrites.subscribe(&CameraWritten, this) == GAKU_OK) {
-                if (cameraWrites.setTargets(this, transform, camera) == GAKU_OK) {
-                    observingWrites = true;
-                } else {
-                    cameraWrites.unsubscribe(&CameraWritten, this);
-                }
-            }
             host.queryService(host.hostContext, GAKU_SERVICE_LOG, 1, sizeof(cameraLog), &cameraLog);
             cameraDeadline = GetTickCount64() + 3000;
             cameraBridge = &il;
             cameraThread.store(GetCurrentThreadId(), std::memory_order_release);
             lightingProbe.ConnectStageDepth(il, host, camera);
+            observingWrites = ConnectCameraRender(il, host) || lightingProbe.ObserveStageVolume(&CameraWritten, this);
+            if (!observingWrites) {
+                cameraFailure = "无法订阅摄影相机渲染，已交还摄影相机。";
+                ReleaseCamera(il);
+                return false;
+            }
             if (!stageOutput.Show(il)) {
                 cameraFailure = "舞台出画相机启动失败，已交还摄影相机。";
                 ReleaseCamera(il);

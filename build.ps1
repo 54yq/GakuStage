@@ -12,10 +12,13 @@ if ([string]::IsNullOrWhiteSpace($ActorsInclude)) {
     $ActorsInclude = [IO.Path]::GetFullPath((Join-Path $repo '../../../GakuActors/include'))
 }
 if ([string]::IsNullOrWhiteSpace($BridgeInclude)) {
-    $BridgeInclude = [IO.Path]::GetFullPath((Join-Path $repo '../../06_分支和发布准备/GakuMotion-20261126-发布校验/tools/GakuBurstBridge/include'))
+    $BridgeInclude = [IO.Path]::GetFullPath((Join-Path $repo 'include/burst-bridge'))
 }
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
     $OutputRoot = Join-Path $repo 'build'
+}
+if (-not [IO.Path]::IsPathRooted($OutputRoot)) {
+    $OutputRoot = Join-Path $repo $OutputRoot
 }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
 

@@ -21,6 +21,7 @@ let download = null
 let category = 'ALL'
 let activeStageId = ''
 const selectedVersions = new Map()
+const selectedCovers = new Map()
 let performanceVersions = {}
 let pendingStageId = ''
 let busy = false
@@ -202,7 +203,7 @@ async function downloadStage(item) {
   }
 }
 
-function applyCardCovers(item, ch, backdrop, jacket, palette, primaryTitle) {
+function applyCardCovers(item, ch, backdrop, jacket, palette, primaryTitle, sharedJacket = false) {
   backdrop.style.backgroundImage = ch
     ? `url('./covers/${item.id}_${ch}_live.webp'), url('./covers/${item.id}_live.webp'), ${palette.live}`
     : `url('./covers/${item.id}_live.webp'), ${palette.live}`
@@ -212,7 +213,7 @@ function applyCardCovers(item, ch, backdrop, jacket, palette, primaryTitle) {
     const img = document.createElement('img')
     img.alt = primaryTitle
     img.loading = 'lazy'
-    if (ch) {
+    if (ch && !sharedJacket) {
       img.src = `./covers/${item.id}_${ch}_jacket.webp`
       img.onerror = () => {
         img.onerror = () => img.remove()
@@ -278,7 +279,12 @@ function renderStages() {
     jacket.className = item.musicId ? 'jacket-thumb' : 'jacket-thumb fallback'
     jacket.style.background = palette.jacket
     const coverCharacter = vocalCoverCharacter(activeVersion, isMounted ? lastStatus?.performanceSinger : '')
-    applyCardCovers(item, coverCharacter, backdrop, jacket, palette, primaryTitle)
+    const coverOptions = item.coverOptions ?? []
+    const renderCover = () => {
+      const cover = coverOptions.length > 1 ? (selectedCovers.get(item.id) ?? '') : coverCharacter
+      applyCardCovers(item, cover, backdrop, jacket, palette, primaryTitle, coverOptions.length > 1)
+    }
+    renderCover()
 
     const titles = document.createElement('div')
     titles.className = 'cover-titles'
@@ -319,7 +325,7 @@ function renderStages() {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = isMounted ? 'btn btn-mount mounted' : 'btn btn-mount'
-    button.textContent = isPending ? (isMounted ? '正在卸载…' : '正在接入…')
+    button.textContent = isPending ? (isMounted ? '正在卸载…' : '接入当前摄影')
       : isMounted ? '卸载并还原原背景'
       : progress
       ? (progress.total ? `正在准备 ${progress.done}/${progress.total}` : '正在准备…')
@@ -335,6 +341,19 @@ function renderStages() {
 
     body.append(key)
     if (versionPicker) body.append(versionPicker)
+    if (coverOptions.length > 1) {
+      const picker = document.createElement('label')
+      picker.className = 'stage-option'
+      const select = document.createElement('select')
+      for (const cover of coverOptions) select.add(new Option(cover.label, cover.id))
+      select.value = selectedCovers.get(item.id) ?? ''
+      select.addEventListener('change', () => {
+        selectedCovers.set(item.id, select.value)
+        renderCover()
+      })
+      picker.append('封面', select)
+      body.append(picker)
+    }
     body.append(button)
     card.append(hero, body)
     list.append(card)
@@ -488,7 +507,7 @@ let checkResetTimer = 0
 async function checkLatestRelease(manual = false) {
   const verEl = document.getElementById('stage-version')
   const checkBtn = document.getElementById('stage-check-update')
-  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.14'
+  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.21'
   if (manual && checkBtn) {
     window.clearTimeout(checkResetTimer)
     checkBtn.disabled = true

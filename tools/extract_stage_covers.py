@@ -55,7 +55,21 @@ def match_stage_covers(stage, rows):
                 break
 
     live = None
-    if short_no_inst.startswith("all-"):
+    unit = re.fullmatch(r"tln_live_unit-(\d+)", stage.get("timelineAssetKey", ""))
+    if unit:
+        number = unit[1]
+        if jacket is None:
+            matches = sorted(name for name in rows if re.fullmatch(
+                rf"img_general_music_jacket_unit-[a-z0-9]+-{number}", name
+            ))
+            if len(matches) == 1:
+                jacket = rows[matches[0]]
+        previews = sorted(name for name in rows if re.fullmatch(
+            rf"img_general_live_music-unit-[a-z0-9]+-{number}_true-end", name
+        ))
+        if previews:
+            live = rows[previews[0]]
+    elif short_no_inst.startswith("all-"):
         num = short_no_inst.split("-")[-1]
         for name, row in rows.items():
             if name.startswith("img_general_live_music-all-") and (
@@ -114,6 +128,12 @@ def main():
             tasks.append((jacket, OUT_DIR / f"{s['id']}_jacket.webp"))
         if live:
             tasks.append((live, OUT_DIR / f"{s['id']}_live.webp"))
+        for cover in s.get("coverOptions", ()):
+            character = cover["id"]
+            if character:
+                number = s["timelineAssetKey"].rsplit("-", 1)[-1]
+                row = rows[f"img_general_live_music-unit-{character}-{number}_true-end"]
+                tasks.append((row, OUT_DIR / f"{s['id']}_{character}_live.webp"))
         # Per-character covers for all-member songs (for vocal switching)
         mid = (s.get("musicId") or "").replace("music-", "").replace("-inst", "")
         if mid.startswith("all-"):

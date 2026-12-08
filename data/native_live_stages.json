@@ -1,5 +1,5 @@
 {
-  "count": 72,
+  "count": 73,
   "stages": [
     {
       "id": "env_3d_live_all001-00-noon",
@@ -339,9 +339,9 @@
     },
     {
       "id": "env_3d_live_fktn001-00-noon",
-      "displayName": "藤田ことね #001 舞台（白天）",
+      "displayName": "藤田琴音 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：藤田ことね 曲目 001",
+      "association": "关联：藤田琴音 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 3988182,
       "dependencyCount": 19,
@@ -351,9 +351,9 @@
     },
     {
       "id": "env_3d_live_fktn002-00-noon",
-      "displayName": "藤田ことね #002 舞台（白天）",
+      "displayName": "藤田琴音 #002 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：藤田ことね 曲目 002",
+      "association": "关联：藤田琴音 曲目 002",
       "timeOfDay": "白天",
       "sizeBytes": 6020418,
       "dependencyCount": 14,
@@ -363,9 +363,9 @@
     },
     {
       "id": "env_3d_live_fktn004-00-noon",
-      "displayName": "藤田ことね #004 舞台（白天）",
+      "displayName": "藤田琴音 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：藤田ことね 曲目 004",
+      "association": "关联：藤田琴音 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 4033085,
       "dependencyCount": 20,
@@ -387,21 +387,21 @@
     },
     {
       "id": "env_3d_live_hkne001-00-noon",
-      "displayName": "初音ミク #001 舞台（白天）",
+      "displayName": "冰渡香名江 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：初音ミク 曲目 001",
+      "association": "关联：冰渡香名江 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 5170127,
       "dependencyCount": 9,
-      "musicId": "",
-      "musicTitle": "",
+      "musicId": "music-char-hkne-001",
+      "musicTitle": "メタモルフォーゼ",
       "timelineAssetKey": "tln_live_hkne-001"
     },
     {
       "id": "env_3d_live_hmsz001-00-noon",
-      "displayName": "秦谷美鈴 #001 舞台（白天）",
+      "displayName": "秦谷美铃 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：秦谷美鈴 曲目 001",
+      "association": "关联：秦谷美铃 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 3590222,
       "dependencyCount": 14,
@@ -411,9 +411,9 @@
     },
     {
       "id": "env_3d_live_hmsz002-00-night",
-      "displayName": "秦谷美鈴 #002 舞台（夜晚）",
+      "displayName": "秦谷美铃 #002 舞台（夜晚）",
       "category": "角色个人曲舞台",
-      "association": "关联：秦谷美鈴 曲目 002",
+      "association": "关联：秦谷美铃 曲目 002",
       "timeOfDay": "夜晚",
       "sizeBytes": 6665392,
       "dependencyCount": 15,
@@ -423,9 +423,9 @@
     },
     {
       "id": "env_3d_live_hmsz004-00-noon",
-      "displayName": "秦谷美鈴 #004 舞台（白天）",
+      "displayName": "秦谷美铃 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：秦谷美鈴 曲目 004",
+      "association": "关联：秦谷美铃 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 2957194,
       "dependencyCount": 14,
@@ -435,9 +435,9 @@
     },
     {
       "id": "env_3d_live_hrnm001-00-noon",
-      "displayName": "姫崎莉波 #001 舞台（白天）",
+      "displayName": "姬崎莉波 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：姫崎莉波 曲目 001",
+      "association": "关联：姬崎莉波 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 4169246,
       "dependencyCount": 9,
@@ -447,9 +447,9 @@
     },
     {
       "id": "env_3d_live_hrnm002-00-evening",
-      "displayName": "姫崎莉波 #002 舞台（黄昏）",
+      "displayName": "姬崎莉波 #002 舞台（黄昏）",
       "category": "角色个人曲舞台",
-      "association": "关联：姫崎莉波 曲目 002",
+      "association": "关联：姬崎莉波 曲目 002",
       "timeOfDay": "黄昏",
       "sizeBytes": 7773949,
       "dependencyCount": 14,
@@ -459,9 +459,9 @@
     },
     {
       "id": "env_3d_live_hrnm004-00-noon",
-      "displayName": "姫崎莉波 #004 舞台（白天）",
+      "displayName": "姬崎莉波 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：姫崎莉波 曲目 004",
+      "association": "关联：姬崎莉波 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 4227427,
       "dependencyCount": 13,
@@ -591,9 +591,9 @@
     },
     {
       "id": "env_3d_live_kcna001-00-noon",
-      "displayName": "倉本千奈 #001 舞台（白天）",
+      "displayName": "仓本千奈 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：倉本千奈 曲目 001",
+      "association": "关联：仓本千奈 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 13811667,
       "dependencyCount": 8,
@@ -603,9 +603,9 @@
     },
     {
       "id": "env_3d_live_kcna002-00-noon",
-      "displayName": "倉本千奈 #002 舞台（白天）",
+      "displayName": "仓本千奈 #002 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：倉本千奈 曲目 002",
+      "association": "关联：仓本千奈 曲目 002",
       "timeOfDay": "白天",
       "sizeBytes": 7856022,
       "dependencyCount": 14,
@@ -615,9 +615,9 @@
     },
     {
       "id": "env_3d_live_kcna004-00-noon",
-      "displayName": "倉本千奈 #004 舞台（白天）",
+      "displayName": "仓本千奈 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：倉本千奈 曲目 004",
+      "association": "关联：仓本千奈 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 14067612,
       "dependencyCount": 10,
@@ -627,9 +627,9 @@
     },
     {
       "id": "env_3d_live_kllj001-00-noon",
-      "displayName": "葛城リーリヤ #001 舞台（白天）",
+      "displayName": "葛城莉莉娅 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：葛城リーリヤ 曲目 001",
+      "association": "关联：葛城莉莉娅 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 3283536,
       "dependencyCount": 8,
@@ -639,9 +639,9 @@
     },
     {
       "id": "env_3d_live_kllj002-00-night",
-      "displayName": "葛城リーリヤ #002 舞台（夜晚）",
+      "displayName": "葛城莉莉娅 #002 舞台（夜晚）",
       "category": "角色个人曲舞台",
-      "association": "关联：葛城リーリヤ 曲目 002",
+      "association": "关联：葛城莉莉娅 曲目 002",
       "timeOfDay": "夜晚",
       "sizeBytes": 6369762,
       "dependencyCount": 15,
@@ -651,9 +651,9 @@
     },
     {
       "id": "env_3d_live_kllj004-00-noon",
-      "displayName": "葛城リーリヤ #004 舞台（白天）",
+      "displayName": "葛城莉莉娅 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：葛城リーリヤ 曲目 004",
+      "association": "关联：葛城莉莉娅 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 3255677,
       "dependencyCount": 9,
@@ -687,9 +687,9 @@
     },
     {
       "id": "env_3d_live_shro001-00-noon",
-      "displayName": "篠澤広 #001 舞台（白天）",
+      "displayName": "筱泽广 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：篠澤広 曲目 001",
+      "association": "关联：筱泽广 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 12407899,
       "dependencyCount": 8,
@@ -699,9 +699,9 @@
     },
     {
       "id": "env_3d_live_shro002-00-night",
-      "displayName": "篠澤広 #002 舞台（夜晚）",
+      "displayName": "筱泽广 #002 舞台（夜晚）",
       "category": "角色个人曲舞台",
-      "association": "关联：篠澤広 曲目 002",
+      "association": "关联：筱泽广 曲目 002",
       "timeOfDay": "夜晚",
       "sizeBytes": 6261922,
       "dependencyCount": 15,
@@ -711,9 +711,9 @@
     },
     {
       "id": "env_3d_live_shro004-00-noon",
-      "displayName": "篠澤広 #004 舞台（白天）",
+      "displayName": "筱泽广 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：篠澤広 曲目 004",
+      "association": "关联：筱泽广 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 12312190,
       "dependencyCount": 10,
@@ -723,9 +723,9 @@
     },
     {
       "id": "env_3d_live_shro006-00-noon",
-      "displayName": "篠澤広 #006 舞台（白天）",
+      "displayName": "筱泽广 #006 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：篠澤広 曲目 006",
+      "association": "关联：筱泽广 曲目 006",
       "timeOfDay": "白天",
       "sizeBytes": 5639894,
       "dependencyCount": 9,
@@ -735,9 +735,9 @@
     },
     {
       "id": "env_3d_live_ssmk001-00-noon",
-      "displayName": "紫雲清夏 #001 舞台（白天）",
+      "displayName": "紫云清夏 #001 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：紫雲清夏 曲目 001",
+      "association": "关联：紫云清夏 曲目 001",
       "timeOfDay": "白天",
       "sizeBytes": 3897799,
       "dependencyCount": 14,
@@ -747,9 +747,9 @@
     },
     {
       "id": "env_3d_live_ssmk002-00-night",
-      "displayName": "紫雲清夏 #002 舞台（夜晚）",
+      "displayName": "紫云清夏 #002 舞台（夜晚）",
       "category": "角色个人曲舞台",
-      "association": "关联：紫雲清夏 曲目 002",
+      "association": "关联：紫云清夏 曲目 002",
       "timeOfDay": "夜晚",
       "sizeBytes": 6523650,
       "dependencyCount": 15,
@@ -759,9 +759,9 @@
     },
     {
       "id": "env_3d_live_ssmk004-00-noon",
-      "displayName": "紫雲清夏 #004 舞台（白天）",
+      "displayName": "紫云清夏 #004 舞台（白天）",
       "category": "角色个人曲舞台",
-      "association": "关联：紫雲清夏 曲目 004",
+      "association": "关联：紫云清夏 曲目 004",
       "timeOfDay": "白天",
       "sizeBytes": 3902958,
       "dependencyCount": 15,
@@ -815,7 +815,21 @@
       "dependencyCount": 20,
       "musicId": "music-unit-reiris-001",
       "musicTitle": "雨后的鸢尾花",
-      "timelineAssetKey": "tln_live_unit-001"
+      "timelineAssetKey": "tln_live_unit-001",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "藤田琴音"
+        },
+        {
+          "id": "hski",
+          "label": "花海咲季"
+        },
+        {
+          "id": "ttmr",
+          "label": "月村手毬"
+        }
+      ]
     },
     {
       "id": "env_3d_live_unit002-00-night",
@@ -827,7 +841,21 @@
       "dependencyCount": 20,
       "musicId": "music-unit-begrazia-002",
       "musicTitle": "Star-mine",
-      "timelineAssetKey": "tln_live_unit-002"
+      "timelineAssetKey": "tln_live_unit-002",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "秦谷美铃"
+        },
+        {
+          "id": "hume",
+          "label": "花海佑芽"
+        },
+        {
+          "id": "jsna",
+          "label": "十王星南"
+        }
+      ]
     },
     {
       "id": "env_3d_live_unit003-00-noon",
@@ -839,7 +867,17 @@
       "dependencyCount": 10,
       "musicId": "music-unit-kcnashro-003",
       "musicTitle": "未知万千 广阔无限",
-      "timelineAssetKey": "tln_live_unit-003"
+      "timelineAssetKey": "tln_live_unit-003",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "仓本千奈"
+        },
+        {
+          "id": "shro",
+          "label": "筱泽广"
+        }
+      ]
     },
     {
       "id": "env_3d_live_unit004-00-noon",
@@ -851,7 +889,17 @@
       "dependencyCount": 11,
       "musicId": "music-unit-amaohrnm-004",
       "musicTitle": "SUGAR FLAVOR",
-      "timelineAssetKey": "tln_live_unit-004"
+      "timelineAssetKey": "tln_live_unit-004",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "有村麻央"
+        },
+        {
+          "id": "hrnm",
+          "label": "姬崎莉波"
+        }
+      ]
     },
     {
       "id": "env_3d_live_unit005-00-noon",
@@ -863,7 +911,39 @@
       "dependencyCount": 10,
       "musicId": "music-unit-klljssmk-005",
       "musicTitle": "怦然心动",
-      "timelineAssetKey": "tln_live_unit-005"
+      "timelineAssetKey": "tln_live_unit-005",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "葛城莉莉娅"
+        },
+        {
+          "id": "ssmk",
+          "label": "紫云清夏"
+        }
+      ]
+    },
+    {
+      "id": "env_3d_live_unit006-00-noon",
+      "displayName": "乖轟 双人 Live #006",
+      "category": "组合 Live 舞台",
+      "association": "乖轟（有村麻央、雨夜燕）",
+      "timeOfDay": "白天",
+      "sizeBytes": 6968153,
+      "dependencyCount": 11,
+      "musicId": "music-unit-006-unit",
+      "musicTitle": "アンバランス",
+      "timelineAssetKey": "tln_live_unit-006",
+      "coverOptions": [
+        {
+          "id": "",
+          "label": "有村麻央"
+        },
+        {
+          "id": "atbm",
+          "label": "雨夜燕"
+        }
+      ]
     }
   ]
 }
