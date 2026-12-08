@@ -107,6 +107,7 @@ public:
     void Clear(UnityIl2CppBridge& il) {
         for (auto& pose : poses) Release(il, pose);
     }
+    void ClearSlot(UnityIl2CppBridge& il, size_t slot) { Release(il, poses[slot]); }
 
     unsigned Count() const {
         return static_cast<unsigned>(std::count_if(poses.begin(), poses.end(), [](const Pose& p) {

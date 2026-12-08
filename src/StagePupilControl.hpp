@@ -89,6 +89,7 @@ public:
     void Clear(UnityIl2CppBridge& il) {
         for (auto& pose : poses) ReleasePose(il, pose);
     }
+    void ClearSlot(UnityIl2CppBridge& il, size_t slot) { ReleasePose(il, poses[slot]); }
     void Reset(UnityIl2CppBridge& il) { Clear(il); lateWrites = 0; maxLateDegrees = 0.f; }
     unsigned LateWrites() const { return lateWrites; }
     float MaxLateDegrees() const { return maxLateDegrees; }

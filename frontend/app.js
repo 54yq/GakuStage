@@ -3,7 +3,6 @@ import { createStageConsole, vocalCoverCharacter } from './stage-console.js'
 import { enhanceSelects } from './custom-select.js'
 
 const search = document.getElementById('stage-search')
-const onlyReady = document.getElementById('stage-only-ready')
 const showAssetId = document.getElementById('stage-show-asset-id')
 const locateActive = document.getElementById('stage-locate-active')
 const muteSceneBgm = document.getElementById('stage-mute-scene-bgm')
@@ -229,10 +228,8 @@ function applyCardCovers(item, ch, backdrop, jacket, palette, primaryTitle, shar
 
 function renderStages() {
   const needle = search.value.trim().toLowerCase()
-  const filterReady = Boolean(onlyReady?.checked)
   const filtered = stages.filter(item =>
     (category === 'ALL' || item.category === category) &&
-    (!filterReady || (available?.has(item.id) ?? false)) &&
     [item.displayName, item.id, item.association, item.musicTitle, item.musicId].some(value => value?.toLowerCase().includes(needle)),
   )
   const mounted = stages.find(item => item.id === activeStageId)
@@ -270,7 +267,7 @@ function renderStages() {
     todBadge.textContent = item.timeOfDay || '舞台'
     const stateBadge = document.createElement('span')
     stateBadge.className = isMounted ? 'mini-tag mounted' : prepared ? 'mini-tag ready' : 'mini-tag'
-    stateBadge.textContent = isMounted ? '已接入' : prepared ? '已就绪' : '需下载'
+    stateBadge.textContent = item.referenceOnly ? '待核对版本' : isMounted ? '已接入' : prepared ? '已就绪' : '需下载'
     badges.append(todBadge, stateBadge)
 
     const fg = document.createElement('div')
@@ -354,7 +351,7 @@ function renderStages() {
       picker.append('封面', select)
       body.append(picker)
     }
-    body.append(button)
+    if (!item.referenceOnly) body.append(button)
     card.append(hero, body)
     list.append(card)
   }
@@ -392,7 +389,6 @@ document.querySelectorAll('[data-library]').forEach(tab => {
 })
 if (webview) document.getElementById('host-badge').hidden = true
 search.addEventListener('input', renderStages)
-onlyReady?.addEventListener('change', renderStages)
 showAssetId?.addEventListener('change', () => {
   list.classList.toggle('show-asset-ids', showAssetId.checked)
 })
@@ -439,7 +435,9 @@ fetch('./native_live_stages.json').then(response => {
     'cnt-all': 'ALL',
     'cnt-all-live': '全员 Live 舞台',
     'cnt-solo': '角色个人曲舞台',
-    'cnt-common': '通用/活动 Live 舞台',
+    'cnt-unit': '组合曲舞台',
+    'cnt-standalone': '独立舞台',
+    'cnt-ending': '结局舞台',
   })) {
     document.getElementById(id).textContent = String(name === 'ALL' ? stages.length : stages.filter(item => item.category === name).length)
   }

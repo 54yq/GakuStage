@@ -1,4 +1,8 @@
 {
+  "env_3d_live_courtyard-00-00-noon": {
+    "timeline": "tln_live_cmmn_all-001-normal-001",
+    "audioResource": "sud_music_live_all-001-ssmk_normal-001"
+  },
   "env_3d_live_all001-00-noon": {
     "audioResource": "sud_music_live_all-001-ttmr_true-001",
     "fetchMissing": true,

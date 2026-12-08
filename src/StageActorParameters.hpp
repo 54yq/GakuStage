@@ -175,7 +175,13 @@ inline std::string ReadScalars(const Reflection& reflect, void* component, std::
 // Run from the Unity thread against the actor roster held by Stage. These
 // values describe the model components and sampled transforms. They do not
 // include the transient Scene/Actor Swing force values inside AnimationStream.
-inline std::string ReadStageActorParameters(UnityIl2CppBridge& il, void* controller, void* animation, void* rootTransform = nullptr) {
+struct StageSkeletonProbe {
+    size_t offset{};
+    size_t limit{};
+};
+
+inline std::string ReadStageActorParameters(UnityIl2CppBridge& il, void* controller, void* animation,
+                                            void* rootTransform = nullptr, const StageSkeletonProbe* skeleton = nullptr) {
     using namespace actor_parameter_probe;
     if (!controller || !il.ready) return "null";
     Reflection reflect;
@@ -341,6 +347,63 @@ inline std::string ReadStageActorParameters(UnityIl2CppBridge& il, void* control
         }
         il.gcFree(transformPin);
     }
-    return json + "]}";
+    json += ']';
+    if (skeleton) {
+        includeInactive = true;
+        auto* hierarchy = children(findChildren, "UnityEngine", "Transform");
+        auto* pin = hierarchy ? il.gcNew(hierarchy, true) : nullptr;
+        const auto count = pin ? il.arrayLength(hierarchy) : 0;
+        const auto getParent = transform ? il.classGetMethod(transform, "get_parent", 0) : nullptr;
+        const auto getLocalScale = transform ? il.classGetMethod(transform, "get_localScale", 0) : nullptr;
+        const auto getId = objectClass ? il.classGetMethod(objectClass, "GetInstanceID", 0) : nullptr;
+        const auto id = [&](void* node) {
+            return node && getId ? std::to_string(il.ReadValue<int>(getId, node)) : std::string("null");
+        };
+        const auto pose = [&](void* node, const std::wstring& name) {
+            return std::string(R"({"name":)") + Text(name) + R"(,"id":)" + id(node) +
+                R"(,"parentId":)" + id(getParent ? il.Invoke(getParent, node) : nullptr) +
+                R"(,"localPosition":)" + ReadVector<3>(il, getLocalPosition, node) +
+                R"(,"localRotation":)" + ReadVector<4>(il, getLocalRotation, node) +
+                R"(,"localScale":)" + ReadVector<3>(il, getLocalScale, node) +
+                R"(,"worldPosition":)" + ReadVector<3>(il, getWorldPosition, node) +
+                R"(,"worldRotation":)" + ReadVector<4>(il, getWorldRotation, node) +
+                R"(,"worldScale":)" + ReadVector<3>(il, getWorldScale, node) + '}';
+        };
+        const auto offset = std::min<size_t>(skeleton->offset, count);
+        const auto end = std::min<size_t>(offset + skeleton->limit, count);
+        std::string page, targets;
+        if (pin) {
+            auto** items = reinterpret_cast<void**>(static_cast<char*>(hierarchy) + 32);
+            for (size_t i = 0; i < count; ++i) {
+                auto* node = items[i];
+                if (!node) continue;
+                const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, node));
+                const bool target = name.starts_with(L"IKGoal_") || name.starts_with(L"FieldConstraint_") ||
+                    name == L"LeftHand1_I" || name == L"RightHand1_I";
+                const bool onPage = i >= offset && i < end;
+                if (!target && !onPage) continue;
+                const auto entry = pose(node, name);
+                if (target) {
+                    if (!targets.empty()) targets += ',';
+                    targets += entry;
+                }
+                if (onPage) {
+                    if (!page.empty()) page += ',';
+                    page += entry;
+                }
+            }
+            il.gcFree(pin);
+        }
+        json += R"(,"skeleton":{"transformCount":)" + (pin ? std::to_string(count) : "null") +
+            R"(,"offset":)" + std::to_string(offset) + R"(,"nextOffset":)" +
+            (skeleton->limit && end < count ? std::to_string(end) : "null") +
+            R"(,"nodes":[)" + page + R"(],"ikAndConstraintNodes":[)" + targets + "]}";
+        json += R"(,"humanoidArmBoneIds":{"leftShoulder":)" + id(bone(11)) +
+            R"(,"rightShoulder":)" + id(bone(12)) + R"(,"leftUpperArm":)" + id(bone(13)) +
+            R"(,"rightUpperArm":)" + id(bone(14)) + R"(,"leftLowerArm":)" + id(bone(15)) +
+            R"(,"rightLowerArm":)" + id(bone(16)) + R"(,"leftHand":)" + id(bone(17)) +
+            R"(,"rightHand":)" + id(bone(18)) + '}';
+    }
+    return json + '}';
 }
 }

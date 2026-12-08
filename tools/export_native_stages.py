@@ -42,6 +42,10 @@ PLACE_MAP = {
     "park": "公园舞台",
 }
 
+STANDALONE_STAGES = {"env_3d_live_hifstage-00-00-noon"}
+ENDING_VENUES = {"courtyard", "rooftop", "schoolgarden"}
+ENDING_DANCEROOM = "env_3d_adv_danceroom-00-00-noon"
+
 TIME_MAP = {"noon": "白天", "evening": "黄昏", "night": "夜晚"}
 
 
@@ -96,15 +100,19 @@ def main() -> None:
             assoc = f"关联：{who} 曲目 {num}"
         elif match and match.group(1) == "unit":
             num = match.group(2)
-            category = "通用/活动 Live 舞台"
+            category = "组合曲舞台"
             display = f"组合曲 #{num} 舞台（{time_tag}）"
             assoc = f"关联：组合曲 {num}"
         else:
             place = PLACE_MAP.get(parts[0], parts[0])
             variant = parts[1] if len(parts) > 2 else "00"
-            category = "通用/活动 Live 舞台"
+            category = "独立舞台"
             display = f"{place} {variant}（{time_tag}）"
             assoc = f"关联：通用场景 {parts[0]}"
+
+        if name in STANDALONE_STAGES:
+            category = "独立舞台"
+            assoc = "独立舞台 · 灯光与角色动作"
 
         stages.append(
             {
@@ -121,6 +129,17 @@ def main() -> None:
             }
         )
 
+    for stage in stages:
+        venue = stage["id"].removeprefix("env_3d_live_").split("-", 1)[0]
+        if venue in ENDING_VENUES:
+            stage["category"] = "结局舞台"
+    size, deps_raw = cur.execute("SELECT size, dependencies FROM entries WHERE name = ?", (ENDING_DANCEROOM,)).fetchone()
+    stages.append({
+        "id": ENDING_DANCEROOM, "displayName": "舞蹈训练室（白天）", "category": "结局舞台",
+        "association": "摄影场景 · 待核对结局版本", "timeOfDay": "白天",
+        "sizeBytes": size, "dependencyCount": len(json.loads(deps_raw or "[]")),
+        "musicId": "", "musicTitle": "", "timelineAssetKey": "", "referenceOnly": True,
+    })
     content = json.dumps({"count": len(stages), "stages": stages}, ensure_ascii=False, indent=2) + "\n"
     for output in (Path(OUT_PATH), Path(__file__).resolve().parents[1] / "frontend/native_live_stages.json"):
         output.parent.mkdir(parents=True, exist_ok=True)

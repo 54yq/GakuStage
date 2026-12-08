@@ -2,6 +2,7 @@
 #include "UnityStageRuntime.hpp"
 #include "GkJsonLite.hpp"
 #include "ActorLayout.hpp"
+#include "StageActorParameters.hpp"
 #include <optional>
 
 namespace GakuStage {
@@ -412,6 +413,62 @@ private:
 
 public:
     size_t Ready() const { return props.size(); }
+    bool SlotReady(size_t slot) const {
+        return std::any_of(props.begin(), props.end(), [&](const Prop& prop) {
+            return prop.slot == static_cast<int>(slot);
+        });
+    }
+    std::string InspectSlot(UnityIl2CppBridge& il, size_t slot) const {
+        using actor_parameter_probe::ReadVector;
+        const auto rotation = transformClass ? il.classGetMethod(transformClass, "get_rotation", 0) : nullptr;
+        const auto scale = transformClass ? il.classGetMethod(transformClass, "get_lossyScale", 0) : nullptr;
+        const auto module = GetModuleHandleW(L"GameAssembly.dll");
+        const auto readField = module ? reinterpret_cast<void(*)(void*, void*, void*)>(
+            GetProcAddress(module, "il2cpp_field_get_value")) : nullptr;
+        const auto object = [&](void* handle) { return handle ? il.gcTarget(handle) : nullptr; };
+        const auto vectorField = [&](void* instance, void* field) -> std::string {
+            if (!readField || !instance || !field) return "null";
+            Vec3 value{};
+            readField(instance, field, value.data());
+            return '[' + actor_parameter_probe::Number(value[0]) + ',' +
+                actor_parameter_probe::Number(value[1]) + ',' + actor_parameter_probe::Number(value[2]) + ']';
+        };
+        const auto pose = [&](void* node) -> std::string {
+            if (!node) return "null";
+            return R"({"worldPosition":)" + ReadVector<3>(il, getPosition, node) +
+                R"(,"worldRotation":)" + ReadVector<4>(il, rotation, node) +
+                R"(,"worldScale":)" + ReadVector<3>(il, scale, node) + '}';
+        };
+        std::string json = "[";
+        for (const auto& prop : props) {
+            if (prop.slot != static_cast<int>(slot)) continue;
+            for (const auto& target : prop.targets) {
+                if (json.size() > 1) json += ',';
+                auto* constraint = object(target.constraint);
+                json += R"({"branch":)" + ExternalPackages::JsonString(prop.branch) +
+                    R"(,"path":)" + ExternalPackages::JsonString(target.path) +
+                    R"(,"visible":)" + (prop.visible ? "true" : "false") +
+                    R"(,"propTransform":)" + pose(object(target.propTransform)) +
+                    R"(,"fieldAnchor":)" + pose(object(prop.fieldTarget)) +
+                    R"(,"fieldWeights":)" + vectorField(constraint, fieldConstraintWeight) +
+                    R"(,"sources":[)";
+                if (target.sampledClip < target.clips.size()) {
+                    const auto& clip = target.clips[target.sampledClip];
+                    for (size_t i = 0; i < clip.bones.size(); ++i) {
+                        if (i) json += ',';
+                        auto* source = constraint && readObject && sourceFields[i] ?
+                            readObject(sourceFields[i], constraint) : nullptr;
+                        json += R"({"bone":)" + ExternalPackages::JsonString(clip.bones[i].utf8) +
+                            R"(,"pose":)" + pose(source) +
+                            R"(,"weights":)" + vectorField(constraint, weightFields[i]) + '}';
+                    }
+                }
+                json += "]}";
+            }
+        }
+        return json + ']';
+    }
+
     float SuitcaseScale() const { return suitcaseScale; }
     unsigned Sampled() const { return sampledCount; }
     unsigned Failed() const { return failedCount + sourceCount - static_cast<unsigned>(props.size()); }

@@ -42,7 +42,7 @@
           <div>
             <h1>
               GakuStage
-              <span id="stage-version" class="version">v1.1.2</span>
+              <span id="stage-version" class="version">v1.1.5</span>
               <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本">检查更新</button>
               <a id="stage-update-badge" class="version-update" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener noreferrer" hidden></a>
             </h1>
@@ -101,8 +101,14 @@
                     <h2>游戏内置 3D Live 舞台</h2>
                     <p class="muted">下载所选舞台及依赖，然后接入当前摄影</p>
                   </div>
-                  <div class="search-wrap">
+                  <div class="library-controls">
+                    <label class="switch-row muted">
+                      <span class="switch"><input type="checkbox" id="stage-show-asset-id" /><span class="switch-track"></span></span>
+                      显示资产 ID
+                    </label>
+                    <div class="search-wrap">
                     <input id="stage-search" type="search" placeholder="搜索曲名、舞台名称或资产 ID" />
+                    </div>
                   </div>
                 </div>
 
@@ -110,15 +116,9 @@
                   <button class="chip active" data-category="ALL" type="button">全部 <span id="cnt-all">0</span></button>
                   <button class="chip" data-category="全员 Live 舞台" type="button">全员 Live <span id="cnt-all-live">0</span></button>
                   <button class="chip" data-category="角色个人曲舞台" type="button">角色个人曲 <span id="cnt-solo">0</span></button>
-                  <button class="chip" data-category="通用/活动 Live 舞台" type="button">通用/活动 <span id="cnt-common">0</span></button>
-                  <label class="switch-row muted" style="margin-left: 6px;">
-                    <span class="switch"><input type="checkbox" id="stage-only-ready" /><span class="switch-track"></span></span>
-                    仅看已下载
-                  </label>
-                  <label class="switch-row muted" style="margin-left: 6px;">
-                    <span class="switch"><input type="checkbox" id="stage-show-asset-id" /><span class="switch-track"></span></span>
-                    显示资产 ID
-                  </label>
+                  <button class="chip" data-category="组合曲舞台" type="button">组合曲 <span id="cnt-unit">0</span></button>
+                  <button class="chip" data-category="独立舞台" type="button">独立舞台 <span id="cnt-standalone">0</span></button>
+                  <button class="chip" data-category="结局舞台" type="button">结局舞台 <span id="cnt-ending">0</span></button>
                   <button id="stage-locate-active" class="btn btn-outline btn-sm" type="button" style="margin-left: auto;" hidden>定位当前舞台</button>
                 </div>
               </div>
@@ -175,6 +175,10 @@
                   <label id="transport-subtitles-row" class="switch-row muted" hidden>
                     <span class="switch"><input type="checkbox" id="stage-subtitles" /><span class="switch-track"></span></span>
                     显示原生歌词
+                  </label>
+                  <label id="transport-subtitle-overlay-row" class="switch-row muted" hidden>
+                    <span class="switch"><input type="checkbox" id="stage-subtitle-overlay" /><span class="switch-track"></span></span>
+                    叠加原生歌词
                   </label>
                 </div>
               </div>

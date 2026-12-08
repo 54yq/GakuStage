@@ -7,6 +7,8 @@
 
 namespace GakuStage {
 inline constexpr size_t nativeActorSlots = 3;
+using ActorSlotSwitches = std::array<bool, nativeActorSlots>;
+inline constexpr ActorSlotSwitches allActorSlotsEnabled{true, true, true};
 struct PerformerPlacement {
     std::array<float, 3> offset{};
     float yaw{};
@@ -37,6 +39,7 @@ public:
     }
 
     bool HasKeys() const { return !keys.empty(); }
+    double EndTime() const { return keys.empty() ? 0.0 : keys.back()[0]; }
     float Sample(double seconds) const {
         if (keys.empty() || !std::isfinite(seconds)) return 0;
         const double time = std::clamp(seconds, 0.0, keys.back()[0]);

@@ -12,20 +12,38 @@ namespace GakuStage {
 inline constexpr float sharedLiveReferenceScale = .8981f;
 
 // Nominal Animator proportions from the local Stage character reference table.
-inline std::pair<std::string_view, float> SoloProportionReference(std::string_view stage) {
-    constexpr std::string_view prefix = "env_3d_live_";
+inline float CharacterProportionReference(std::string_view character) {
     constexpr std::pair<std::string_view, float> references[]{
         {"amao", .916082f}, {"atbm", .995117f}, {"fktn", .914286f}, {"hkne", .971316f},
         {"hmsz", .935041f}, {"hrnm", .983441f}, {"hski", .890845f}, {"hume", .920573f},
         {"jsna", 1.001404f}, {"kcna", .859501f}, {"kllj", .939433f}, {"krnh", .911142f},
         {"nasr", .960988f}, {"shro", .929554f}, {"ssmk", .988830f}, {"ttmr", .949313f},
     };
+    for (const auto& [id, scale] : references)
+        if (character == id) return scale;
+    return 0.f;
+}
+
+inline std::pair<std::string_view, float> SoloProportionReference(std::string_view stage) {
+    constexpr std::string_view prefix = "env_3d_live_";
     if (!stage.starts_with(prefix)) return {};
     const auto key = stage.substr(prefix.size());
     if (key.size() < 8 || key[7] != '-' ||
         !std::all_of(key.begin() + 4, key.begin() + 7, [](char c) { return c >= '0' && c <= '9'; })) return {};
-    for (const auto& reference : references)
-        if (key.starts_with(reference.first)) return reference;
+    const auto character = key.substr(0, 4);
+    if (const float scale = CharacterProportionReference(character); scale > 0.f)
+        return {character, scale};
+    return {};
+}
+
+inline std::array<std::string_view, 3> UnitProportionCast(std::string_view stage) {
+    // Slot order follows the original timeline's Actor_00 through Actor_02 motion references.
+    if (stage == "env_3d_live_unit001-00-night") return {"hski", "fktn", "ttmr"};
+    if (stage == "env_3d_live_unit002-00-night") return {"hume", "hmsz", "jsna"};
+    if (stage == "env_3d_live_unit003-00-noon") return {"shro", "kcna"};
+    if (stage == "env_3d_live_unit004-00-noon") return {"amao", "hrnm"};
+    if (stage == "env_3d_live_unit005-00-noon") return {"kllj", "ssmk"};
+    if (stage == "env_3d_live_unit006-00-noon") return {"amao", "atbm"};
     return {};
 }
 

@@ -1,5 +1,5 @@
 {
-  "count": 73,
+  "count": 74,
   "stages": [
     {
       "id": "env_3d_live_all001-00-noon",
@@ -292,7 +292,7 @@
     {
       "id": "env_3d_live_audition-00-00-noon",
       "displayName": "选拔赛主舞台 00（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "独立舞台",
       "association": "关联：通用场景 audition",
       "timeOfDay": "白天",
       "sizeBytes": 19744221,
@@ -304,7 +304,7 @@
     {
       "id": "env_3d_live_courtyard-00-00-evening",
       "displayName": "学园中庭舞台 00（黄昏）",
-      "category": "通用/活动 Live 舞台",
+      "category": "结局舞台",
       "association": "关联：通用场景 courtyard",
       "timeOfDay": "黄昏",
       "sizeBytes": 4756959,
@@ -316,7 +316,7 @@
     {
       "id": "env_3d_live_courtyard-00-00-noon",
       "displayName": "学园中庭舞台 00（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "结局舞台",
       "association": "关联：通用场景 courtyard",
       "timeOfDay": "白天",
       "sizeBytes": 4650346,
@@ -328,7 +328,7 @@
     {
       "id": "env_3d_live_courtyard-00-01-noon",
       "displayName": "学园中庭舞台 00（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "结局舞台",
       "association": "关联：通用场景 courtyard",
       "timeOfDay": "白天",
       "sizeBytes": 5890568,
@@ -376,8 +376,8 @@
     {
       "id": "env_3d_live_hifstage-00-00-noon",
       "displayName": "H.I.F 主舞台 00（白天）",
-      "category": "通用/活动 Live 舞台",
-      "association": "关联：通用场景 hifstage",
+      "category": "独立舞台",
+      "association": "独立舞台 · 灯光与角色动作",
       "timeOfDay": "白天",
       "sizeBytes": 6277932,
       "dependencyCount": 8,
@@ -664,7 +664,7 @@
     {
       "id": "env_3d_live_rooftop-00-00-noon",
       "displayName": "rooftop 00（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "结局舞台",
       "association": "关联：通用场景 rooftop",
       "timeOfDay": "白天",
       "sizeBytes": 6417319,
@@ -676,7 +676,7 @@
     {
       "id": "env_3d_live_schoolgarden-00-00-noon",
       "displayName": "schoolgarden 00（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "结局舞台",
       "association": "关联：通用场景 schoolgarden",
       "timeOfDay": "白天",
       "sizeBytes": 10841011,
@@ -808,7 +808,7 @@
     {
       "id": "env_3d_live_unit001-00-night",
       "displayName": "组合曲 #001 舞台（夜晚）",
-      "category": "通用/活动 Live 舞台",
+      "category": "组合曲舞台",
       "association": "关联：组合曲 001",
       "timeOfDay": "夜晚",
       "sizeBytes": 18440729,
@@ -834,7 +834,7 @@
     {
       "id": "env_3d_live_unit002-00-night",
       "displayName": "组合曲 #002 舞台（夜晚）",
-      "category": "通用/活动 Live 舞台",
+      "category": "组合曲舞台",
       "association": "关联：组合曲 002",
       "timeOfDay": "夜晚",
       "sizeBytes": 24632908,
@@ -860,7 +860,7 @@
     {
       "id": "env_3d_live_unit003-00-noon",
       "displayName": "组合曲 #003 舞台（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "组合曲舞台",
       "association": "关联：组合曲 003",
       "timeOfDay": "白天",
       "sizeBytes": 6530303,
@@ -882,7 +882,7 @@
     {
       "id": "env_3d_live_unit004-00-noon",
       "displayName": "组合曲 #004 舞台（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "组合曲舞台",
       "association": "关联：组合曲 004",
       "timeOfDay": "白天",
       "sizeBytes": 7463388,
@@ -904,7 +904,7 @@
     {
       "id": "env_3d_live_unit005-00-noon",
       "displayName": "组合曲 #005 舞台（白天）",
-      "category": "通用/活动 Live 舞台",
+      "category": "组合曲舞台",
       "association": "关联：组合曲 005",
       "timeOfDay": "白天",
       "sizeBytes": 9687008,
@@ -926,7 +926,7 @@
     {
       "id": "env_3d_live_unit006-00-noon",
       "displayName": "乖轟 双人 Live #006",
-      "category": "组合 Live 舞台",
+      "category": "组合曲舞台",
       "association": "乖轟（有村麻央、雨夜燕）",
       "timeOfDay": "白天",
       "sizeBytes": 6968153,
@@ -944,6 +944,19 @@
           "label": "雨夜燕"
         }
       ]
+    },
+    {
+      "id": "env_3d_adv_danceroom-00-00-noon",
+      "displayName": "舞蹈训练室（白天）",
+      "category": "结局舞台",
+      "association": "摄影场景 · 待核对结局版本",
+      "timeOfDay": "白天",
+      "sizeBytes": 21116205,
+      "dependencyCount": 26,
+      "musicId": "",
+      "musicTitle": "",
+      "timelineAssetKey": "",
+      "referenceOnly": true
     }
   ]
 }

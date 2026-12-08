@@ -128,12 +128,10 @@ inline float LegDot(const EndlessDanceJoint& a, const EndlessDanceJoint& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-inline bool EndlessDanceRaisedKnee(const EndlessDanceLeg& leg, float lift,
-                                  EndlessDanceJoint& knee, EndlessDanceJoint& ankle) {
+inline bool SolveTwoBoneBend(const EndlessDanceLeg& leg, const EndlessDanceJoint& ankle,
+                             EndlessDanceJoint& knee) {
     auto upper = LegDifference(leg[1], leg[0]);
     const auto lower = LegDifference(leg[2], leg[1]);
-    ankle = leg[2];
-    ankle[1] += lift;
     auto axis = LegDifference(ankle, leg[0]);
     const float a2 = LegDot(upper, upper), b2 = LegDot(lower, lower);
     const float distance = std::sqrt(LegDot(axis, axis));
@@ -149,6 +147,13 @@ inline bool EndlessDanceRaisedKnee(const EndlessDanceLeg& leg, float lift,
     for (size_t i = 0; i < knee.size(); ++i)
         knee[i] = leg[0][i] + axis[i] * along + upper[i] * (side / bend);
     return true;
+}
+
+inline bool EndlessDanceRaisedKnee(const EndlessDanceLeg& leg, float lift,
+                                  EndlessDanceJoint& knee, EndlessDanceJoint& ankle) {
+    ankle = leg[2];
+    ankle[1] += lift;
+    return SolveTwoBoneBend(leg, ankle, knee);
 }
 
 }

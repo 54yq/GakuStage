@@ -91,6 +91,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const nextFrame = byId('transport-next-frame')
   const loop = byId('transport-loop')
   const stageSubtitles = byId('stage-subtitles')
+  const subtitleOverlay = byId('stage-subtitle-overlay')
+  const subtitleOverlayRow = byId('transport-subtitle-overlay-row')
   const lyrics = byId('stage-subtitle-text')
   const lyricsJp = byId('stage-subtitle-jp')
   const lyricsZh = byId('stage-subtitle-zh')
@@ -165,11 +167,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     btn.type = 'button'
     btn.className = idx === 0 ? 'seg-btn active' : 'seg-btn'
     btn.textContent = name
-    btn.addEventListener('click', () => {
-      activeSlot = idx
-      slotButtons.forEach((b, i) => b.classList.toggle('active', i === idx))
-      slotBoxes.forEach((box, i) => { box.hidden = i !== idx })
-    })
+    btn.addEventListener('click', () => selectSlot(idx))
     slotSeg.append(btn)
     return btn
   })
@@ -289,7 +287,6 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   actorFine.className = 'sub-details'
   actorFine.open = true
   const actorFineSummary = document.createElement('summary')
-  actorFineSummary.textContent = '人物表现微调（比例 · 瞳孔 · 暂停定格 · 角色道具 · 出汗曲线）'
   actorFine.append(actorFineSummary)
   const fineGrid = document.createElement('div')
   fineGrid.className = 'grid-2'
@@ -298,8 +295,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   propWrap.style.display = 'flex'
   propWrap.style.alignItems = 'center'
   propWrap.style.gap = '8px'
+  const fineTuning = target => enabled =>
+    void command('stage.performance.set', { target, slot: activeSlot, enabled })
   const actorProportion = makeSwitch(propWrap, 'performance-actor-proportion', '适配演出人物比例',
-    enabled => void command('stage.performance.set', { target: 'actorProportion', enabled }))
+    fineTuning('actorProportion'))
   const actorProportionStatus = document.createElement('output')
   actorProportionStatus.className = 'pill'
   actorProportionStatus.setAttribute('for', actorProportion.id)
@@ -307,21 +306,182 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   fineGrid.append(propWrap)
 
   const stagePupils = makeSwitch(fineGrid, 'performance-stage-pupils', '瞳孔跟随舞台动作',
-    enabled => void command('stage.performance.set', { target: 'stagePupils', enabled }))
+    fineTuning('stagePupils'))
   stagePupils.title = '开启后沿用舞台动作的瞳孔朝向，暂停时锁定在当前演出帧。关闭后恢复摄影注视。'
 
   const freezeHead = makeSwitch(fineGrid, 'performance-freeze-paused-head', '暂停时定格头部、眼睛和嘴巴',
-    enabled => void command('stage.performance.set', { target: 'freezePausedHead', enabled }))
+    fineTuning('freezePausedHead'))
 
   const actorProps = makeSwitch(fineGrid, 'stage-actor-props', '使用原演出角色道具',
-    checked => settings('actorProps', checked))
+    fineTuning('actorProps'))
 
   const actorSweat = makeSwitch(fineGrid, 'stage-actor-sweat', '使用原演出出汗曲线',
-    checked => settings('actorSweat', checked))
+    fineTuning('actorSweat'))
 
   actorFine.append(fineGrid)
-  accCast.body.append(actorFine)
+  slotBoxes[0].append(actorFine)
+
+  function renderFineTuning() {
+    const info = snapshot?.actorFineTuning?.[activeSlot]
+    const hasActor = Boolean(snapshot?.presetCast?.[activeSlot])
+    actorFine.hidden = !hasActor || !info
+    actorFineSummary.textContent = `角色位 ${activeSlot + 1} · 人物表现微调`
+    const proportion = info?.proportion
+    propWrap.hidden = !proportion
+    actorProportion.disabled = changing || !hasActor || !proportion
+    actorProportion.checked = Boolean(proportion?.enabled)
+    actorProportionStatus.textContent = proportion
+      ? proportion.active ? `×${proportion.factor.toFixed(3)}` : '未应用'
+      : ''
+    freezeHead.disabled = stagePupils.disabled = changing || !hasActor || !info
+    freezeHead.checked = Boolean(info?.freezePausedHead)
+    stagePupils.checked = Boolean(info?.stagePupils)
+    actorSweat.closest('label').hidden = !info?.actorSweatReady
+    actorSweat.disabled = changing || !hasActor || !info?.actorSweatReady
+    actorSweat.checked = Boolean(info?.actorSweatEnabled)
+    actorProps.closest('label').hidden = !info?.actorPropsReady
+    actorProps.disabled = changing || !hasActor || !info?.actorPropsReady
+    actorProps.checked = Boolean(info?.actorPropsEnabled)
+  }
+
+  function selectSlot(slot) {
+    activeSlot = slot
+    slotButtons.forEach((button, index) => button.classList.toggle('active', index === slot))
+    slotBoxes.forEach((box, index) => { box.hidden = index !== slot })
+    slotBoxes[slot].append(actorFine)
+    renderFineTuning()
+  }
   groupsHost.append(accCast.wrap)
+
+  const accHif = makeAccordion('hif-actor-track', '角色动作轨', true, [])
+  accHif.wrap.hidden = true
+  const hifSet = (operation, value) => command('stage.performance.set', { target: 'hifActor', operation, value })
+  const hifFields = document.createElement('div')
+  hifFields.className = 'grid-2'
+  function hifField(text, control) {
+    const label = document.createElement('label')
+    label.className = 'field-stack'
+    label.append(text, control)
+    hifFields.append(label)
+    return control
+  }
+  const hifActor = hifField('摄影角色', document.createElement('select'))
+  hifActor.addEventListener('change', () =>
+    command('stage.performance.set', { target: 'actor', slot: 0, actor: Number(hifActor.value) }))
+  const hifMotion = hifField('动作槽', document.createElement('select'))
+  hifMotion.append(...Array.from('ABCD', (label, index) => new Option(`循环待机 ${label}`, index)))
+  hifMotion.addEventListener('change', () => hifSet('motion', Number(hifMotion.value)))
+  const hifMark = hifField('角色站位', document.createElement('select'))
+  hifMark.append(new Option('舞台中央（00）', 0),
+    ...Array.from({ length: 4 }, (_, index) => new Option(`舞台站位 0${index + 1}`, index + 1)))
+  hifMark.addEventListener('change', () => hifSet('mark', Number(hifMark.value)))
+  const hifOffset = hifField('跟随偏移（秒，正值提前）', document.createElement('input'))
+  hifOffset.type = 'number'
+  hifOffset.min = '-3600'
+  hifOffset.max = '3600'
+  hifOffset.step = '0.01'
+  hifOffset.addEventListener('change', () => {
+    if (hifOffset.validity.valid && Number.isFinite(hifOffset.valueAsNumber))
+      hifSet('offset', hifOffset.valueAsNumber)
+    else hifOffset.value = String(snapshot?.hifActor?.offset ?? 0)
+  })
+  accHif.body.append(hifFields)
+  const hifMode = document.createElement('div')
+  hifMode.className = 'toolbar-row'
+  const hifFollow = makeSwitch(hifMode, 'hif-follow-stage', '跟随舞台时间轴', value => hifSet('follow', value))
+  const hifPlay = document.createElement('button')
+  hifPlay.type = 'button'
+  hifPlay.className = 'btn btn-sm'
+  hifPlay.addEventListener('click', () => hifSet('play', !snapshot?.hifActor?.playing))
+  hifMode.append(hifPlay)
+  const hifCamera = makeSwitch(hifMode, 'hif-camera', '使用对应原生镜头',
+    enabled => command('stage.performance.set', { target: 'camera', enabled }))
+  const hifMic = makeSwitch(hifMode, 'hif-microphone', '使用原生麦克风',
+    enabled => settings('actorProps', enabled))
+  accHif.body.append(hifMode)
+  const hifProgress = document.createElement('input')
+  hifProgress.type = 'range'
+  hifProgress.className = 'timeline-range'
+  hifProgress.min = '0'
+  hifProgress.step = '0.001'
+  hifProgress.setAttribute('aria-label', '角色动作进度')
+  let hifScrubbing = false
+  hifProgress.addEventListener('input', () => { hifScrubbing = true })
+  hifProgress.addEventListener('change', () => {
+    hifScrubbing = false
+    hifSet('seek', Number(hifProgress.value))
+  })
+  hifProgress.addEventListener('blur', () => { hifScrubbing = false })
+  const hifStatus = document.createElement('p')
+  hifStatus.className = 'muted'
+  accHif.body.append(hifProgress, hifStatus)
+  groupsHost.append(accHif.wrap)
+
+  const accVenue = makeAccordion('standalone-venue-marks', '摄影站位', true, [])
+  accVenue.wrap.hidden = true
+  const venueGrid = document.createElement('div')
+  venueGrid.className = 'grid-2'
+  const venueSelects = ['舞台中央', '左侧站位', '右侧站位'].map((name, slot) => {
+    const label = document.createElement('label')
+    label.className = 'field-stack'
+    const select = document.createElement('select')
+    select.addEventListener('change', () => command('stage.performance.set',
+      { target: 'venueActor', slot, actor: Number(select.value) }))
+    label.append(name, select)
+    venueGrid.append(label)
+    return select
+  })
+  accVenue.body.append(venueGrid)
+  groupsHost.append(accVenue.wrap)
+
+  function renderVenueMarks(next, visible, roster, currentCast) {
+    accVenue.wrap.hidden = !visible
+    if (!visible) return
+    const signature = JSON.stringify(roster.map(({ id, label }) => [id, label]))
+    for (const [slot, select] of venueSelects.entries()) {
+      if (select.dataset.choices !== signature) {
+        select.dataset.choices = signature
+        select.replaceChildren(new Option('不绑定角色', '0'),
+          ...roster.map(actor => new Option(actor.label, actor.id)))
+      }
+      select.disabled = changing || !next.venueMarksReady || !roster.length
+      select.value = String(currentCast[slot] ?? 0)
+    }
+  }
+
+  function renderHifActor(next, standalone, roster, actorId) {
+    accHif.wrap.hidden = !standalone
+    if (!standalone) return
+    const clock = next.hifActor
+    const signature = JSON.stringify(roster.map(({ id, label }) => [id, label]))
+    if (hifActor.dataset.choices !== signature) {
+      hifActor.dataset.choices = signature
+      hifActor.replaceChildren(new Option('不绑定角色', '0'), ...roster.map(actor => new Option(actor.label, actor.id)))
+    }
+    hifActor.value = String(actorId || 0)
+    const ready = Boolean(clock?.ready) && !changing
+    hifActor.disabled = !ready || !roster.length
+    hifMotion.disabled = hifMark.disabled = hifFollow.disabled = !ready
+    hifCamera.disabled = !ready || !next.cameraPresetReady || Boolean(next.presetCameraSuspended)
+    hifCamera.checked = Boolean(next.presetCameraRequested)
+    hifMic.disabled = !ready || !next.actorPropsReady
+    hifMic.checked = Boolean(next.actorPropsReady && next.actorPropsEnabled)
+    hifOffset.disabled = !ready || !clock.follow
+    hifMotion.value = String(clock?.motion ?? 0)
+    for (const [index, option] of Array.from(hifMark.options).entries())
+      option.hidden = index >= (clock?.markCount ?? 5)
+    hifMark.value = String(Math.max(0, clock?.mark ?? 0))
+    hifFollow.checked = clock?.follow ?? true
+    if (document.activeElement !== hifOffset) hifOffset.value = String(clock?.offset ?? 0)
+    hifPlay.hidden = hifFollow.checked
+    hifPlay.disabled = hifProgress.disabled = !ready || hifFollow.checked || !actorId
+    hifPlay.textContent = clock?.playing ? '暂停动作' : '播放动作'
+    hifProgress.max = String(clock?.duration || 1)
+    if (!hifScrubbing) hifProgress.value = String(clock?.time ?? 0)
+    hifStatus.textContent = next.performanceError || (clock?.ready
+      ? `${(clock.time ?? 0).toFixed(2)} / ${clock.duration.toFixed(2)} 秒`
+      : '角色动作轨尚未就绪')
+  }
 
   // =========================================================================
   // 2. 镜头与光学（默认展开）
@@ -520,6 +680,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   })
   play.addEventListener('click', () => transport('play', { value: !snapshot?.playing }))
   stageSubtitles?.addEventListener('change', () => settings('subtitles', stageSubtitles.checked))
+  subtitleOverlay?.addEventListener('change', () => settings('subtitleOverlay', subtitleOverlay.checked))
   function stepFrame(delta) {
     if (!snapshot || !snapshot.duration) return
     const fps = Number(snapshot.presetCameraUpdateFps) === 30 ? 30 : 60
@@ -550,6 +711,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     changing = busy || next.mountStatus === 2
     const mounted = next.mountStatus === 1
     const native = mounted && next.sourceKind === 1
+    const hifStage = native && (Boolean(next.hifActor?.ready) ||
+      next.activeStageId === 'env_3d_live_hifstage-00-00-noon')
+    const endingStage = native && catalogItem?.category === '结局舞台'
+    const standalone = native && (hifStage || endingStage || catalogItem?.category === '独立舞台')
     const roar = native && Boolean(next.nativeTimeline)
     const meni = mounted && next.sourceKind === 2 && Boolean(next.meni)
     const timeline = (roar || meni) && next.duration > 0
@@ -565,7 +730,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       changing ? '正在切换舞台' : next.mountStatus === -1 ? '舞台接入失败' : '未接入舞台'
     if (stageName.textContent !== stageTitle) stageName.textContent = stageTitle
     byId('console-stage-source').textContent = mounted
-      ? [native ? '内部舞台' : '外部舞台', next.activeStageId || '', timeline ? '' : '场景已接入，暂无时间轴'].filter(Boolean).join(' · ')
+      ? [endingStage ? '结局舞台' : standalone ? '独立舞台' : native ? '内部舞台' : '外部舞台', next.activeStageId || '', timeline ? '' : standalone ? '原生舞台环境' : '场景已接入，暂无时间轴'].filter(Boolean).join(' · ')
       : '从舞台库选择舞台并接入摄影。'
 
     const thumb = byId('console-thumb')
@@ -605,16 +770,19 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       accAudio.wrap.classList.add('open')
       wasMounted = true
     }
-    accCast.wrap.hidden = false
-    accCamera.wrap.hidden = false
+    accCast.wrap.hidden = standalone
+    accCamera.wrap.hidden = hifStage || (standalone && !next.cameraPresetReady)
+    accAudio.wrap.hidden = standalone && !next.venueAudio
     groupsHost.classList.toggle('console-idle', !mounted)
 
     const roster = next.performers ?? []
     const currentCast = next.presetCast ?? [0, 0]
     const selectedCount = currentCast.filter(Boolean).length
+    renderHifActor(next, hifStage, roster, currentCast[0])
+    renderVenueMarks(next, standalone && !hifStage, roster, currentCast)
     if (!mounted) {
       autoFilledStage = ''
-    } else if (!changing && next.activeStageId && autoFilledStage !== next.activeStageId && roster.length > 0) {
+    } else if (!standalone && !changing && next.activeStageId && autoFilledStage !== next.activeStageId && roster.length > 0) {
       const anySlotReady = cast.some((_, slot) => next.performanceActorSlots?.[slot] ?? (slot < 2 && next.actorPresetReady))
       if (anySlotReady) {
         autoFilledStage = next.activeStageId
@@ -647,6 +815,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       slotButtons[slot].hidden = !ready
       select.disabled = changing || !ready || !roster.length
     })
+    if (slotButtons[activeSlot].hidden) {
+      const firstReady = slotButtons.findIndex(button => !button.hidden)
+      if (firstReady >= 0) selectSlot(firstReady)
+    }
     faces.forEach(({ label, select }, slot) => {
       const data = next.actorFaceOptions?.[slot]
       const choices = data?.choices ?? []
@@ -696,24 +868,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     autoVocalActor.checked = next.autoVocalActor !== false
     autoVocalActor.disabled = changing || !next.actorPresetReady
 
-    // Actor fine tuning
-    const proportion = next.actorProportion
-    propWrap.hidden = !proportion
-    actorProportion.disabled = changing || !next.actorPresetReady
-    actorProportion.checked = Boolean(proportion?.enabled)
-    actorProportionStatus.textContent = proportion
-      ? (proportion.active ? `×${proportion.factor.toFixed(3)}` : '未应用')
-      : ''
-    freezeHead.disabled = changing || !next.actorPresetReady
-    freezeHead.checked = next.freezePausedHead !== false
-    stagePupils.disabled = changing || !next.actorPresetReady
-    stagePupils.checked = next.stagePupils !== false
-    actorSweat.closest('label').hidden = !next.actorSweatReady
-    actorSweat.disabled = changing || !next.actorSweatReady
-    actorSweat.checked = Boolean(next.actorSweatEnabled)
-    actorProps.parentElement.hidden = !next.actorPropsReady
-    actorProps.disabled = changing || !next.actorPropsReady
-    actorProps.checked = Boolean(next.actorPropsEnabled)
+    renderFineTuning()
 
     // Camera & Optics
     presetCamera.disabled = changing || !next.cameraPresetReady || Boolean(next.presetCameraSuspended)
@@ -804,6 +959,11 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       stageSubtitles.disabled = changing || !mounted || !next.subtitlesReady
       stageSubtitles.checked = Boolean(next.subtitlesEnabled)
     }
+    if (subtitleOverlayRow && subtitleOverlay) {
+      subtitleOverlayRow.hidden = !mounted || !next.subtitlesReady || !next.subtitlesEnabled
+      subtitleOverlay.disabled = changing || subtitleOverlayRow.hidden
+      subtitleOverlay.checked = Boolean(next.subtitleOverlayEnabled)
+    }
     if (lyrics && lyricsJp && lyricsZh) {
       const rawJp = (next.currentSubtitle || '').trim()
       lyricsJp.textContent = rawJp || '…'
@@ -826,7 +986,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       sumVol.classList.toggle('on', !stageMute.checked && roar && Boolean(next.audioReady))
     }
     audioStatus.textContent = roar
-      ? next.audioReady ? '演出音源与舞台进度同步。' : '当前舞台没有可播放的配套音源。'
+      ? next.audioReady ? (next.venueAudio ? '原版音源与舞台效果同步。' : '演出音源与舞台进度同步。')
+        : (next.venueAudio ? '正在准备舞台音源。' : '当前舞台没有可播放的配套音源。')
       : '当前舞台未提供由 Stage 控制的歌曲音源'
 
     enhanceSelects(groupsHost)

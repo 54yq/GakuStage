@@ -3,8 +3,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 
 const stage = fileURLToPath(new URL('../', import.meta.url))
-const outDir = path.resolve(process.argv[2] || path.join(stage, 'build/panel/GakuStage.UI'))
-const trackDir = path.resolve(process.argv[3] || path.join(stage, 'build/roar-performance'))
+const args = process.argv.slice(2).filter(arg => arg !== '--skip-covers')
+const outDir = path.resolve(args[0] || path.join(stage, 'build/panel/GakuStage.UI'))
+const trackDir = path.resolve(args[1] || path.join(stage, 'build/roar-performance'))
 const require = createRequire(path.join(stage, 'package.json'))
 const { build } = await import(pathToFileURL(require.resolve('vite')).href)
 const { default: react } = await import(pathToFileURL(require.resolve('@vitejs/plugin-react')).href)
@@ -25,7 +26,7 @@ await copyFile(
   path.join(outDir, 'lyrics_zh.json'),
 ).catch(error => { if (error.code !== 'ENOENT') throw error })
 await copyFile(path.join(stage, 'include/GakuMotion-LICENSE.txt'), path.join(outDir, 'GakuMotion-LICENSE.txt'))
-await cp(path.join(stage, 'frontend/covers'), path.join(outDir, 'covers'), { recursive: true }).catch(error => {
+if (!process.argv.includes('--skip-covers')) await cp(path.join(stage, 'frontend/covers'), path.join(outDir, 'covers'), { recursive: true }).catch(error => {
   if (error.code !== 'ENOENT') throw error
 })
 

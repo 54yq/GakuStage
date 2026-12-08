@@ -189,6 +189,8 @@ html, body, * {
   padding: 0 9px; font-size: 12px; outline: none;
 }
 .search-wrap input { width: 260px; max-width: 100%; }
+.library-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: 100%; }
+.library-controls .search-wrap { max-width: 100%; }
 .search-wrap input:focus, select:focus, input[type="number"]:focus { border-color: var(--stage-primary); }
 
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 0; }

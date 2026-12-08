@@ -7,8 +7,8 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 ## 下载与安装
 
 1. 安装 Windows x64 版 GakuLoader，退出游戏。
-2. 下载 `GakuStage-v1.1.2-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.1.2](https://github.com/54yq/GakuStage/releases/tag/v1.1.2)
-3. 如需内置 Live 的摄影演出，下载所需的资源包，并解压到同一个 `plugins/` 目录。全量包已经包含另外两组的曲目，选一套即可。[GakuStage-Assets v1.1.2](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.1.2)
+2. 下载 `GakuStage-v1.1.5-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.1.5](https://github.com/54yq/GakuStage/releases/tag/v1.1.5)
+3. 如需内置 Live 的摄影演出，下载所需的资源包，并解压到同一个 `plugins/` 目录。全量包已经包含另外两组的曲目，选一套即可。[GakuStage-Assets v1.1.5](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.1.5)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
 | 资源包 | 内容 |
@@ -32,17 +32,27 @@ GakuLoader/plugins/
 
 ## 舞台控制台
 
-- **舞台库**支持分组、搜索和就绪筛选，可接入内置 Live，也可加载外部 `.bundle` 或 `.unity3d` 舞台。
+- **舞台库**支持分组、搜索和显示资产 ID，可接入内置 Live，也可加载外部 `.bundle` 或 `.unity3d` 舞台。
 - **时间轴**支持播放、暂停、逐帧、拖动与循环。面板可显示双语歌词、镜头更新帧率及 Live 出画帧率。
 - **演出与站位**可绑定摄影人物、切换表情和口型来源、沿用原站位或调整位置与转向。角色位、道具与出汗等控制项按舞台资源显示。
 - **镜头**可使用原 Live 预设镜头及景深，支持镜头倍率、画幅黑边和原背景碰撞隔离。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
+
+## v1.1.5 更新
+
+- 舞台库增加独立舞台、结局舞台和组合曲分类，可显示资产 ID。
+- H.I.F. 主舞台新增灯光和角色动作，选拔赛主舞台加入独立舞台演出配置。
+- 演出控制增加按角色位设置的站位微调和出汗开关，并调整角色比例适配。
 
 ## v1.1.2 更新
 
 - 「绑定摄影角色」在选项右侧标出已占角色位。选中其他位的人物时，双方直接互换。从空位选中已占位人物时，该人物移入空位。
 - 开启自由视角前先释放当前场景预设镜头。关闭自由视角后，原先启用的预设镜头按当前演出进度接回。
 - 自由视角按钮固定六字单行，切换时收起临时接入提示。
+
+## 未修
+
+- 叠加原生歌词未修复。
 
 ## 源码构建
 

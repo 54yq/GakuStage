@@ -63,7 +63,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.1.2";
+constexpr char kPluginVersion[] = "1.1.5";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -118,9 +118,10 @@ struct StageRuntimeState {
     NativeStageEquipment stageEquipment;
     NativeStageSky stageSky;
     unsigned lightingGroups = NativeStageEquipment::all;
-    bool actorPropsEnabled = true;
-    bool actorSweatEnabled = true;
+    ActorSlotSwitches actorPropsEnabled = allActorSlotsEnabled;
+    ActorSlotSwitches actorSweatEnabled = allActorSlotsEnabled;
     bool subtitlesEnabled = true;
+    bool subtitleOverlayEnabled = false;
     GakuMotion::jsonlite::Value performanceProfile;
     std::string performanceAudio;
     std::string performanceAudioVersion, performanceSinger;
@@ -139,8 +140,8 @@ struct StageRuntimeState {
     bool performanceLiveZoom = true;
     bool performanceLiveDepth = true;
     bool performanceLetterbox = false;
-    bool freezePausedHead = true;
-    bool performanceStagePupils = true;
+    ActorSlotSwitches freezePausedHead = allActorSlotsEnabled;
+    ActorSlotSwitches performanceStagePupils = allActorSlotsEnabled;
     const char* performanceError = nullptr;
     RoarAudio roarAudio;
     PhotographyLighting originalEnvironmentLighting;
@@ -172,7 +173,14 @@ struct StageRuntimeState {
     bool roarLoop = false;
     float roarVolume = 1.f;
     bool roarSeekPending = false;
+    GakuMotion::jsonlite::Value venueProfile;
+    bool venueMarksActive{};
     bool roarActorSeekPending = false;
+    struct HifActorClock {
+        int motion{}, mark{}, appliedMark{-1};
+        double time{}, offset{}, sampled{};
+        bool follow{true}, playing{}, changed{};
+    } hifActor;
     int loggedBackgroundPlayer = -1;
     std::string_view loggedBackgroundStatus{};
     ULONGLONG nextBackgroundLog{};
@@ -367,13 +375,20 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     if (!variant.empty() && (bundle.empty() ||
         performanceProfile.StringPath("performanceVersion", "") != variant ||
         (audio.empty() && !CachedStageAudio::HasSource(st.pluginsDir, assetKey, variant)))) return false;
+    st.venueProfile = {};
+    const auto venuePath = ResolveBundleFullPath(std::string(assetKey) + ".venue.json");
+    GakuMotion::jsonlite::Value venue;
+    if (!venuePath.empty() && GakuMotion::jsonlite::ParseFile(venuePath, venue, profileError) &&
+        venue.IntPath("version", 0) == 1 && venue.StringPath("stage", "") == assetKey)
+        st.venueProfile = std::move(venue);
     st.roarBundle = std::move(bundle);
     st.performanceDuration = performanceDuration;
     st.performanceAudio = std::move(audio);
     st.performanceProfile = std::move(performanceProfile);
     st.performanceAudioVersion = variant;
+    st.hifActor = {};
     st.performanceSinger = VocalCharacter(st.performanceProfile, variant);
-    st.autoVocalActor = true;
+    st.autoVocalActor = st.performanceProfile.FloatPath("hifActorDuration", 0.f) <= 0.f;
     st.pendingVocalActor = 0;
     if (st.roarBundle.empty() && std::string_view(assetKey) == "env_3d_live_jsna006-00-noon") {
         st.roarBundle = ResolveBundleFullPath("roar-stage-timeline.bundle");
@@ -688,11 +703,16 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         auto& st = State();
         std::lock_guard lock(st.mutex);
         const auto key = params ? params->StringPath("key", "") : std::string{};
-        if (key == "subtitles") {
+        if (key == "subtitles" || key == "subtitleOverlay") {
             const auto* cues = st.performanceProfile.Find("subtitleCues");
             if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !cues || !cues->IsArray() || !cues->Size())
                 failure = "当前舞台没有歌词轨。";
-            else st.subtitlesEnabled = params->BoolPath("value", true);
+            else if (key == "subtitles") {
+                st.subtitlesEnabled = params->BoolPath("value", true);
+                if (!st.subtitlesEnabled) st.subtitleOverlayEnabled = false;
+            } else {
+                st.subtitleOverlayEnabled = st.subtitlesEnabled && params->BoolPath("value", false);
+            }
         } else if (key == "gobo02Track") {
             const auto* value = params->Find("value");
             if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.roarTimeline.Gobo02TrackAvailable() ||
@@ -701,11 +721,11 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         } else if (key == "actorSweat") {
             if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.roarPerformance.ActorSweatReady())
                 failure = "当前舞台没有角色出汗轨。";
-            else st.actorSweatEnabled = params->BoolPath("value", true);
+            else st.actorSweatEnabled.fill(params->BoolPath("value", true));
         } else if (key == "actorProps") {
             if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.roarPerformance.ActorPropsReady())
                 failure = "当前舞台没有可绑定的角色道具轨。";
-            else st.actorPropsEnabled = params->BoolPath("value", true);
+            else st.actorPropsEnabled.fill(params->BoolPath("value", true));
         } else if (key == "nativeOcclusionTest") {
             const auto* value = params->Find("value");
             if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || (st.activeStageId != "env_3d_live_hume002-00-noon" &&
@@ -766,6 +786,39 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         std::lock_guard lock(st.mutex);
         const auto target = params ? params->StringPath("target", "") : std::string{};
         if (st.mountStatus != GAKU_STAGE_STATUS_LOADED) failure = "请先接入舞台。";
+        else if (target == "hifActor") {
+            auto& clock = st.hifActor;
+            const auto operation = params->StringPath("operation", "");
+            const auto* value = params->Find("value");
+            const double number = value ? value->AsDouble(NAN) : NAN;
+            const double duration = st.performanceProfile.FloatPath("hifActorDuration", 0.f);
+            const auto* marks = st.performanceProfile.Find("hifActorMarks");
+            if (!st.roarPerformance.HifActorReady() || duration <= 0)
+                failure = "H.I.F 角色动作轨尚未就绪。";
+            else if (operation == "motion" && number >= 0 && number < 4 && std::floor(number) == number) {
+                clock.motion = static_cast<int>(number);
+                clock.changed = true;
+            } else if (operation == "mark" && marks && number >= 0 && number < marks->Size() && std::floor(number) == number) {
+                clock.mark = static_cast<int>(number);
+                clock.changed = true;
+            } else if (operation == "offset" && std::isfinite(number) && std::abs(number) <= 3600) {
+                clock.offset = number;
+                clock.changed |= clock.follow;
+            } else if (operation == "follow" && value && value->IsBool()) {
+                if (clock.follow != value->boolValue) {
+                    clock.time = clock.sampled;
+                    clock.follow = value->boolValue;
+                    clock.playing = false;
+                    clock.changed = true;
+                }
+            } else if (operation == "play" && !clock.follow && value && value->IsBool() &&
+                       (!value->boolValue || st.performanceCast[0])) {
+                clock.playing = value->boolValue;
+            } else if (operation == "seek" && !clock.follow && std::isfinite(number)) {
+                clock.time = std::clamp(number, 0.0, duration - 0.0001);
+                clock.changed = true;
+            } else failure = "角色动作轨参数无效，或仍在跟随舞台。";
+        }
         else if (target == "vocalVersion") {
             const auto* version = params->Find("version");
             if (!version || !version->IsString() || !SwitchStageVocal(st, version->AsString("")))
@@ -777,10 +830,26 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 !st.roarPerformance.VirtualActorEffectAvailable())
                 failure = "当前 2 号位没有可切换的数码特效。";
             else st.roarPerformance.SetVirtualActorEffectEnabled(enabled->boolValue);
-        } else if (target == "actorProportion" || target == "nativeCameraHeight") {
+        } else if (target == "actorProportion" || target == "stagePupils" || target == "freezePausedHead" ||
+                   target == "actorProps" || target == "actorSweat") {
+            const auto* enabled = params->Find("enabled");
+            const bool slotSpecified = params->Find("slot") != nullptr;
+            const int slot = params->IntPath("slot", -1);
+            if (!enabled || !enabled->IsBool()) failure = "人物微调开关需要布尔值。";
+            else if (slotSpecified && (slot < 0 || slot >= static_cast<int>(nativeActorSlots) ||
+                                       !st.roarPerformance.ActorSlotReady(static_cast<size_t>(slot))))
+                failure = "当前舞台没有此预设角色槽。";
+            else if (target == "actorProportion") st.roarPerformance.SetActorProportionEnabled(enabled->boolValue, slot);
+            else {
+                auto& values = target == "stagePupils" ? st.performanceStagePupils :
+                    target == "freezePausedHead" ? st.freezePausedHead :
+                    target == "actorProps" ? st.actorPropsEnabled : st.actorSweatEnabled;
+                if (slotSpecified) values[slot] = enabled->boolValue;
+                else values.fill(enabled->boolValue);
+            }
+        } else if (target == "nativeCameraHeight") {
             const auto* enabled = params->Find("enabled");
             if (!enabled || !enabled->IsBool()) failure = "适配开关需要布尔值。";
-            else if (target == "actorProportion") st.roarPerformance.SetActorProportionEnabled(enabled->boolValue);
             else st.roarPerformance.SetNativeCameraHeightEnabled(enabled->boolValue);
         } else if (target == "autoVocalActor") {
             const auto* enabled = params->Find("enabled");
@@ -788,6 +857,20 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             else {
                 st.pendingVocalActor = 0;
                 st.autoVocalActor = enabled->boolValue;
+            }
+        } else if (target == "venueActor") {
+            const int slot = params->IntPath("slot", -1);
+            const int id = params->IntPath("actor", 0);
+            if (!st.venueMarksActive || !st.roarPerformance.VenueMarksReady() ||
+                slot < 0 || slot >= static_cast<int>(nativeActorSlots))
+                failure = "当前舞台没有这个摄影站位。";
+            else if (id && !st.roarPerformance.HasActor(id))
+                failure = "该角色已不在当前摄影场景。";
+            else {
+                const auto old = std::find(st.performanceCast.begin(), st.performanceCast.end(), id);
+                if (id && old != st.performanceCast.end() && old != st.performanceCast.begin() + slot)
+                    std::swap(*old, st.performanceCast[slot]);
+                else st.performanceCast[slot] = id;
             }
         } else if (target == "actor") {
             const int slot = params->IntPath("slot", -1);
@@ -821,6 +904,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 }
                 if (!failure) {
                     st.performanceCast = nextCast;
+                    if (!nextCast[0]) st.hifActor.playing = false;
                     st.performanceError = nullptr;
                 }
             }
@@ -885,14 +969,6 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 if (!valid) failure = "站位偏移须在 ±100 米以内，转向须在 ±360° 以内。";
                 else st.performancePlacements[slot] = next;
             }
-        } else if (target == "stagePupils") {
-            const auto* enabled = params->Find("enabled");
-            if (!enabled || !enabled->IsBool()) failure = "瞳孔控制需要布尔值。";
-            else st.performanceStagePupils = enabled->boolValue;
-        } else if (target == "freezePausedHead") {
-            const auto* enabled = params->Find("enabled");
-            if (!enabled || !enabled->IsBool()) failure = "暂停时的头部定格需要布尔值。";
-            else st.freezePausedHead = enabled->boolValue;
         } else if (target == "cameraDepthDeduplicate" || target == "cameraBokehBudget") {
             const auto* enabled = params->Find("enabled");
             if (!enabled || !enabled->IsBool()) failure = "景深性能对照需要布尔值。";
@@ -1020,8 +1096,19 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         }
         backgroundViewport += ']';
         std::string placements = "[";
+        std::string actorFineTuning = "[";
         for (size_t slot = 0; slot < st.performancePlacements.size(); ++slot) {
-            if (slot) placements += ',';
+            if (slot) {
+                placements += ',';
+                actorFineTuning += ',';
+            }
+            actorFineTuning += R"({"proportion":)" + st.roarPerformance.ActorProportionStatus(static_cast<int>(slot)) +
+                R"(,"stagePupils":)" + (st.performanceStagePupils[slot] ? "true" : "false") +
+                R"(,"freezePausedHead":)" + (st.freezePausedHead[slot] ? "true" : "false") +
+                R"(,"actorPropsReady":)" + (st.roarPerformance.ActorPropsReady(slot) ? "true" : "false") +
+                R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled[slot] ? "true" : "false") +
+                R"(,"actorSweatReady":)" + (st.roarPerformance.ActorSweatReady(slot) ? "true" : "false") +
+                R"(,"actorSweatEnabled":)" + (st.actorSweatEnabled[slot] ? "true" : "false") + "}";
             const auto& v = st.performancePlacements[slot];
             placements += R"({"ready":)" +
                 std::string(st.roarPerformance.ActorHasRoot(st.performanceCast[slot]) ? "true" : "false") +
@@ -1031,6 +1118,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 R"(,"z":)" + std::to_string(v.offset[2]) + R"(,"yaw":)" + std::to_string(v.yaw) + "}";
         }
         placements += ']';
+        actorFineTuning += ']';
         reply += ",\"ok\":true,\"result\":{\"mountStatus\":" + std::to_string(snapshot.mountStatus) +
             ",\"sourceKind\":" + std::to_string(snapshot.sourceKind) +
             ",\"activeStageId\":" + ExternalPackages::JsonString(snapshot.activeStageId) +
@@ -1045,6 +1133,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             ",\"originalEnvironmentLightingReady\":" + (st.originalEnvironmentLightingReady ? "true" : "false") +
             ",\"suppressOriginalEnvironment\":" + (st.suppressOriginalEnvironment ? "true" : "false") +
             ",\"audioReady\":" + (st.roarAudio.Ready() ? "true" : "false") +
+            R"(,"venueAudio":)" + (st.performanceProfile.BoolPath("venueAudio", false) ? "true" : "false") +
             ",\"muted\":" + (st.roarMuted ? "true" : "false") +
             ",\"loop\":" + (st.roarLoop ? "true" : "false") +
             ",\"volume\":" + std::to_string(st.roarVolume) +
@@ -1053,9 +1142,20 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             ",\"follow\":" + (snapshot.followMotionClock ? "true" : "false") +
             ",\"time\":" + std::to_string(snapshot.timeSeconds) +
             ",\"duration\":" + std::to_string(snapshot.durationSeconds) +
+            R"(,"venueMarksReady":)" + (st.venueMarksActive && st.roarPerformance.VenueMarksReady() ? "true" : "false") +
+            R"(,"hifActor":{"ready":)" + (st.roarPerformance.HifActorReady() ? "true" : "false") +
+            R"(,"motion":)" + std::to_string(st.hifActor.motion) +
+            R"(,"mark":)" + std::to_string(st.hifActor.mark) +
+            R"(,"markCount":)" + std::to_string(st.performanceProfile.Find("hifActorMarks")
+                ? st.performanceProfile.Find("hifActorMarks")->Size() : 0) +
+            R"(,"follow":)" + (st.hifActor.follow ? "true" : "false") +
+            R"(,"playing":)" + (st.hifActor.playing ? "true" : "false") +
+            R"(,"time":)" + std::to_string(st.hifActor.sampled) +
+            R"(,"offset":)" + std::to_string(st.hifActor.offset) +
+            R"(,"duration":)" + std::to_string(st.performanceProfile.FloatPath("hifActorDuration", 0.f)) + "}" +
             R"(,"actorSweatValue":)" + std::to_string(st.roarPerformance.ActorSweatValue()) +
             R"(,"actorSweatReady":)" + (st.roarPerformance.ActorSweatReady() ? "true" : "false") +
-            R"(,"actorSweatEnabled":)" + (st.actorSweatEnabled ? "true" : "false") +
+            R"(,"actorSweatEnabled":)" + (st.actorSweatEnabled[0] ? "true" : "false") +
             R"(,"actorPropsReady":)" + std::to_string(st.roarPerformance.ActorPropsReady()) +
             R"(,"actorMotionVariantsActive":)" + std::to_string(st.roarPerformance.ActorMotionVariantsActive()) +
             R"(,"sceneFaceOwnership":)" + st.roarPerformance.SceneFaceOwnershipStatus() +
@@ -1066,6 +1166,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"vocalSwitchPending":)" + (st.pendingVocal ? "true" : "false") +
             R"(,"cameraHeightPoseSamples":)" + st.roarPerformance.CameraHeightPoseSamples() +
             R"(,"actorProportion":)" + st.roarPerformance.ActorProportionStatus() +
+            R"(,"actorFineTuning":)" + actorFineTuning +
             R"(,"nativeCameraHeightEnabled":)" + (st.roarPerformance.NativeCameraHeightEnabled() ? "true" : "false") +
             R"(,"autoVocalActor":)" + (st.autoVocalActor ? "true" : "false") +
             R"(,"audienceDirectors":)" + std::to_string(st.roarTimeline.AudienceDirectors()) +
@@ -1076,7 +1177,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"actorPropsStatus":)" + ExternalPackages::JsonString(st.roarPerformance.ActorPropsStatus()) +
             R"(,"suitcaseScale":)" + std::to_string(st.roarPerformance.SuitcaseScale()) +
             R"(,"actorPropLeftHandDistance":)" + std::to_string(st.roarPerformance.ActorPropLeftHandDistance()) +
-            R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled ? "true" : "false") +
+            R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled[0] ? "true" : "false") +
             R"(,"actorRigDiagnostic":[)" + (st.roarPerformance.ActorRigDiagnostic(0) ? "true" : "false") + "," +
             (st.roarPerformance.ActorRigDiagnostic(1) ? "true" : "false") + "]" +
             R"(,"actorPhysicsHandoff":[)" + ExternalPackages::JsonString(st.roarPerformance.ActorPhysicsHandoffStatus(0)) + "," +
@@ -1087,8 +1188,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 ExternalPackages::JsonString(st.roarPerformance.ActorRigMotionStatus(1)) + "]" +
             R"(,"actorRigMotionDetails":[)" + ExternalPackages::JsonString(st.roarPerformance.ActorRigMotionDetail(0)) + "," +
                 ExternalPackages::JsonString(st.roarPerformance.ActorRigMotionDetail(1)) + "]" +
-            R"(,"freezePausedHead":)" + (st.freezePausedHead ? "true" : "false") +
-            R"(,"stagePupils":)" + (st.performanceStagePupils ? "true" : "false") +
+            R"(,"freezePausedHead":)" + (st.freezePausedHead[0] ? "true" : "false") +
+            R"(,"stagePupils":)" + (st.performanceStagePupils[0] ? "true" : "false") +
             R"(,"pupilLateWrites":)" + std::to_string(st.roarPerformance.PupilLateWrites()) +
             R"(,"pupilMaxLateDegrees":)" + std::to_string(st.roarPerformance.PupilMaxLateDegrees()) +
             R"(,"pausedHeadsHeld":)" + std::to_string(st.roarPerformance.PausedHeadsHeld()) +
@@ -1179,9 +1280,11 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"lightShaftIntensity":)" + std::to_string(st.roarPerformance.LightShaftIntensity()) +
             R"(,"backgroundCameraBound":)" + (st.roarPerformance.BackgroundCameraBound() ? "true" : "false") +
             R"(,"titanOverlayActive":)" + (st.roarPerformance.TitanOverlayActive() ? "true" : "false") +
+            R"(,"stageSubtitleStatus":)" + ExternalPackages::JsonString(st.roarPerformance.StageSubtitleStatus()) +
             R"(,"stageSubtitleActive":)" + (st.roarPerformance.StageSubtitleActive() ? "true" : "false") +
             R"(,"subtitlesReady":)" + (subtitlesReady ? "true" : "false") +
             R"(,"subtitlesEnabled":)" + (st.subtitlesEnabled ? "true" : "false") +
+            R"(,"subtitleOverlayEnabled":)" + (st.subtitleOverlayEnabled ? "true" : "false") +
             R"(,"currentSubtitle":)" + ExternalPackages::JsonString(currentSubtitle) +
             R"(,"backgroundPlaneDistance":)" + std::to_string(st.roarPerformance.BackgroundPlaneDistance()) +
             R"(,"nativeSceneSkyStatus":)" + ExternalPackages::JsonString(st.stageSky.SkyStatus()) +
@@ -1285,12 +1388,23 @@ static GakuStatus InvokeNativeMonitorProbe(void*, const char*, uint32_t capacity
     return GAKU_OK;
 }
 
-static GakuStatus InvokeStageActorProbe(void*, const char*, uint32_t capacity,
+static GakuStatus InvokeStageActorProbe(void*, const char* request, uint32_t capacity,
         char* response, uint32_t* requiredBytes) {
     auto& st = State();
     std::lock_guard lock(st.mutex);
+    GakuMotion::jsonlite::Value params;
+    std::string error;
+    if (!GakuMotion::jsonlite::ParseText(request ? request : "{}", params, error) || !params.IsObject())
+        return GAKU_E_INVALID_ARGUMENT;
+    const int actor = params.IntPath("actor", 0);
+    const StageSkeletonProbe skeleton{
+        static_cast<size_t>(std::max(0, params.IntPath("offset", 0))),
+        static_cast<size_t>(actor ? std::clamp(params.IntPath("limit", 64), 0, 128) : 0)};
+    auto* time = st.il2cpp.ready ? st.il2cpp.FindClass("UnityEngine", "Time") : nullptr;
+    auto* getFrame = time ? st.il2cpp.classGetMethod(time, "get_frameCount", 0) : nullptr;
     const auto reply = std::string(R"({"ok":true,"result":{"time":)") + std::to_string(st.timeSeconds) +
-        R"(,"actors":)" + st.roarPerformance.InspectActorParameters(st.il2cpp) +
+        R"(,"unityFrame":)" + (getFrame ? std::to_string(st.il2cpp.ReadValue<int>(getFrame, nullptr)) : "null") +
+        R"(,"actors":)" + st.roarPerformance.InspectActorParameters(st.il2cpp, actor, skeleton) +
         R"(,"initialResetComparison":)" + st.roarPerformance.InitialResetComparisonReport() +
         R"(,"firstEvaluation":)" + st.roarPerformance.FirstEvaluationReport() +
         R"(,"photographyGraphsRestored":)" + std::to_string(st.roarPerformance.PhotographyGraphsRestored()) +
@@ -1631,7 +1745,8 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
     registry.registerTool(registry.context, &liveSceneProbe);
     const GakuAutoToolsToolDescV1 actorProbe{
         GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(GakuAutoToolsToolDescV1), kPluginId,
-        "stage.inspect_actor_parameters", "Read loaded photography actor assets, pose and native rig parameters.", empty,
+        "stage.inspect_actor_parameters", "Read actor pose, IK and prop constraints. Select an actor ID to page all skeleton transforms.",
+        R"({"type":"object","properties":{"actor":{"type":"integer"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":0,"maximum":128}},"additionalProperties":false})",
         GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeStageActorProbe, nullptr};
     registry.registerTool(registry.context, &actorProbe);
     const GakuAutoToolsToolDescV1 faceProbe{
@@ -1667,9 +1782,9 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
             R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek"]},"value":{"type":"boolean"},"seconds":{"type":"number"}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
-            R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","actorProportion","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","actorProportion","actorProps","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.render_settings", "stage.console.settings", "Toggle a Stage render option or track for comparison.",
-            R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","recoverStageCasters","nativeOcclusionTest","campusCartLight"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","subtitleOverlay","recoverStageCasters","nativeOcclusionTest","campusCartLight"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
         Tool{"stage.status", "stage.status", "Read current Stage mount status.", empty},
         Tool{"stage.unmount", "stage.unmount", "Unload the Stage scene and restore the photography background.", empty}
     }) {
@@ -1735,8 +1850,9 @@ static void StageActorTick(void*, void* controller, float) {
     auto& st = State();
     std::unique_lock lock(st.mutex, std::try_to_lock);
     if (!lock.owns_lock() || !st.roarPerformance.ActorsActive()) return;
-    const bool holdFace = st.freezePausedHead && !st.roarPlaying;
-    st.roarPerformance.AfterNativeActorUpdate(st.il2cpp, controller, holdFace, st.performanceStagePupils);
+    const bool paused = !(st.roarPerformance.HifActorReady() && !st.hifActor.follow
+        ? st.hifActor.playing : st.roarPlaying);
+    st.roarPerformance.AfterNativeActorUpdate(st.il2cpp, controller, paused, st.freezePausedHead, st.performanceStagePupils);
 }
 
 static void StageTick(void*, float deltaTime) {
@@ -1828,11 +1944,25 @@ static void StageTick(void*, float deltaTime) {
         if (mount.state.useMeniGeometry && !mount.runtime.Bind(il, scene, mount.input)) return false;
         mount.state.stageLightingReady = mount.state.stageLighting.Bind(il, scene, mount.state.useMeniGeometry, mount.log);
         mount.state.stageLighting.Apply(il, mount.state.preservePhotography);
+        auto& state = mount.state;
+        if (state.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE && state.roarBundle.empty() &&
+            state.venueProfile.IsObject()) {
+            state.roarPerformance.Bind(il, scene, state.venueProfile,
+                std::filesystem::path(state.pluginsDir).parent_path().parent_path(), {}, nullptr);
+            state.roarPerformance.LoadVenueMarks(state.venueProfile);
+            state.venueMarksActive = true;
+            state.lightingGroups = NativeStageEquipment::all;
+            state.stageEquipment.Bind(il, scene, scene, true, false, false);
+        }
         return true;
     };
     auto* log = mountContext.log;
     const bool retiringStage = st.runner.wantUnmount || !st.runner.pendingBundlePath.empty();
     if (retiringStage) {
+        if (std::exchange(st.venueMarksActive, false)) {
+            st.roarPerformance.Reset(st.il2cpp);
+            st.stageEquipment.Reset(st.il2cpp);
+        }
         // Do not let one asynchronous unload delay returning the other bundle identity.
         st.stageSky.Clear(st.il2cpp);
         st.roarRunner.DetachForPhotographyExit(st.il2cpp, log);
@@ -1919,6 +2049,14 @@ static void StageTick(void*, float deltaTime) {
         if (st.originalEnvironmentLightingReady)
             st.originalEnvironmentLighting.Apply(st.il2cpp, st.suppressOriginalEnvironment, true);
     }
+    const double standaloneActorDuration = st.performanceProfile.FloatPath("hifActorDuration", 0.f);
+    const bool standaloneActorStage = standaloneActorDuration > 0;
+    const bool standaloneVenueEffects = st.performanceProfile.BoolPath("venueEffects", false);
+    if (status == GAKU_STAGE_STATUS_LOADED && st.venueMarksActive && st.roarBundle.empty()) {
+        st.roarPerformance.TickVenueMarks(st.il2cpp, input, st.performanceCast, {});
+        st.stageEquipment.Apply(st.il2cpp, st.preservePhotography ? 0 : st.lightingGroups, true);
+
+    }
     if (status == GAKU_STAGE_STATUS_LOADED && !st.roarBundle.empty() && !st.roarFailed) {
         st.roarRunner.replaceBackground = false;
         if (st.roarRunner.step == LiveBundleMountRunner::Step::Idle) {
@@ -1949,14 +2087,25 @@ static void StageTick(void*, float deltaTime) {
                 state.performanceProfile.BoolPath("nativeVolumeFog", false),
                 muteGobo02OnMount, muteCampusCartLight);
             const bool hasStageTracks = state.roarTimeline.Bind(il, scene, mount.tracks,
-                state.stageEquipment.ReceiverBound(), state.performanceProfile.BoolPath("nativeLightingMaster", false),
+                state.stageEquipment.ReceiverBound(),
+                state.activeStageId == "env_3d_live_hifstage-00-00-noon" || state.performanceProfile.BoolPath("nativeLightingMaster", false),
                 muteGobo02OnMount);
             if (state.performanceProfile.IsObject()) {
                 state.roarPerformance.Bind(il, scene, state.performanceProfile,
-                    std::filesystem::path(state.pluginsDir).parent_path().parent_path());
+                    std::filesystem::path(state.pluginsDir).parent_path().parent_path(),
+                    state.roarRunner.dependencyHandles, &state.performanceError);
+                if (state.performanceError && mount.log && mount.log->write)
+                    mount.log->write(mount.log->context, GAKU_LOG_WARNING, state.performanceError);
+                if (!state.roarPerformance.HifActorReady() && state.venueProfile.IsObject() &&
+                    state.performanceProfile.BoolPath("venueEffects", false)) {
+                    state.roarPerformance.LoadVenueMarks(state.venueProfile);
+                    state.venueMarksActive = true;
+                }
                 state.roarPerformance.BindVirtualActorShader(il, state.roarRunner.dependencyHandles);
                 state.performanceCamera = state.roarPerformance.CameraReady();
-                state.actorPropsEnabled = state.actorSweatEnabled = state.subtitlesEnabled = true;
+                state.actorPropsEnabled = state.actorSweatEnabled = allActorSlotsEnabled;
+                state.subtitlesEnabled = true;
+                state.subtitleOverlayEnabled = false;
                 state.roarPerformance.BindActorProps(il, state.performanceProfile, state.roarRunner.dependencyHandles);
                 state.roarPerformance.BindActorRigMotions(il, state.performanceProfile, state.roarRunner.dependencyHandles);
                 if (mount.log && mount.log->write) {
@@ -1975,7 +2124,8 @@ static void StageTick(void*, float deltaTime) {
         status = st.roarRunner.Tick(st.il2cpp, log, bindRoar, &context);
         if (status == GAKU_STAGE_STATUS_LOADED) {
             st.durationSeconds = st.performanceDuration > 0.f ? st.performanceDuration : static_cast<float>(st.roarTimeline.Duration());
-            if (!st.roarAudioAttempted) {
+            const bool venueAudio = standaloneVenueEffects && st.performanceProfile.BoolPath("venueAudio", false);
+            if (!standaloneActorStage && (!standaloneVenueEffects || venueAudio) && !st.roarAudioAttempted) {
                 st.roarAudioAttempted = true;
                 st.cachedAudioPending = st.cachedAudio.Start(
                     st.pluginsDir, st.activeAssetKey, st.durationSeconds, st.performanceAudioVersion);
@@ -2030,17 +2180,44 @@ static void StageTick(void*, float deltaTime) {
                 seeking |= st.roarPlaying;
                 st.roarActorSeekPending |= st.roarPlaying;
             }
+            const double hifDuration = standaloneActorDuration;
+            double actorTime = st.performanceDuration > 0
+                ? std::min(st.timeSeconds, st.performanceDuration - 0.0001f) : st.timeSeconds;
+            bool actorPaused = !st.roarPlaying;
+            bool actorSeek = std::exchange(st.roarActorSeekPending, false);
+            bool motionReady = true;
+            if (standaloneActorStage && st.roarPerformance.HifActorReady()) {
+                auto& clock = st.hifActor;
+                motionReady = st.roarPerformance.SelectHifMotion(st.il2cpp, clock.motion);
+                if (clock.mark != clock.appliedMark) {
+                    st.roarPerformance.SelectHifMark(st.performanceProfile.Find("hifActorMarks"), clock.mark);
+                    clock.appliedMark = clock.mark;
+                }
+                const bool changed = std::exchange(clock.changed, false);
+                actorPaused = !(clock.follow ? st.roarPlaying : clock.playing);
+                const bool hasActor = st.performanceCast[0] != 0;
+                if (!clock.follow && clock.playing && hasActor && !changed && std::isfinite(deltaTime) && deltaTime > 0)
+                    clock.time = std::fmod(clock.time + deltaTime, hifDuration);
+                actorTime = clock.follow
+                    ? std::fmod(std::max(0.0, st.timeSeconds + clock.offset), hifDuration)
+                    : clock.time;
+                actorSeek = changed || (clock.follow && actorSeek) || actorTime < clock.sampled;
+                clock.sampled = actorTime;
+                actorTime = std::min(actorTime, hifDuration - 0.0001);
+            }
             if (st.roarPerformance.ActorReady()) {
-                if (!st.roarPerformance.TickActors(st.il2cpp, input, st.performanceCast,
-                        st.performanceDuration > 0 ? std::min(st.timeSeconds, st.performanceDuration - 0.0001f) :
-                            st.timeSeconds, false, std::exchange(st.roarActorSeekPending, false),
-                        !st.roarPlaying, st.freezePausedHead && !st.roarPlaying, st.performanceStagePupils,
+                if (!motionReady || !st.roarPerformance.TickActors(st.il2cpp, input, st.performanceCast,
+                        actorTime, false, actorSeek, actorPaused, st.freezePausedHead,
+                        st.performanceStagePupils,
                         st.performancePlacements, st.roarOffset, st.pluginsDir)) {
                     st.performanceCast = {};
+                    st.hifActor.playing = false;
                     st.performanceError = "预设动作绑定或原生求值失败，已交还角色。";
                     if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
                 }
             }
+            if (st.venueMarksActive)
+                st.roarPerformance.TickVenueMarks(st.il2cpp, input, st.performanceCast, st.roarOffset);
             if (st.pendingVocalActor && st.performanceCast[0] != st.pendingVocalActor) st.pendingVocalActor = 0;
             if (st.pendingVocalActor && st.roarPerformance.IsBoundActor(0, st.pendingVocalActor)) {
                 const auto character = st.roarPerformance.ActorCharacterCode(std::exchange(st.pendingVocalActor, 0));
@@ -2089,13 +2266,15 @@ static void StageTick(void*, float deltaTime) {
                 st.roarPerformance.TickLightingProbe(st.il2cpp, st.timeSeconds,
                     st.roarTimeline.LightingDirectorTime(st.il2cpp, 0), equipmentTime, st.roarPlaying);
             if (st.roarPerformance.ActorReady() || st.performanceCamera || st.roarPerformance.StageCameraOutput()) {
-                st.roarPerformance.TickActorSweat(st.il2cpp, st.actorSweatEnabled &&
-                    status == GAKU_STAGE_STATUS_LOADED && input.photography, st.timeSeconds);
+                st.roarPerformance.TickActorSweat(st.il2cpp,
+                    status == GAKU_STAGE_STATUS_LOADED && input.photography, st.actorSweatEnabled, st.timeSeconds);
                 st.roarPerformance.TickStageRenderers(st.il2cpp,
                     input.photography && !st.preservePhotography);
                 if (!st.roarPerformance.TickCamera(st.il2cpp, st.host,
                         st.WantsPresetCamera() && input.photography, st.performanceLiveZoom,
-                        st.performanceLiveDepth, st.performanceLetterbox, input.ownerScene, presentationTime)) {
+                        st.performanceLiveDepth, st.performanceLetterbox, input.ownerScene,
+                        standaloneActorStage ? actorTime : presentationTime,
+                        standaloneActorStage ? st.hifActor.motion : -1, st.roarOffset)) {
                     st.performanceCamera = false;
                     const auto* reason = st.roarPerformance.CameraFailure();
                     st.performanceError = reason ? reason : "演出镜头接管或采样失败，已交还摄影相机。";
@@ -2103,8 +2282,10 @@ static void StageTick(void*, float deltaTime) {
                 } else if (!input.photography) {
                     st.performanceCamera = false;
                 }
-                st.roarPerformance.TickActorProps(st.il2cpp, st.actorPropsEnabled &&
-                    status == GAKU_STAGE_STATUS_LOADED && input.photography, st.timeSeconds);
+                st.roarPerformance.TickActorProps(st.il2cpp,
+                    status == GAKU_STAGE_STATUS_LOADED && input.photography,
+                    st.actorPropsEnabled,
+                    standaloneActorStage ? actorTime + st.hifActor.motion * hifDuration : st.timeSeconds);
             }
             st.nativeOcclusionTestApplied = st.roarPerformance.ApplyNativeOcclusionTest(st.il2cpp,
                 st.nativeOcclusionTest && (st.activeStageId == "env_3d_live_hume002-00-noon" ||
@@ -2165,12 +2346,15 @@ static void StageTick(void*, float deltaTime) {
                 log->write(log->context, GAKU_LOG_INFO, message.c_str());
             }
             st.roarPerformance.TickTitanOverlay(st.il2cpp, input.photography &&
-                (st.roarTimeline.AvailableTracks() & tracks & RoarTimeline::titanTrack),
-                input.photography ? SubtitleAt(st) : std::string{});
+                (st.roarTimeline.AvailableTracks() & tracks & RoarTimeline::titanTrack));
+            const bool overlay = input.photography && st.subtitleOverlayEnabled && st.subtitlesEnabled;
+            st.roarPerformance.TickSubtitleOverlay(st.il2cpp, input.ownerScene, overlay,
+                overlay ? SubtitleAt(st) : std::string{});
             st.roarPerformance.TickStageShadows(st.il2cpp, input.photography && !st.preservePhotography);
         }
         if (status == GAKU_STAGE_STATUS_FAILED) {
             st.roarFailed = true;
+            st.venueMarksActive = false;
             st.roarPlaying = false;
             st.roarAudio.Playing(false);
             st.durationSeconds = 0.f;

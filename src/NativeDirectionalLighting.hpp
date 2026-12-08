@@ -211,6 +211,7 @@ public:
             if (seconds >= cue.end) continue;
             if (selected) {
                 RestoreRotation(il);
+                RestoreShadow(il);
                 state = "native_blend";
                 return;
             }
