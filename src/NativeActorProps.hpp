@@ -23,15 +23,20 @@ class NativeActorProps {
         std::optional<Vec3> fieldWeights;
         std::vector<std::array<AuthoredScalarCurve, 3>> weightCurves;
     };
+    struct Target {
+        std::string path;
+        std::vector<Clip> clips;
+        void *constraint{}, *hand{}, *propTransform{};
+        size_t sampledClip = SIZE_MAX;
+    };
     struct Prop {
         int slot{};
-        std::string branch, path;
+        std::string branch;
         void* prefab{};
         void* fieldTarget{};
-        std::vector<Clip> clips;
-        void *proxy{}, *constraint{}, *hand{}, *propTransform{};
+        std::vector<Target> targets;
+        void* proxy{};
         int actorId{}, failedActor{};
-        size_t sampledClip = SIZE_MAX;
         size_t failedClip = SIZE_MAX;
         const char* failure{};
         bool visible{};
@@ -78,11 +83,13 @@ class NativeActorProps {
             il.Invoke(destroy, nullptr, args);
         }
         Release(il, prop.proxy);
-        Release(il, prop.constraint);
-        Release(il, prop.hand);
-        Release(il, prop.propTransform);
+        for (auto& target : prop.targets) {
+            Release(il, target.constraint);
+            Release(il, target.hand);
+            Release(il, target.propTransform);
+            target.sampledClip = SIZE_MAX;
+        }
         prop.actorId = 0;
-        prop.sampledClip = SIZE_MAX;
         prop.visible = false;
     }
 
@@ -133,18 +140,21 @@ class NativeActorProps {
         }
         void* rename[]{il.stringNew(prop.branch.c_str())};
         if (!rename[0] || !il.InvokeSetter(nameSet, clone, rename)) return false;
-        void* path[]{il.stringNew(prop.path.c_str())};
-        auto* propTransform = path[0] ? il.Invoke(transformFind, rootTransform, path) : nullptr;
-        auto* owner = propTransform ? il.Invoke(il.mComponentGetGo, propTransform) : nullptr;
         void* componentArgs[]{il.gcTarget(constraintType)};
-        auto* constraint = owner ? il.Invoke(getComponent, owner, componentArgs) : nullptr;
-        prop.constraint = constraint ? il.gcNew(constraint, false) : nullptr;
-        prop.propTransform = propTransform ? il.gcNew(propTransform, false) : nullptr;
-        void* animatorArgs[]{il.gcTarget(animatorType)};
-        if (!prop.constraint || !animatorArgs[0] || !il.Invoke(addComponent, root, animatorArgs)) return false;
-        // The clone has no actor animation job. Use the native constraint's standalone evaluator.
         int lateUpdateMode = 1; // ActorAnimationConstraintExecuteType.LateUpdate
-        writeField(constraint, executeType, &lateUpdateMode);
+        for (auto& target : prop.targets) {
+            void* path[]{il.stringNew(target.path.c_str())};
+            auto* propTransform = path[0] ? il.Invoke(transformFind, rootTransform, path) : nullptr;
+            auto* owner = propTransform ? il.Invoke(il.mComponentGetGo, propTransform) : nullptr;
+            auto* constraint = owner ? il.Invoke(getComponent, owner, componentArgs) : nullptr;
+            target.constraint = constraint ? il.gcNew(constraint, false) : nullptr;
+            target.propTransform = propTransform ? il.gcNew(propTransform, false) : nullptr;
+            if (!target.constraint) return false;
+            // The clone has no actor animation job. Use the native constraint's standalone evaluator.
+            writeField(constraint, executeType, &lateUpdateMode);
+        }
+        void* animatorArgs[]{il.gcTarget(animatorType)};
+        if (!animatorArgs[0] || !il.Invoke(addComponent, root, animatorArgs)) return false;
         prop.actorId = actorId;
         return true;
     }
@@ -300,9 +310,11 @@ public:
             RemoveClone(il, prop);
             Release(il, prop.prefab);
             Release(il, prop.fieldTarget);
-            for (auto& clip : prop.clips) {
-                Release(il, clip.animation);
-                Release(il, clip.nativeTargets);
+            for (auto& target : prop.targets) {
+                for (auto& clip : target.clips) {
+                    Release(il, clip.animation);
+                    Release(il, clip.nativeTargets);
+                }
             }
         }
         props.clear();
@@ -468,6 +480,7 @@ public:
                 if (auto* transform = resolveFieldTarget(*fieldPath))
                     prop.fieldTarget = il.gcNew(transform, false);
             }
+            size_t loadedClips = 0;
             for (const auto& rowClip : clips->arrayItems) {
                 const auto* config = rowClip.Find("constraint");
                 const auto* bones = config ? config->Find("constraintTargets") : nullptr;
@@ -481,14 +494,17 @@ public:
                 const auto path = rowClip.StringPath("path", "");
                 const auto branch = rowClip.StringPath("branch", "");
                 if (branch.empty() || !path.starts_with(branch + "/") ||
-                    (!prop.path.empty() && (path != prop.path || branch != prop.branch))) break;
+                    (!prop.branch.empty() && branch != prop.branch)) break;
+                auto targetIt = std::find_if(prop.targets.begin(), prop.targets.end(),
+                                             [&](const Target& item) { return item.path == path; });
                 const double start = rowClip.FloatPath("start", -1);
                 const double duration = rowClip.FloatPath("duration", -1);
                 const double clipIn = rowClip.FloatPath("clipIn", -1);
                 const double speed = rowClip.FloatPath("timeScale", -1);
                 if (!std::isfinite(start + duration + clipIn + speed) || start < 0 ||
                     duration <= 0 || clipIn < 0 || speed <= 0 ||
-                    (!prop.clips.empty() && start < prop.clips.back().end - 0.0001)) break;
+                    (targetIt != prop.targets.end() && !targetIt->clips.empty() &&
+                     start < targetIt->clips.back().end - 0.0001)) break;
                 auto* definition = asset(rowClip.StringPath("motionBundle", ""), rowClip.StringPath("motionAsset", ""), motion);
                 auto* data = definition ? read(base, definition) : nullptr;
                 auto* animation = data && getClass(data) == animData ? read(clipField, data) : nullptr;
@@ -537,16 +553,22 @@ public:
                     if (clip.authoredWeights.size() != clip.bones.size()) clip.authoredWeights.clear();
                 }
                 prop.branch = branch;
-                prop.path = path;
-                prop.clips.push_back(std::move(clip));
+                if (targetIt == prop.targets.end()) {
+                    prop.targets.push_back(Target{path, {}, nullptr, nullptr, nullptr, SIZE_MAX});
+                    targetIt = std::prev(prop.targets.end());
+                }
+                targetIt->clips.push_back(std::move(clip));
+                ++loadedClips;
             }
-            if (prop.clips.size() == clips->Size()) props.push_back(std::move(prop));
+            if (loadedClips == clips->Size() && !prop.targets.empty()) props.push_back(std::move(prop));
             else {
                 Release(il, prop.prefab);
                 Release(il, prop.fieldTarget);
-                for (auto& clip : prop.clips) {
-                    Release(il, clip.animation);
-                    Release(il, clip.nativeTargets);
+                for (auto& target : prop.targets) {
+                    for (auto& clip : target.clips) {
+                        Release(il, clip.animation);
+                        Release(il, clip.nativeTargets);
+                    }
                 }
             }
         }
@@ -567,10 +589,19 @@ public:
             }
             if (id && !actorRoot) { status = "actor_root_unavailable"; ++failedCount; continue; }
             if (!actorRoot) continue;
-            const auto clip = std::find_if(prop.clips.rbegin(), prop.clips.rend(), [&](const Clip& item) {
-                return seconds >= item.start - 0.00001 && seconds < item.end;
-            });
-            if (clip == prop.clips.rend()) {
+            std::vector<size_t> activeIndices(prop.targets.size(), SIZE_MAX);
+            size_t firstActive = SIZE_MAX;
+            for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
+                const auto& t = prop.targets[ti];
+                const auto clip = std::find_if(t.clips.rbegin(), t.clips.rend(), [&](const Clip& item) {
+                    return seconds >= item.start - 0.00001 && seconds < item.end;
+                });
+                if (clip != t.clips.rend()) {
+                    activeIndices[ti] = static_cast<size_t>(std::distance(clip, t.clips.rend()) - 1);
+                    if (firstActive == SIZE_MAX) firstActive = activeIndices[ti];
+                }
+            }
+            if (firstActive == SIZE_MAX) {
                 status = "outside_prop_clip";
                 if (auto* root = prop.proxy ? il.gcTarget(prop.proxy) : nullptr; root && prop.visible) {
                     bool active = false;
@@ -580,8 +611,7 @@ public:
                 }
                 continue;
             }
-            const auto index = static_cast<size_t>(std::distance(clip, prop.clips.rend()) - 1);
-            if (prop.failedActor == id && prop.failedClip == index) {
+            if (prop.failedActor == id && prop.failedClip == firstActive) {
                 status = prop.failure;
                 ++failedCount;
                 continue;
@@ -589,89 +619,122 @@ public:
             const auto fail = [&](const char* reason) {
                 RemoveClone(il, prop);
                 prop.failedActor = id;
-                prop.failedClip = index;
+                prop.failedClip = firstActive;
                 status = prop.failure = reason;
                 ++failedCount;
             };
             if (!prop.proxy && !Clone(il, prop, id, camera)) { fail(prop.failure); continue; }
             auto* root = il.gcTarget(prop.proxy);
-            auto* constraint = il.gcTarget(prop.constraint);
-            if (!root || !constraint) { fail("prop_instance_unavailable"); continue; }
+            if (!root) { fail("prop_instance_unavailable"); continue; }
             if (!prop.visible) {
                 bool active = true;
                 void* activeArgs[]{&active};
                 if (!il.InvokeSetter(setActive, root, activeArgs)) { fail("prop_activation_failed"); continue; }
                 prop.visible = true;
             }
-            const bool binding = index != prop.sampledClip;
-            if (binding) {
-                std::array<void*, maxSources> targets{};
-                if (!BindBones(il, *clip, actorRoot, actorController, constraint, targets)) {
-                    fail(clip->adaptScale ? "prop_native_scale_binding_failed" : "prop_bone_binding_failed");
-                    continue;
-                }
-                if (!BindUnitySources(il, constraint, *clip, targets)) {
-                    fail("prop_unity_constraint_binding_failed");
-                    continue;
-                }
-                if (prop.fieldTarget) {
-                    auto* field = il.gcTarget(prop.fieldTarget);
-                    if (!field) { fail("prop_field_anchor_unavailable"); continue; }
-                    writeObjectField(constraint, fieldConstraintSource, field);
-                    if (readObject(fieldConstraintSource, constraint) != field) {
-                        fail("prop_field_anchor_rejected");
-                        continue;
-                    }
-                }
-                Release(il, prop.hand);
-                for (size_t i = 0; i < clip->bones.size(); ++i)
-                    if (clip->bones[i].utf8 == "LeftHand1_I") prop.hand = il.gcNew(targets[i], false);
-            }
-            float time = static_cast<float>(std::max(0.0, seconds - clip->start) * clip->speed + clip->clipIn);
-            void* args[]{root, &time};
-            if (!il.InvokeSetter(sample, il.gcTarget(clip->animation), args)) { fail("prop_animation_sample_failed"); continue; }
-            // The phone prefab starts with zero weights. The compiled character clips
-            // bind these constants through the native actor, which the standalone clone lacks.
-            if (!clip->authoredWeights.empty()) {
-                bool fieldsReady = true;
-                for (size_t i = 0; i < clip->authoredWeights.size(); ++i) {
-                    if (!weightFields[i]) { fieldsReady = false; break; }
-                    auto weights = clip->authoredWeights[i];
-                    writeField(constraint, weightFields[i], weights.data());
-                }
-                if (!fieldsReady) { fail("prop_weight_fields_unavailable"); continue; }
-            }
-            if (clip->fieldWeights) {
-                auto weights = *clip->fieldWeights;
-                writeField(constraint, fieldConstraintWeight, weights.data());
-            }
-            if (!clip->weightCurves.empty()) {
-                bool ready = true;
-                for (size_t i = 0; i < clip->weightCurves.size(); ++i) {
-                    auto* field = i == clip->bones.size() ? fieldConstraintWeight : weightFields[i];
-                    if (!field) { ready = false; break; }
-                    Vec3 weight{};
-                    for (size_t axis = 0; axis < weight.size(); ++axis) weight[axis] = clip->weightCurves[i][axis].Sample(time);
-                    if (!std::all_of(weight.begin(), weight.end(), [](float value) { return std::isfinite(value); })) {
-                        ready = false;
+            bool ok = true;
+            std::vector<bool> boundNow(prop.targets.size(), false);
+            for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
+                if (activeIndices[ti] == SIZE_MAX) continue;
+                auto& target = prop.targets[ti];
+                const auto& clip = target.clips[activeIndices[ti]];
+                auto* constraint = target.constraint ? il.gcTarget(target.constraint) : nullptr;
+                if (!constraint) { fail("prop_instance_unavailable"); ok = false; break; }
+                const bool binding = activeIndices[ti] != target.sampledClip;
+                boundNow[ti] = binding;
+                if (binding) {
+                    std::array<void*, maxSources> targets{};
+                    if (!BindBones(il, clip, actorRoot, actorController, constraint, targets)) {
+                        fail(clip.adaptScale ? "prop_native_scale_binding_failed" : "prop_bone_binding_failed");
+                        ok = false;
                         break;
                     }
-                    writeField(constraint, field, weight.data());
+                    if (!BindUnitySources(il, constraint, clip, targets)) {
+                        fail("prop_unity_constraint_binding_failed");
+                        ok = false;
+                        break;
+                    }
+                    if (prop.fieldTarget) {
+                        auto* field = il.gcTarget(prop.fieldTarget);
+                        if (!field) { fail("prop_field_anchor_unavailable"); ok = false; break; }
+                        writeObjectField(constraint, fieldConstraintSource, field);
+                        if (readObject(fieldConstraintSource, constraint) != field) {
+                            fail("prop_field_anchor_rejected");
+                            ok = false;
+                            break;
+                        }
+                    }
+                    Release(il, target.hand);
+                    for (size_t i = 0; i < clip.bones.size(); ++i)
+                        if (clip.bones[i].utf8 == "LeftHand1_I") target.hand = il.gcNew(targets[i], false);
                 }
-                if (!ready) { fail("prop_field_weight_curve_unavailable"); continue; }
             }
-            if (binding && !SourcesReady(il, *clip, constraint)) {
-                fail("prop_constraint_sources_rejected");
-                continue;
+            if (!ok) continue;
+            void* lastAnim = nullptr;
+            float lastTime = NAN;
+            for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
+                if (activeIndices[ti] == SIZE_MAX) continue;
+                const auto& clip = prop.targets[ti].clips[activeIndices[ti]];
+                auto* anim = il.gcTarget(clip.animation);
+                float time = static_cast<float>(std::max(0.0, seconds - clip.start) * clip.speed + clip.clipIn);
+                if (anim == lastAnim && time == lastTime) continue;
+                void* args[]{root, &time};
+                if (!il.InvokeSetter(sample, anim, args)) { fail("prop_animation_sample_failed"); ok = false; break; }
+                lastAnim = anim;
+                lastTime = time;
             }
-            if (!il.InvokeSetter(lateUpdate, constraint, nullptr)) { fail("prop_constraint_update_failed"); continue; }
-            if (prop.hand && prop.propTransform) {
-                const auto hand = il.ReadValue<Vec3>(getPosition, il.gcTarget(prop.hand), {NAN, NAN, NAN});
-                const auto item = il.ReadValue<Vec3>(getPosition, il.gcTarget(prop.propTransform), {NAN, NAN, NAN});
-                const auto distance = std::hypot(hand[0] - item[0], hand[1] - item[1], hand[2] - item[2]);
-                if (std::isfinite(distance)) leftHandDistance = distance;
+            if (!ok) continue;
+            for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
+                if (activeIndices[ti] == SIZE_MAX) continue;
+                auto& target = prop.targets[ti];
+                const auto& clip = target.clips[activeIndices[ti]];
+                auto* constraint = il.gcTarget(target.constraint);
+                float time = static_cast<float>(std::max(0.0, seconds - clip.start) * clip.speed + clip.clipIn);
+                // The phone prefab starts with zero weights. The compiled character clips
+                // bind these constants through the native actor, which the standalone clone lacks.
+                if (!clip.authoredWeights.empty()) {
+                    bool fieldsReady = true;
+                    for (size_t i = 0; i < clip.authoredWeights.size(); ++i) {
+                        if (!weightFields[i]) { fieldsReady = false; break; }
+                        auto weights = clip.authoredWeights[i];
+                        writeField(constraint, weightFields[i], weights.data());
+                    }
+                    if (!fieldsReady) { fail("prop_weight_fields_unavailable"); ok = false; break; }
+                }
+                if (clip.fieldWeights) {
+                    auto weights = *clip.fieldWeights;
+                    writeField(constraint, fieldConstraintWeight, weights.data());
+                }
+                if (!clip.weightCurves.empty()) {
+                    bool ready = true;
+                    for (size_t i = 0; i < clip.weightCurves.size(); ++i) {
+                        auto* field = i == clip.bones.size() ? fieldConstraintWeight : weightFields[i];
+                        if (!field) { ready = false; break; }
+                        Vec3 weight{};
+                        for (size_t axis = 0; axis < weight.size(); ++axis) weight[axis] = clip.weightCurves[i][axis].Sample(time);
+                        if (!std::all_of(weight.begin(), weight.end(), [](float value) { return std::isfinite(value); })) {
+                            ready = false;
+                            break;
+                        }
+                        writeField(constraint, field, weight.data());
+                    }
+                    if (!ready) { fail("prop_field_weight_curve_unavailable"); ok = false; break; }
+                }
+                if (boundNow[ti] && !SourcesReady(il, clip, constraint)) {
+                    fail("prop_constraint_sources_rejected");
+                    ok = false;
+                    break;
+                }
+                if (!il.InvokeSetter(lateUpdate, constraint, nullptr)) { fail("prop_constraint_update_failed"); ok = false; break; }
+                if (target.hand && target.propTransform) {
+                    const auto hand = il.ReadValue<Vec3>(getPosition, il.gcTarget(target.hand), {NAN, NAN, NAN});
+                    const auto item = il.ReadValue<Vec3>(getPosition, il.gcTarget(target.propTransform), {NAN, NAN, NAN});
+                    const auto distance = std::hypot(hand[0] - item[0], hand[1] - item[1], hand[2] - item[2]);
+                    if (std::isfinite(distance)) leftHandDistance = distance;
+                }
+                target.sampledClip = activeIndices[ti];
             }
-            prop.sampledClip = index;
+            if (!ok) continue;
             prop.failedActor = 0;
             prop.failedClip = SIZE_MAX;
             status = "prop_sampled";
