@@ -10,6 +10,7 @@
 #include "../include/GakuStageApi.h"
 #include "../include/GakuAutoToolsRegistry.h"
 #include "StagePhotographyScene.hpp"
+#include "../include/GakuStageMotionInput.h"
 #include "../include/GakuStageSceneOwnership.h"
 #include "../include/GkJsonLite.hpp"
 #include "UnityStageRuntime.hpp"
@@ -64,6 +65,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
 }
 
 constexpr char kPluginVersion[] = "1.1.5";
+constexpr ULONGLONG kMotionHandoffTimeoutMs = 5000;
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -95,6 +97,7 @@ struct StageRuntimeState {
     GakuStageMountStatus mountStatus = GAKU_STAGE_STATUS_IDLE;
     bool enabled = false;
     bool requirePhotographyInput = false;
+    ULONGLONG motionHandoffStarted = 0;
     std::atomic<bool> ownsPhotographyBackground{false};
     uint64_t externalOwnerSession = 0;
     int32_t externalOwnerScene = 0;
@@ -407,6 +410,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.roarActorSeekPending = false;
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = true;
+    st.motionHandoffStarted = 0;
     st.externalOwnerSession = 0;
     st.externalOwnerScene = 0;
     st.useMeniGeometry = false;
@@ -472,6 +476,7 @@ static bool MountExternalBundle(const char* bundlePath, bool requirePhotographyI
     st.timeSeconds = 0.0f;
     st.durationSeconds = meniGeometry ? meni::duration : 0.0f;
     st.runner.expectedBackground = 0;
+    st.motionHandoffStarted = 0;
     st.externalOwnerSession = 0;
     st.externalOwnerScene = 0;
     st.sourceKind = GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE;
@@ -503,6 +508,7 @@ static bool UnmountStageImpl() {
     st.roarActorSeekPending = false;
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = false;
+    st.motionHandoffStarted = 0;
     st.useMeniGeometry = false;
     st.meniPlaying = false;
     st.timeSeconds = st.durationSeconds = 0.0f;
@@ -512,6 +518,7 @@ static bool UnmountStageImpl() {
     st.runner.RequestUnmount();
     st.roarRunner.RequestUnmount();
     st.mountStatus = pending ? GAKU_STAGE_STATUS_LOADING : GAKU_STAGE_STATUS_IDLE;
+    if (!pending) st.ownsPhotographyBackground.store(false);
     st.activeStageId.clear();
     st.activeAssetKey.clear();
     return true;
@@ -595,6 +602,16 @@ static const char* SetFreeCamera(const GakuActorsFreeCameraV1& camera, bool enab
     case GAKU_E_CONFLICT: return "上一条自由视角指令正在处理。";
     default: return "暂时无法切换自由视角。";
     }
+}
+
+static GakuStageMotionInputV1 FindMotionInput() {
+    const auto& host = State().host;
+    GakuStageMotionInputV1 service{};
+    if (host.queryService && host.queryService(host.hostContext, kGakuStageMotionInputService,
+            kGakuStageMotionInputVersion, sizeof(service), &service) == GAKU_OK &&
+            service.abiVersion == kGakuStageMotionInputVersion && service.structSize >= sizeof(service))
+        return service;
+    return {};
 }
 
 static const char* HandleCameraRequest(const std::string& method, const Value* params, std::string& result) {
@@ -1123,6 +1140,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         reply += ",\"ok\":true,\"result\":{\"mountStatus\":" + std::to_string(snapshot.mountStatus) +
             ",\"sourceKind\":" + std::to_string(snapshot.sourceKind) +
             ",\"activeStageId\":" + ExternalPackages::JsonString(snapshot.activeStageId) +
+            ",\"ownsPhotographyBackground\":" + (st.ownsPhotographyBackground.load() ? "true" : "false") +
+            ",\"waitingForMotionBackground\":" + (st.motionHandoffStarted ? "true" : "false") +
             ",\"meni\":" + (st.useMeniGeometry ? "true" : "false") +
             ",\"playing\":" + (st.meniPlaying || st.roarPlaying ? "true" : "false") +
             ",\"nativeTimeline\":" + (snapshot.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE && snapshot.durationSeconds > 0 ? "true" : "false") +
@@ -1880,6 +1899,7 @@ static void StageTick(void*, float deltaTime) {
         if (st.il2cpp.initialized && st.mountStatus == GAKU_STAGE_STATUS_LOADING) {
             st.mountStatus = GAKU_STAGE_STATUS_FAILED;
             st.enabled = false;
+            st.motionHandoffStarted = 0;
             st.ownsPhotographyBackground.store(false);
         }
         return;
@@ -1904,11 +1924,23 @@ static void StageTick(void*, float deltaTime) {
         StageRuntimeState& state;
         GakuLogService* log;
     } mountContext{st.meniGeometry, input, st, st.hasLogService ? &st.logService : nullptr};
-    if (st.requirePhotographyInput) {
-        const bool admitted = input.photography && input.backgroundScene;
+    const bool admitted = input.photography && input.backgroundScene;
+    const bool openingStage = !st.runner.pendingBundlePath.empty() && !st.externalOwnerScene;
+    bool handoffExpired = false;
+    if (admitted && openingStage) {
+        const auto motion = FindMotionInput();
+        GakuStageMotionInput motionInput{};
+        if (motion.read && !motion.read(&motionInput)) {
+            if (!st.motionHandoffStarted) st.motionHandoffStarted = now;
+            if (now - st.motionHandoffStarted < kMotionHandoffTimeoutMs) return;
+            handoffExpired = true;
+        }
+    }
+    st.motionHandoffStarted = 0;
+    if (st.requirePhotographyInput || handoffExpired) {
         const bool ownerChanged = st.externalOwnerScene &&
             (st.externalOwnerScene != input.ownerScene || st.externalOwnerSession != input.session || st.runner.expectedBackground != input.backgroundScene);
-        if (!admitted || ownerChanged) {
+        if (!admitted || ownerChanged || handoffExpired) {
             const bool leavingPhotography = st.externalOwnerScene != 0;
             st.runner.RequestUnmount(leavingPhotography);
             st.roarRunner.RequestUnmount(leavingPhotography);
@@ -1925,8 +1957,9 @@ static void StageTick(void*, float deltaTime) {
             st.activeAssetKey.clear();
             if (mountContext.log && mountContext.log->write)
                 mountContext.log->write(mountContext.log->context, leavingPhotography ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                    handoffExpired ? "[GakuStage] Motion did not restore its photography background; cancelled the Stage mount." :
                     leavingPhotography ? "[GakuStage] Photography ended; retiring Stage before native scene loading." :
-                    "[GakuStage] Internal stage requires an active photography session.");
+                    "[GakuStage] Stage requires an active photography session.");
         } else {
             st.externalOwnerScene = input.ownerScene;
             st.externalOwnerSession = input.session;
@@ -2393,7 +2426,8 @@ static void StageTick(void*, float deltaTime) {
     }
     st.wasInPhotography = input.photography;
     st.sceneBgm.Tick(st.il2cpp, st.muteSceneBgm, log);
-    st.ownsPhotographyBackground.store(status > 0 || st.runner.mountedSceneHandle || st.runner.opHandle);
+    st.ownsPhotographyBackground.store(status > 0 || st.runner.mountedSceneHandle || st.runner.opHandle ||
+        st.roarRunner.mountedSceneHandle || st.roarRunner.opHandle);
     if (st.sourceKind != GAKU_STAGE_SOURCE_NONE || st.mountStatus == GAKU_STAGE_STATUS_LOADING) {
         st.mountStatus = static_cast<GakuStageMountStatus>(status);
         st.enabled = status > 0;
