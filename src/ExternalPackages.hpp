@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <set>
 #include <string>
 
@@ -11,6 +12,7 @@ class ExternalPackages {
     GakuFileDialogService dialog{};
     uint64_t ticket = 0;
     std::string selection;
+    mutable std::mutex selectionMutex;
 
     static std::string Utf8(const std::filesystem::path& name) {
         const auto s = name.u8string();
@@ -23,6 +25,9 @@ class ExternalPackages {
         const auto filename = path.filename().wstring();
         if (!_wcsicmp(filename.c_str(), L"meni-shuki-rush-scene.bundle") ||
             !_wcsicmp(filename.c_str(), L"meni-shuki-rush.bundle")) return false;
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            return false;
         std::error_code error;
         if (std::filesystem::symlink_status(path, error).type() != std::filesystem::file_type::regular) return false;
         char header[8]{};
@@ -60,7 +65,11 @@ public:
                 if (Supported(it->path())) files.insert(Utf8(it->path().filename()));
             }
         }
-        std::string response = "{\"selection\":" + JsonString(selection) + ",\"packages\":[";
+        std::string response;
+        {
+            std::lock_guard lock(selectionMutex);
+            response = "{\"selection\":" + JsonString(selection) + ",\"packages\":[";
+        }
         bool first = true;
         for (const auto& file : files) {
             if (!first) response += ',';
@@ -70,10 +79,23 @@ public:
         return response + "]}";
     }
 
+    std::string Resolve(std::string_view name) const {
+        if (name.empty() || name.size() > 4 * 255 || name.find_first_of(R"(\/:<>*?"|)") != name.npos ||
+            std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 32; }))
+            return {};
+        wchar_t filename[256]{};
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()),
+                filename, static_cast<int>(std::size(filename) - 1))) return {};
+        for (const auto& root : {directory, legacyDirectory}) {
+            const auto path = root / filename;
+            if (Supported(path)) return Utf8(path);
+        }
+        return {};
+    }
+
     bool Select(const std::string& name) {
-        const auto file = std::filesystem::path(std::u8string(name.begin(), name.end()));
-        if (!name.empty() && (file != file.filename() || file.has_root_path() ||
-            (!Supported(directory / file) && !Supported(legacyDirectory / file)))) return false;
+        if (!name.empty() && Resolve(name).empty()) return false;
+        std::lock_guard lock(selectionMutex);
         selection = name;
         return true;
     }
@@ -134,7 +156,10 @@ public:
                 ? "{\"state\":\"failed\",\"message\":\"同名舞台包已存在，可从列表选择。\"}"
                 : "{\"state\":\"failed\",\"message\":\"无法复制舞台包。\"}";
         }
-        selection = Utf8(destination.filename());
+        {
+            std::lock_guard lock(selectionMutex);
+            selection = Utf8(destination.filename());
+        }
         return "{\"state\":\"accepted\"}";
     }
 };
