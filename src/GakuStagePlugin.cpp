@@ -455,14 +455,11 @@ static std::string ResolveBundleFullPath(const std::string& fileName) {
     return {};
 }
 
-static bool MountExternalBundle(const char* bundlePath, bool requirePhotographyInput, bool meniGeometry = false) {
-    if (!bundlePath || !bundlePath[0]) return false;
+static bool MountResolvedExternalBundle(const char* bundlePath, const std::string& resolved,
+        bool requirePhotographyInput, bool meniGeometry = false) {
+    if (resolved.empty()) return false;
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
-    const std::string resolved = ResolveBundleFullPath(bundlePath);
-    if (resolved.empty()) {
-        return false;
-    }
     st.roarBundle.clear();
     st.performanceCast = {};
     st.performancePlacements = {};
@@ -490,6 +487,12 @@ static bool MountExternalBundle(const char* bundlePath, bool requirePhotographyI
     st.runner.RequestMount(resolved);
     st.mountStatus = GAKU_STAGE_STATUS_LOADING;
     return true;
+}
+
+static bool MountExternalBundle(const char* bundlePath, bool requirePhotographyInput, bool meniGeometry = false) {
+    if (!bundlePath || !bundlePath[0]) return false;
+    return MountResolvedExternalBundle(bundlePath, ResolveBundleFullPath(bundlePath),
+        requirePhotographyInput, meniGeometry);
 }
 
 static bool MountExternalBundleImpl(const char* bundlePath) {
@@ -647,6 +650,12 @@ static bool ReadMotionPanelResult(const GakuWebPanelServiceV1& service, const ch
         GakuMotion::jsonlite::ParseText(buffer.c_str(), envelope, error);
 }
 
+static const char* MountCatalogBundle(const std::string& fileName) {
+    const auto path = State().packages.Resolve(fileName);
+    return MountResolvedExternalBundle(fileName.c_str(), path, true)
+        ? nullptr : "舞台包不存在或格式不受支持。";
+}
+
 static const char* HandleCameraRequest(const std::string& method, const Value* params, std::string& result) {
     auto& st = State();
     std::lock_guard lock(st.mutex);
@@ -789,18 +798,26 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 failure = "当前摄影舞台没有原生角色预设。";
             else st.roarPerformance.SetCasterRecovery(params->BoolPath("value", true));
         } else if (key == "preservePhotography") {
-            if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || (!st.stageLightingReady && !st.roarLightingReady))
+            if (const auto* value = params->Find("value"); !value || !value->IsBool())
+                failure = "请提供摄影灯光保护的开关值。";
+            else if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || (!st.stageLightingReady && !st.roarLightingReady))
                 failure = "当前舞台的灯光保护还未就绪。";
             else st.preservePhotography = params->BoolPath("value", st.preservePhotography);
         } else if (key == "suppressOriginalEnvironment") {
-            if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.originalEnvironmentLightingReady)
+            if (const auto* value = params->Find("value"); !value || !value->IsBool())
+                failure = "请提供原摄影场景外部光的开关值。";
+            else if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.originalEnvironmentLightingReady)
                 failure = "原摄影场景没有可屏蔽的外部光，或场景尚未就绪。";
             else st.suppressOriginalEnvironment = params->BoolPath("value", true);
         } else if (key == "muteSceneBgm") {
-            st.muteSceneBgm = params->BoolPath("value", false);
-            if (!st.muteSceneBgm) st.sceneBgmAutoOpened = false;
+            if (const auto* value = params->Find("value"); value && value->IsBool()) {
+                st.muteSceneBgm = value->boolValue;
+                if (!st.muteSceneBgm) st.sceneBgmAutoOpened = false;
+            } else failure = "请提供摄影场景背景音乐的开关值。";
         } else if (key == "suppressOriginalColliders") {
-            if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.originalBackgroundCollidersReady)
+            if (const auto* value = params->Find("value"); !value || !value->IsBool())
+                failure = "请提供原摄影背景碰撞体的开关值。";
+            else if (st.mountStatus != GAKU_STAGE_STATUS_LOADED || !st.originalBackgroundCollidersReady)
                 failure = "当前摄影背景没有可隔离的碰撞体。";
             else st.suppressOriginalColliders = params->BoolPath("value", false);
         } else if (st.durationSeconds <= 0 || st.roarRunner.step != LiveBundleMountRunner::Step::Active || !params) failure = "当前舞台没有可编辑的原生时间轴。";
@@ -1096,14 +1113,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         if (!MountExternalBundle(meni::bundle, true, true)) failure = "找不到 Meni 原舞台包。";
     } else if (method == "stage.mountExternal") {
         const auto file = params ? params->StringPath("fileName", "") : std::string{};
-        const auto extension = std::filesystem::path(std::u8string(file.begin(), file.end())).extension();
-        if (_stricmp(file.c_str(), "meni-shuki-rush.bundle") == 0)
-            failure = "这是旧版 Meni 预制体包，请使用列表中的 Meni 舞台。";
-        else if ((_wcsicmp(extension.c_str(), L".bundle") != 0 &&
-                  _wcsicmp(extension.c_str(), L".unity3d") != 0) ||
-                 _stricmp(file.c_str(), "meni-shuki-rush-scene.bundle") == 0) {
-            failure = "这个舞台包需要原演出专用运行时。";
-        } else if (!MountExternalBundle(file.c_str(), true)) failure = "找不到所选外部舞台包。";
+        failure = MountCatalogBundle(file);
     } else if (method == "stage.unmount") {
         UnmountStageImpl();
     } else if (method != "stage.status") {
@@ -1179,7 +1189,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         actorFineTuning += ']';
         reply += ",\"ok\":true,\"result\":{\"mountStatus\":" + std::to_string(snapshot.mountStatus) +
             ",\"sourceKind\":" + std::to_string(snapshot.sourceKind) +
-            ",\"activeStageId\":" + ExternalPackages::JsonString(snapshot.activeStageId) +
+            ",\"activeStageId\":" + ExternalPackages::JsonString(st.activeStageId) +
             ",\"ownsPhotographyBackground\":" + (st.ownsPhotographyBackground.load() ? "true" : "false") +
             ",\"waitingForMotionBackground\":" + (st.motionHandoffStarted ? "true" : "false") +
             ",\"meni\":" + (st.useMeniGeometry ? "true" : "false") +
@@ -1417,11 +1427,49 @@ static bool OwnsPhotographyBackground() {
     return State().ownsPhotographyBackground.load();
 }
 
-static GakuStatus InvokeStageTestTool(void* method, const char* args, uint32_t capacity,
+static GakuStatus InvokeStageTool(void* method, const char* args, uint32_t capacity,
         char* response, uint32_t* needed) {
     const auto request = std::string(R"({"v":1,"id":1,"type":"request","method":")") +
         static_cast<const char*>(method) + "\",\"params\":" + (args ? args : "{}") + "}";
     return WebPanel_HandleMessage(nullptr, request.c_str(), capacity, response, needed);
+}
+
+template <bool Mount>
+static GakuStatus InvokeExternalPackageTool(void*, const char* args, uint32_t capacity,
+        char* response, uint32_t* requiredBytes) {
+    Value input;
+    std::string parseError;
+    const char* failure = "请提供包列表中的文件名。";
+    std::string reply;
+    if (args && GakuMotion::jsonlite::ParseText(args, input, parseError) && input.Size() == 1) {
+        const auto* name = input.Find("fileName");
+        if (name && name->IsString() && name->stringValue.size() <= 4 * 255) {
+            const auto& fileName = name->stringValue;
+            const char* key = Mount ? "fileName" : "selection";
+            reply = std::string(R"({"ok":true,"result":{")") + key + "\":" +
+                ExternalPackages::JsonString(fileName) + "}}";
+            const auto needed = static_cast<uint32_t>(reply.size() + 1);
+            // GakuAutoTools retries with a larger buffer. Only issue a write once a reply fits.
+            if (!response || capacity < needed) {
+                if (requiredBytes) *requiredBytes = needed;
+                return GAKU_E_SIZE;
+            }
+            if constexpr (Mount) {
+                failure = MountCatalogBundle(fileName);
+            } else {
+                failure = State().packages.Select(fileName) ? nullptr : "舞台包不存在或格式不受支持。";
+            }
+        }
+    }
+    if (failure) {
+        reply = std::string(R"({"ok":false,"error":{"code":"unavailable","message":)") +
+            ExternalPackages::JsonString(failure) + "}}";
+    }
+    const auto needed = static_cast<uint32_t>(reply.size() + 1);
+    if (requiredBytes) *requiredBytes = needed;
+    if (!response || capacity < needed) return GAKU_E_SIZE;
+    std::memcpy(response, reply.c_str(), needed);
+    return GAKU_OK;
 }
 
 static GakuStatus InvokeNativeCriProbe(void*, const char*, uint32_t capacity,
@@ -1772,12 +1820,29 @@ static GakuStatus InvokeDepthCodeProbe(void*, const char*, uint32_t capacity,
     return GAKU_OK;
 }
 
-static void RegisterStageTestTools(const GakuHostApi& host) {
+static GakuAutoToolsRegistryV1 FindAutoToolsRegistry(const GakuHostApi& host) {
     GakuAutoToolsRegistryV1 registry{};
     if (!host.queryService || host.queryService(host.hostContext, GAKU_SERVICE_AUTOTOOLS_REGISTRY,
-        GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(registry), &registry) != GAKU_OK || !registry.registerTool) return;
+        GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(registry), &registry) != GAKU_OK) return {};
+    return registry;
+}
+
+static void RegisterStageTools(const GakuHostApi& host) {
+    const auto registry = FindAutoToolsRegistry(host);
+    if (!registry.registerTool) return;
     struct Tool { const char* name; const char* method; const char* description; const char* schema; };
     constexpr const char* empty = R"({"type":"object","properties":{},"additionalProperties":false})";
+    constexpr const char* package = R"({"type":"object","properties":{"fileName":{"type":"string","maxLength":255}},"required":["fileName"],"additionalProperties":false})";
+    for (const auto& tool : {
+        GakuAutoToolsToolDescV1{GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(GakuAutoToolsToolDescV1), kPluginId,
+            "stage.external_select", "Select an installed external stage bundle by file name, or pass an empty name to clear the selection.",
+            package, GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeExternalPackageTool<false>, nullptr},
+        GakuAutoToolsToolDescV1{GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(GakuAutoToolsToolDescV1), kPluginId,
+            "stage.mount_external", "Attach an installed external stage bundle in the current photography session. Poll stage.status for mount completion.",
+            package, GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeExternalPackageTool<true>, nullptr}
+    }) {
+        registry.registerTool(registry.context, &tool);
+    }
     const GakuAutoToolsToolDescV1 heightCodeProbe{
         GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(GakuAutoToolsToolDescV1), kPluginId,
         "stage.inspect_native_height_code", "Read the native camera height implementation and field layout.", empty,
@@ -1836,7 +1901,10 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         registry.registerTool(registry.context, &tool);
     }
     for (const auto& tool : {
+        Tool{"stage.external_packages", "stage.packages.list", "List installed custom stage bundles and the current selection.", empty},
         Tool{"stage.mount_meni_geometry", "stage.mountMeniGeometry", "Load the Meni stage geometry in photography.", empty},
+        Tool{"stage.meni_transport", "stage.meni.transport", "Set Motion sync or manually play, pause, or seek the mounted Meni stage.",
+            R"({"type":"object","properties":{"operation":{"type":"string","enum":["follow","play","seek"]},"value":{"type":"boolean"},"seconds":{"type":"number","minimum":0}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.mount_native", "stage.mountNative", "Load a prepared internal Live stage by asset ID.",
             R"({"type":"object","properties":{"id":{"type":"string"},"version":{"type":"string"}},"required":["id"],"additionalProperties":false})"},
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
@@ -1844,14 +1912,14 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
             R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","actorProportion","actorProps","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.render_settings", "stage.console.settings", "Toggle a Stage render option or track for comparison.",
-            R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","subtitleOverlay","recoverStageCasters","nativeOcclusionTest","campusCartLight"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","subtitleOverlay","recoverStageCasters","nativeOcclusionTest","campusCartLight","preservePhotography","suppressOriginalEnvironment","suppressOriginalColliders","muteSceneBgm"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
         Tool{"stage.status", "stage.status", "Read current Stage mount status.", empty},
         Tool{"stage.unmount", "stage.unmount", "Unload the Stage scene and restore the photography background.", empty}
     }) {
         const GakuAutoToolsToolDescV1 description{
             GAKU_AUTOTOOLS_REGISTRY_VERSION, sizeof(GakuAutoToolsToolDescV1), kPluginId,
             tool.name, tool.description, tool.schema,
-            GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeStageTestTool, const_cast<char*>(tool.method)};
+            GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeStageTool, const_cast<char*>(tool.method)};
         registry.registerTool(registry.context, &description);
     }
 }
@@ -1881,7 +1949,7 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
         host->registerService(host->hostContext, "gakustage.service/v1",
             sizeof(GakuStageServiceV1), &g_service);
     }
-    if (host) RegisterStageTestTools(*host);
+    if (host) RegisterStageTools(*host);
     *pluginState = &State();
     return GAKU_OK;
 }
@@ -2493,6 +2561,8 @@ static void StageTick(void*, float deltaTime) {
 }
 
 static void StageShutdown(void*) {
+    const auto registry = FindAutoToolsRegistry(State().host);
+    if (registry.unregisterOwner) registry.unregisterOwner(registry.context, kPluginId);
     State().roarPerformance.ShutdownLightingProbe();
     if (State().il2cpp.ready) {
         State().sceneBgm.Release(State().il2cpp, nullptr, false);
