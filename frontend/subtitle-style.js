@@ -20,7 +20,7 @@ const fields = [
   ['font', '字体', fonts],
   ['size', '字号（像素）', 'number', 8, 160, 1],
   ['x', '水平位置（从左 %）', 'number', 0, 100, 0.001],
-  ['y', '垂直位置（从下 %）', 'number', 0, 100, 0.001],
+  ['y', '垂直位置（从下 %）', 'number', 0, 100, 0.5],
   ['width', '文本宽度（画面 %）', 'number', 10, 100, 0.001],
   ['alignment', '对齐', [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]],
   ['color', '文字颜色', 'color'],
@@ -64,7 +64,34 @@ function makeLine(form, title, lineDefaults, presetLabel) {
       if (type === 'number') Object.assign(input, { min, max, step, required: true })
     }
     label.append(caption, input)
-    group.append(label)
+    if (name === 'y') {
+      const position = document.createElement('div')
+      position.className = 'stage-subtitle-position'
+      input.step = 'any'
+      const nudge = direction => {
+        const current = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : lineDefaults.y
+        input.value = Number(Math.min(max, Math.max(min, current + direction * step)).toFixed(6))
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      input.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        event.preventDefault()
+        nudge(event.key === 'ArrowUp' ? 1 : -1)
+      })
+      position.append(label)
+      for (const [direction, symbol, action] of [[-1, '−', '下移'], [1, '+', '上移']]) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'btn btn-outline btn-sm'
+        button.textContent = symbol
+        button.setAttribute('aria-label', `${action}${title} 0.5 个百分点`)
+        button.addEventListener('click', () => nudge(direction))
+        position.append(button)
+      }
+      group.append(position)
+    } else {
+      group.append(label)
+    }
     return [name, input]
   })
   const preset = document.createElement('button')

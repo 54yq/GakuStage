@@ -8,7 +8,7 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 
 1. 安装 Windows x64 版 GakuLoader，退出游戏。
 2. 下载 `GakuStage-v1.2.3-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.2.3](https://github.com/54yq/GakuStage/releases/tag/v1.2.3)
-3. 如需内置 Live 演出，先解压 1.2.0 基础资源包，再将 1.2.3 补充包解压到同一个 `plugins/` 目录并覆盖同名文件。全量包已包含另外两组的曲目。[完整资源与 1.2.3 补充包](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.0)
+3. 如需内置 Live 演出，先解压 1.2.3 基础资源包，再将同版本补充包解压到同一个 `plugins/` 目录并覆盖同名文件。全量包已包含另外两组的曲目。已有 1.2.0 基础资源包的用户可直接叠加补充包。[1.2.3 完整资源与补充包](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.3)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
 | 资源包 | 内容 |
