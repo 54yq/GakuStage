@@ -4,7 +4,8 @@ param(
     [string]$OutputRoot = '',
     [string]$ActorsInclude = '',
     [string]$BridgeInclude = '',
-    [string]$PortableVisualStudio = 'G:\Game\Gakumas MMD\portable-msvc'
+    [string]$PortableVisualStudio = 'G:\Game\Gakumas MMD\portable-msvc',
+    [string]$WindowsSdkRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
@@ -26,14 +27,21 @@ $msvc = Get-ChildItem -LiteralPath (Join-Path $PortableVisualStudio 'VC\Tools\MS
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (-not $msvc) { throw "MSVC toolset not found under $PortableVisualStudio" }
 
-$sdk = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+$sdk = $WindowsSdkRoot
+if ([string]::IsNullOrWhiteSpace($sdk)) {
+    $sdk = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+}
 if ([string]::IsNullOrWhiteSpace($sdk)) {
     $sdk = @(Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'; Join-Path $env:ProgramFiles 'Windows Kits\10') |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Include') } | Select-Object -First 1
 }
+if ([string]::IsNullOrWhiteSpace($sdk) -or !(Test-Path -LiteralPath (Join-Path $sdk 'Include'))) {
+    throw 'Windows SDK not found. Specify its root with -WindowsSdkRoot.'
+}
 $sdkVersion = Get-ChildItem -LiteralPath (Join-Path $sdk 'Include') -Directory |
     Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+if (-not $sdkVersion) { throw "No versioned Windows SDK include directory found under $sdk" }
 
 $env:INCLUDE = @((Join-Path $msvc.FullName 'include'), (Join-Path $sdk "Include\$($sdkVersion.Name)\ucrt"),
     (Join-Path $sdk "Include\$($sdkVersion.Name)\um"), (Join-Path $sdk "Include\$($sdkVersion.Name)\shared"), (Join-Path $sdk "Include\$($sdkVersion.Name)\winrt")) -join ';'
