@@ -25,7 +25,7 @@ struct GakuStageStatusSnapshot {
     int32_t sourceKind;
     int32_t mountStatus;
     bool enabled;
-    bool followMotionClock; // Reserved for ABI compatibility.
+    bool followMotionClock;
     bool gradeEnabled;
     bool actorAmbientEnabled;
     bool contactShadowsEnabled;
@@ -48,7 +48,7 @@ struct GakuStageServiceV1 {
     bool (*MountExternalBundle)(const char* bundlePath);
     bool (*UnmountStage)();
     bool (*GetStatus)(GakuStageStatusSnapshot* outSnapshot);
-    // Reserved for ABI compatibility. Stage owns its playback clock.
+    // Supplies the playback clock when the stage is configured to follow it.
     void (*PushMotionClock)(float playbackSeconds, bool isPlaying);
 };
 
