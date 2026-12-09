@@ -45,6 +45,7 @@ private:
     struct Prop {
         int slot{};
         std::string branch;
+        std::string choice, label, displayPath;
         void* prefab{};
         void* fieldTarget{};
         std::vector<Target> targets;
@@ -55,6 +56,7 @@ private:
         bool visible{};
     };
     std::vector<Prop> props;
+    std::array<std::string, nativeActorSlots> dropChoices{};
     std::array<UnityConstraint, 3> unityConstraints{};
     void* transformClass{};
     void *anchor{}, *transformType{}, *constraintType{}, *animatorType{};
@@ -442,12 +444,17 @@ public:
         std::string json = "[";
         for (const auto& prop : props) {
             if (prop.slot != static_cast<int>(slot)) continue;
+            auto* root = object(prop.proxy);
+            auto* rootTransform = root ? il.Invoke(goTransform, root) : nullptr;
+            void* displayArgs[]{prop.displayPath.empty() ? nullptr : il.stringNew(prop.displayPath.c_str())};
+            auto* display = rootTransform && displayArgs[0] ? il.Invoke(transformFind, rootTransform, displayArgs) : nullptr;
             for (const auto& target : prop.targets) {
                 if (json.size() > 1) json += ',';
                 auto* constraint = object(target.constraint);
                 json += R"({"branch":)" + ExternalPackages::JsonString(prop.branch) +
                     R"(,"path":)" + ExternalPackages::JsonString(target.path) +
                     R"(,"visible":)" + (prop.visible ? "true" : "false") +
+                    R"(,"displayTransform":)" + pose(display) +
                     R"(,"propTransform":)" + pose(object(target.propTransform)) +
                     R"(,"fieldAnchor":)" + pose(object(prop.fieldTarget)) +
                     R"(,"fieldWeights":)" + vectorField(constraint, fieldConstraintWeight) +
@@ -475,6 +482,27 @@ public:
     const char* Status() const { return status; }
     float LeftHandDistance() const { return leftHandDistance; }
 
+    bool SelectDrop(size_t slot, const std::string& choice) {
+        if (slot >= dropChoices.size() || !std::any_of(props.begin(), props.end(), [&](const Prop& prop) {
+                return prop.slot == static_cast<int>(slot) && prop.choice == choice && !choice.empty();
+            })) return false;
+        dropChoices[slot] = choice;
+        return true;
+    }
+
+    std::string DropState(size_t slot) const {
+        std::string options = "[";
+        for (const auto& prop : props) {
+            if (prop.slot != static_cast<int>(slot) || prop.choice.empty()) continue;
+            if (options.size() > 1) options += ',';
+            options += R"({"id":)" + ExternalPackages::JsonString(prop.choice) +
+                       R"(,"label":)" + ExternalPackages::JsonString(prop.label) + "}";
+        }
+        if (options.size() == 1) return "null";
+        return R"({"selected":)" + ExternalPackages::JsonString(dropChoices[slot]) +
+               R"(,"options":)" + options + "]}";
+    }
+
     void Reset(UnityIl2CppBridge& il) {
         for (auto& prop : props) {
             RemoveClone(il, prop);
@@ -488,6 +516,7 @@ public:
             }
         }
         props.clear();
+        dropChoices = {};
         Release(il, anchor);
         Release(il, transformType);
         Release(il, constraintType);
@@ -649,6 +678,9 @@ public:
                 continue;
             Prop prop;
             prop.slot = slot;
+            prop.choice = row.StringPath("dropChoice", "");
+            prop.label = row.StringPath("dropLabel", "");
+            prop.displayPath = row.StringPath("displayPath", "");
             auto* prefab = asset(row.StringPath("prefabBundle", ""), row.StringPath("prefab", ""), gameObjectClass);
             if (!prefab || !(prop.prefab = il.gcNew(prefab, false))) continue;
             const auto* fieldPath = row.Find("fieldTargetPath");
@@ -736,7 +768,10 @@ public:
                 targetIt->clips.push_back(std::move(clip));
                 ++loadedClips;
             }
-            if (loadedClips == clips->Size() && !prop.targets.empty()) props.push_back(std::move(prop));
+            if (loadedClips == clips->Size() && !prop.targets.empty()) {
+                if (!prop.choice.empty() && dropChoices[slot].empty()) dropChoices[slot] = prop.choice;
+                props.push_back(std::move(prop));
+            }
             else {
                 Release(il, prop.prefab);
                 Release(il, prop.fieldTarget);
@@ -758,6 +793,10 @@ public:
         leftHandDistance = -1.f;
         status = props.empty() ? "unavailable" : "no_actor_selected";
         for (auto& prop : props) {
+            if (!prop.choice.empty() && prop.choice != dropChoices[prop.slot]) {
+                if (prop.proxy) RemoveClone(il, prop);
+                continue;
+            }
             const int id = cast[prop.slot];
             const auto [actorRoot, actorController] = findActor(id);
             if (!actorRoot || (prop.actorId && prop.actorId != id)) RemoveClone(il, prop);

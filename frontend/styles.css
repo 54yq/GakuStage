@@ -613,3 +613,27 @@ select.styled-select-native {
   background: var(--stage-primary-bg); color: var(--stage-primary);
   font-size: 11px; white-space: nowrap;
 }
+
+.subtitle-overlay-row:not([hidden]) { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.stage-subtitle-dialog {
+  width: min(520px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow: auto;
+  padding: 16px; border: 1px solid var(--stage-border-strong); border-radius: 12px;
+  background: var(--stage-bg); color: var(--stage-text); box-shadow: 0 12px 40px #0008;
+}
+.stage-subtitle-dialog::backdrop { background: #090b12a8; }
+.stage-subtitle-dialog h2 { margin: 0; font-size: 16px; }
+.stage-subtitle-form { display: grid; gap: 10px; margin-block: 12px; }
+.stage-subtitle-fields {
+  min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--stage-border);
+  border-radius: 9px; background: var(--stage-elevated);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr)); gap: 9px;
+}
+.stage-subtitle-fields legend { padding-inline: 5px; font-weight: 600; }
+.stage-subtitle-fields label { display: grid; gap: 4px; color: var(--stage-muted); font-size: 12px; }
+.stage-subtitle-fields input:not([type=checkbox]), .stage-subtitle-fields select {
+  min-width: 0; width: 100%; min-height: 28px;
+  color: var(--stage-text); background: var(--stage-bg); border: 1px solid var(--stage-border-strong); border-radius: 6px;
+}
+.stage-subtitle-fields:disabled { opacity: .55; }
+.stage-subtitle-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.stage-subtitle-actions [role=status] { flex: 1; min-width: 90px; color: var(--stage-muted); font-size: 12px; }

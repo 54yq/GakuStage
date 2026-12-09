@@ -31,6 +31,9 @@
 #include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <unordered_map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -63,7 +66,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.2.0";
+constexpr char kPluginVersion[] = "1.2.3";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -122,6 +125,10 @@ struct StageRuntimeState {
     ActorSlotSwitches actorSweatEnabled = allActorSlotsEnabled;
     bool subtitlesEnabled = true;
     bool subtitleOverlayEnabled = false;
+    bool subtitleChineseEnabled = true;
+    SubtitleLineStyle subtitleOriginalStyle, subtitleChineseStyle;
+    std::unordered_map<std::string, std::string> subtitleTranslations;
+    std::string subtitleStyleJson = "{}";
     GakuMotion::jsonlite::Value performanceProfile;
     std::string performanceAudio;
     std::string performanceAudioVersion, performanceSinger;
@@ -219,6 +226,69 @@ static std::string SubtitleAt(const StageRuntimeState& st) {
     return {};
 }
 
+static void ApplySubtitleSettings(StageRuntimeState& st, const GakuMotion::jsonlite::Value& settings) {
+    const auto read = [](const GakuMotion::jsonlite::Value* value, bool original) {
+        SubtitleLineStyle style;
+        style.y = original ? 82.f / 10.8f : 4.f;
+        style.size = original ? 42.f : 28.f;
+        style.width = original ? 1000.f / 19.2f : 84.f;
+        style.outlineWidth = original ? 0.f : 0.18f;
+        style.alignment = original ? 258 : 514;
+        style.topAligned = original;
+        if (!value || !value->IsObject()) return style;
+        style.x = std::clamp(value->FloatPath("x", 50), 0.f, 100.f);
+        style.y = std::clamp(value->FloatPath("y", style.y), 0.f, 100.f);
+        style.width = std::clamp(value->FloatPath("width", style.width), 10.f, 100.f);
+        style.size = std::clamp(value->FloatPath("size", style.size), 8.f, 160.f);
+        style.outlineWidth = std::clamp(value->FloatPath("outlineWidth", style.outlineWidth), 0.f, 1.f);
+        const auto alignment = value->StringPath("alignment", "center");
+        style.alignment = (original ? 256 : 512) | (alignment == "left" ? 1 : alignment == "right" ? 4 : 2);
+        style.fontStyle = (value->BoolPath("bold", false) ? 1 : 0) | (value->BoolPath("italic", false) ? 2 : 0);
+        const auto font = value->StringPath("font", style.font);
+        static constexpr std::string_view fonts[]{
+            "", "native", "msyh.ttc", "Deng.ttf", "simhei.ttf", "simsun.ttc", "simkai.ttf", "simfang.ttf", "msjh.ttc", "meiryo.ttc", "YuGothR.ttc", "msgothic.ttc", "msmincho.ttc", "NotoSansJP-VF.ttf", "NotoSerifJP-VF.ttf", "NotoSansSC-VF.ttf", "NotoSerifSC-VF.ttf"
+        };
+        if (std::find(std::begin(fonts), std::end(fonts), font) != std::end(fonts)) style.font = font;
+        const auto rgb = [](const std::string& hex, unsigned fallback) {
+            if (hex.size() != 7 || hex.front() != '#' || hex.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+                return fallback;
+            return static_cast<unsigned>(std::stoul(hex.substr(1), nullptr, 16));
+        };
+        style.shadowEnabled = value->BoolPath("shadowEnabled", style.shadowEnabled);
+        const auto shadow = rgb(value->StringPath("shadowColor", ""), 0x212121);
+        style.shadowColor = {((shadow >> 16) & 255) / 255.f, ((shadow >> 8) & 255) / 255.f,
+                             (shadow & 255) / 255.f, std::clamp(value->FloatPath("shadowOpacity", 100), 0.f, 100.f) / 100.f};
+        style.shadowOffsetX = std::clamp(value->FloatPath("shadowOffsetX", style.shadowOffsetX), -1.f, 1.f);
+        style.shadowOffsetY = std::clamp(value->FloatPath("shadowOffsetY", style.shadowOffsetY), -1.f, 1.f);
+        style.shadowDilate = std::clamp(value->FloatPath("shadowDilate", style.shadowDilate), -1.f, 1.f);
+        style.shadowSoftness = std::clamp(value->FloatPath("shadowSoftness", style.shadowSoftness), 0.f, 1.f);
+        const auto color = rgb(value->StringPath("color", ""), 0xffffff);
+        const auto outline = rgb(value->StringPath("outline", ""), 0);
+        style.color = {((color >> 16) & 255) / 255.f, ((color >> 8) & 255) / 255.f,
+                       (color & 255) / 255.f, std::clamp(value->FloatPath("opacity", 100), 0.f, 100.f) / 100.f};
+        style.outline = {static_cast<uint8_t>(outline >> 16), static_cast<uint8_t>(outline >> 8),
+                         static_cast<uint8_t>(outline), 255};
+        return style;
+    };
+    st.subtitleChineseEnabled = settings.BoolPath("chineseEnabled", true);
+    st.subtitleOriginalStyle = read(settings.Find("original"), true);
+    st.subtitleChineseStyle = read(settings.Find("chinese"), false);
+}
+
+static std::string SubtitleTranslation(const StageRuntimeState& st, const std::string& original) {
+    const auto begin = original.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos) return {};
+    const auto end = original.find_last_not_of(" \t\r\n");
+    const auto translated = st.subtitleTranslations.find(original.substr(begin, end - begin + 1));
+    return translated != st.subtitleTranslations.end() ? translated->second : std::string{};
+}
+
+static std::string SubtitleLineBreaks(std::string text) {
+    for (size_t pos = 0; (pos = text.find("<br>", pos)) != std::string::npos; ++pos)
+        text.replace(pos, 4, "\n");
+    return text;
+}
+
 static void InitDirectories(HMODULE selfModule) {
     wchar_t pathBuf[MAX_PATH * 2]{};
     DWORD len = GetModuleFileNameW(selfModule, pathBuf, static_cast<DWORD>(std::size(pathBuf)));
@@ -231,6 +301,20 @@ static void InitDirectories(HMODULE selfModule) {
     st.assetsDir = (pluginsDir / L"GakuStage.Assets").wstring();
     std::error_code ec;
     std::filesystem::create_directories(st.assetsDir, ec);
+    std::string subtitleError;
+    GakuMotion::jsonlite::Value translations;
+    const auto dictionary = (std::filesystem::path(st.uiDir) / L"lyrics_zh.json").u8string();
+    if (GakuMotion::jsonlite::ParseFile(std::string(dictionary.begin(), dictionary.end()), translations, subtitleError)) {
+        for (auto& [original, translation] : translations.objectMembers)
+            if (translation.IsString()) st.subtitleTranslations.insert_or_assign(std::move(original), std::move(translation.stringValue));
+    }
+    GakuMotion::jsonlite::Value subtitleSettings;
+    std::ifstream input(std::filesystem::path(st.pluginsDir) / L"GakuStage.SubtitleStyle.json",
+                        std::ios::binary);
+    std::string json((std::istreambuf_iterator<char>(input)), {});
+    if (json.size() <= 8192 && GakuMotion::jsonlite::ParseText(json.c_str(), subtitleSettings, subtitleError) &&
+        subtitleSettings.IsObject()) st.subtitleStyleJson = std::move(json);
+    ApplySubtitleSettings(st, subtitleSettings);
 }
 
 static std::string ResolveBundleFullPath(const std::string& fileName);
@@ -649,6 +733,37 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     std::string result;
     if (method == "stage.camera.status" || method == "stage.camera.setEnabled") {
         failure = HandleCameraRequest(method, params, result);
+    } else if (method.starts_with("stage.subtitleStyle.")) {
+        auto& st = State();
+        std::lock_guard lock(st.mutex);
+        if (method == "stage.subtitleStyle.cancel") {
+            Value saved;
+            GakuMotion::jsonlite::ParseText(st.subtitleStyleJson.c_str(), saved, error);
+            ApplySubtitleSettings(st, saved);
+        } else if (method == "stage.subtitleStyle.save" || method == "stage.subtitleStyle.preview") {
+            const auto json = params ? params->StringPath("style", "") : std::string{};
+            Value style;
+            if (json.empty() || json.size() > 8192 || !GakuMotion::jsonlite::ParseText(json.c_str(), style, error) ||
+                !style.IsObject()) {
+                failure = "歌词样式格式无效。";
+            } else if (method == "stage.subtitleStyle.preview") {
+                ApplySubtitleSettings(st, style);
+            } else {
+                const auto path = std::filesystem::path(st.pluginsDir) / L"GakuStage.SubtitleStyle.json";
+                auto pending = path;
+                pending += L".tmp";
+                std::ofstream output(pending, std::ios::binary | std::ios::trunc);
+                output << json;
+                output.close();
+                if (!output || !MoveFileExW(pending.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                    failure = "无法保存歌词样式。";
+                } else {
+                    st.subtitleStyleJson = json;
+                    ApplySubtitleSettings(st, style);
+                }
+            }
+        }
+        result = st.subtitleStyleJson;
     } else if (method.starts_with("stage.packages.")) {
         auto& packages = State().packages;
         if (method == "stage.packages.list") result = packages.Snapshot();
@@ -830,6 +945,10 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 !st.roarPerformance.VirtualActorEffectAvailable())
                 failure = "当前 2 号位没有可切换的数码特效。";
             else st.roarPerformance.SetVirtualActorEffectEnabled(enabled->boolValue);
+        } else if (target == "actorDropProp") {
+            if (!st.roarPerformance.SelectActorDropProp(static_cast<size_t>(params->IntPath("slot", -1)),
+                                                        params->StringPath("version", "")))
+                failure = "当前角色位没有这个特殊掉落道具。";
         } else if (target == "actorProportion" || target == "stagePupils" || target == "freezePausedHead" ||
                    target == "actorProps" || target == "actorSweat") {
             const auto* enabled = params->Find("enabled");
@@ -1107,6 +1226,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 R"(,"freezePausedHead":)" + (st.freezePausedHead[slot] ? "true" : "false") +
                 R"(,"actorPropsReady":)" + (st.roarPerformance.ActorPropsReady(slot) ? "true" : "false") +
                 R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled[slot] ? "true" : "false") +
+                R"(,"actorDropProp":)" + st.roarPerformance.ActorDropPropState(slot) +
                 R"(,"actorSweatValue":)" + std::to_string(st.roarPerformance.ActorSweatValue(slot)) +
                 R"(,"actorSweatNativeOverrides":)" + std::to_string(st.roarPerformance.ActorSweatOverrides(slot)) +
                 R"(,"actorSweatReady":)" + (st.roarPerformance.ActorSweatReady(slot) ? "true" : "false") +
@@ -1786,7 +1906,7 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
             R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek"]},"value":{"type":"boolean"},"seconds":{"type":"number"}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
-            R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","actorProportion","actorProps","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.render_settings", "stage.console.settings", "Toggle a Stage render option or track for comparison.",
             R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","subtitleOverlay","recoverStageCasters","nativeOcclusionTest","campusCartLight"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
         Tool{"stage.status", "stage.status", "Read current Stage mount status.", empty},
@@ -2354,8 +2474,12 @@ static void StageTick(void*, float deltaTime) {
             st.roarPerformance.TickTitanOverlay(st.il2cpp, input.photography &&
                 (st.roarTimeline.AvailableTracks() & tracks & RoarTimeline::titanTrack));
             const bool overlay = input.photography && st.subtitleOverlayEnabled && st.subtitlesEnabled;
+            const auto original = overlay ? SubtitleAt(st) : std::string{};
+            const auto chinese = overlay && st.subtitleChineseEnabled ? SubtitleTranslation(st, original) : std::string{};
             st.roarPerformance.TickSubtitleOverlay(st.il2cpp, input.ownerScene, overlay,
-                overlay ? SubtitleAt(st) : std::string{}, std::filesystem::path(st.assetsDir) / L"gkamsZHFontMIX.otf");
+                SubtitleLineBreaks(original), SubtitleLineBreaks(chinese),
+                st.subtitleOriginalStyle, st.subtitleChineseStyle,
+                std::filesystem::path(st.assetsDir) / L"gkamsZHFontMIX.otf");
             st.roarPerformance.TickStageShadows(st.il2cpp, input.photography && !st.preservePhotography);
         }
         if (status == GAKU_STAGE_STATUS_FAILED) {

@@ -1,3 +1,4 @@
+import { initSubtitleStyle } from './subtitle-style.js'
 import { createTrackInspector } from "./track-inspector.js"
 import { enhanceSelects } from "./custom-select.js"
 
@@ -93,6 +94,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const stageSubtitles = byId('stage-subtitles')
   const subtitleOverlay = byId('stage-subtitle-overlay')
   const subtitleOverlayRow = byId('transport-subtitle-overlay-row')
+  initSubtitleStyle(byId('stage-subtitle-style'), requestStage)
   const lyrics = byId('stage-subtitle-text')
   const lyricsJp = byId('stage-subtitle-jp')
   const lyricsZh = byId('stage-subtitle-zh')
@@ -314,6 +316,14 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
 
   const actorProps = makeSwitch(fineGrid, 'stage-actor-props', '使用原演出角色道具',
     fineTuning('actorProps'))
+  const dropEnabled = makeSwitch(fineGrid, 'stage-actor-drop-props', '使用特殊掉落道具',
+    fineTuning('actorProps'))
+  const dropField = document.createElement('label')
+  const dropSelect = document.createElement('select')
+  dropSelect.addEventListener('change', () => void command('stage.performance.set',
+    { target: 'actorDropProp', slot: activeSlot, version: dropSelect.value }))
+  dropField.append('特殊掉落道具', dropSelect)
+  fineGrid.append(dropField)
 
   const actorSweat = makeSwitch(fineGrid, 'stage-actor-sweat', '使用原演出出汗曲线',
     fineTuning('actorSweat'))
@@ -339,9 +349,21 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     actorSweat.closest('label').hidden = !info?.actorSweatReady
     actorSweat.disabled = changing || !hasActor || !info?.actorSweatReady
     actorSweat.checked = Boolean(info?.actorSweatEnabled)
-    actorProps.closest('label').hidden = !info?.actorPropsReady
+    const drop = info?.actorDropProp
+    actorProps.closest('label').hidden = !info?.actorPropsReady || Boolean(drop)
     actorProps.disabled = changing || !hasActor || !info?.actorPropsReady
     actorProps.checked = Boolean(info?.actorPropsEnabled)
+    dropEnabled.closest('label').hidden = !drop
+    dropEnabled.disabled = changing || !hasActor || !drop
+    dropEnabled.checked = Boolean(info?.actorPropsEnabled)
+    dropField.hidden = !drop
+    dropSelect.disabled = changing || !hasActor || !drop || !info?.actorPropsEnabled
+    const choices = JSON.stringify(drop?.options ?? [])
+    if (dropSelect.dataset.choices !== choices) {
+      dropSelect.dataset.choices = choices
+      dropSelect.replaceChildren(...(drop?.options ?? []).map(item => new Option(item.label, item.id)))
+    }
+    dropSelect.value = drop?.selected ?? ''
   }
 
   function selectSlot(slot) {
@@ -802,9 +824,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       cast.forEach((select, slot) => {
         select.replaceChildren(new Option('不使用动作预设', '0'))
         for (const actor of roster) {
+          const occupiedSlot = currentCast.indexOf(actor.id)
           const label = actor.label ? `${actor.label} (${actor.id})` : `摄影角色 ${actor.id}`
           const option = new Option(label, String(actor.id))
-          const occupiedSlot = currentCast.indexOf(actor.id)
           if (occupiedSlot >= 0) option.dataset.badge = `角色位 ${occupiedSlot + 1}`
           select.add(option)
         }

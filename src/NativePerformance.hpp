@@ -456,7 +456,7 @@ class NativePerformance {
     NativeFocusVolume focusVolume;
     NativeBackgroundCanvas backgroundCanvas;
     NativeTitanOverlay titanOverlay;
-    StageSubtitleOverlay stageSubtitle;
+    StageSubtitleOverlay stageSubtitle, stageSubtitleChinese;
     double backgroundTime{};
     bool backgroundEnabled{};
     StageCasterAudit casterAudit;
@@ -2567,6 +2567,8 @@ public:
     }
 
     bool ActorPropsReady(size_t slot) const { return actorProps.SlotReady(slot); }
+    bool SelectActorDropProp(size_t slot, const std::string& choice) { return actorProps.SelectDrop(slot, choice); }
+    std::string ActorDropPropState(size_t slot) const { return actorProps.DropState(slot); }
     void TickActorProps(UnityIl2CppBridge& il, bool enabled, const ActorSlotSwitches& enabledSlots, double seconds) {
         auto cast = enabled && bindingValid ? bound : std::array<int, nativeActorSlots>{};
         std::array<NativeActorProps::Normalization, nativeActorSlots> normalizations{};
@@ -2861,8 +2863,20 @@ public:
     void TickTitanOverlay(UnityIl2CppBridge& il, bool enabled) {
         titanOverlay.Apply(il, enabled ? RenderCamera(il) : nullptr);
     }
-    void TickSubtitleOverlay(UnityIl2CppBridge& il, int ownerScene, bool enabled, const std::string& subtitle, const std::filesystem::path& fontPath) {
-        stageSubtitle.Update(il, enabled ? PhotographyControlsGroup(il, ownerScene) : nullptr, enabled, subtitle, fontPath);
+    void TickSubtitleOverlay(UnityIl2CppBridge& il, int ownerScene, bool enabled,
+                             const std::string& subtitle, const std::string& chinese,
+                             const SubtitleLineStyle& originalStyle, const SubtitleLineStyle& chineseStyle,
+                             const std::filesystem::path& fontPath) {
+        const auto fontFor = [&](const SubtitleLineStyle& style) {
+            if (style.font.empty() || style.font == "native") return fontPath;
+            wchar_t windows[MAX_PATH]{};
+            const auto length = GetWindowsDirectoryW(windows, MAX_PATH);
+            if (!length || length >= MAX_PATH) return fontPath;
+            return std::filesystem::path(windows) / L"Fonts" / style.font;
+        };
+        void* controls = enabled ? PhotographyControlsGroup(il, ownerScene) : nullptr;
+        stageSubtitle.Update(il, controls, enabled, subtitle, fontFor(originalStyle), fontPath, originalStyle);
+        stageSubtitleChinese.Update(il, controls, enabled, chinese, fontFor(chineseStyle), fontPath, chineseStyle);
     }
     bool StageSubtitleActive() const { return stageSubtitle.Active(); }
     const char* StageSubtitleStatus() const { return stageSubtitle.Status(); }
@@ -3405,6 +3419,7 @@ public:
         backgroundCanvas.Clear(il);
         titanOverlay.Clear(il);
         stageSubtitle.Clear(il);
+        stageSubtitleChinese.Clear(il);
         casterAudit.Restore(il);
         directional.Reset(il);
         cameraSpotlights.Reset(il);

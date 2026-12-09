@@ -42,8 +42,9 @@
           <div>
             <h1>
               GakuStage
-              <span id="stage-version" class="version">v1.2.0</span>
+              <span id="stage-version" class="version">v1.2.3</span>
               <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本">检查更新</button>
+              <a class="version-check-btn" href="https://github.com/54yq/GakuStage" target="_blank" rel="noopener noreferrer" style="text-decoration:none;white-space:nowrap">前往仓库</a>
               <a id="stage-update-badge" class="version-update" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener noreferrer" hidden></a>
             </h1>
             <p class="subtitle">GakuActors 联动舞台宿主 · 摄影热接入内置 Live 与外部舞台</p>
@@ -176,10 +177,13 @@
                     <span class="switch"><input type="checkbox" id="stage-subtitles" /><span class="switch-track"></span></span>
                     显示原生歌词
                   </label>
-                  <label id="transport-subtitle-overlay-row" class="switch-row muted" hidden>
-                    <span class="switch"><input type="checkbox" id="stage-subtitle-overlay" /><span class="switch-track"></span></span>
-                    叠加原生歌词
-                  </label>
+                  <div id="transport-subtitle-overlay-row" class="subtitle-overlay-row" hidden>
+                    <label class="switch-row muted">
+                      <span class="switch"><input type="checkbox" id="stage-subtitle-overlay" /><span class="switch-track"></span></span>
+                      叠加原生歌词
+                    </label>
+                    <button id="stage-subtitle-style" class="btn btn-outline btn-sm" type="button" aria-haspopup="dialog">设置歌词字体样式</button>
+                  </div>
                 </div>
               </div>
               <div id="stage-subtitle-text" class="bilingual-lyrics" hidden>

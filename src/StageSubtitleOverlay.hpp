@@ -2,7 +2,79 @@
 #include "UnityStageRuntime.hpp"
 
 namespace GakuStage {
+struct SubtitleLineStyle {
+    float x = 50, y = 10, width = 84, size = 25, outlineWidth = 0.18f;
+    std::array<float, 4> color{1, 1, 1, 1};
+    std::array<uint8_t, 4> outline{0, 0, 0, 255};
+    int alignment = 514, fontStyle = 0;
+    std::string font;
+    bool topAligned = false;
+    bool shadowEnabled = true;
+    std::array<float, 4> shadowColor{33 / 255.f, 33 / 255.f, 33 / 255.f, 1};
+    float shadowOffsetX = 0, shadowOffsetY = -1, shadowDilate = 1, shadowSoftness = 1;
+    bool operator==(const SubtitleLineStyle&) const = default;
+};
+
 class StageSubtitleOverlay {
+    SubtitleLineStyle appliedStyle;
+    std::filesystem::path appliedFont;
+    void *labelRect{}, *setAnchorMin{}, *setAnchorMax{}, *setSize{}, *setPosition{};
+    void *materialFloat{}, *materialColor{};
+    void *getFontMaterial{}, *enableKeyword{}, *disableKeyword{}, *updateMeshPadding{};
+    void *setMaterialDirty{}, *setVerticesDirty{};
+    void *setFontSize{}, *setAlignment{}, *setColor{}, *setOutline{}, *setOutlineWidth{}, *setFontStyle{};
+
+    void ApplyStyle(UnityIl2CppBridge& il, void* label, const SubtitleLineStyle& style) {
+        auto* rect = il.gcTarget(labelRect);
+        const float halfWidth = style.width / 200.f;
+        std::array<float, 2> min{style.x / 100.f - halfWidth, style.y / 100.f};
+        std::array<float, 2> max{style.x / 100.f + halfWidth, style.y / 100.f};
+        std::array<float, 2> size{0, style.size * (style.topAligned ? 120.f / 42.f : 2.5f)}, zero{};
+        auto set = [&](void* method, void* target, auto value) {
+            void* args[]{&value};
+            if (method) il.InvokeSetter(method, target, args);
+        };
+        set(setAnchorMin, rect, min);
+        set(setAnchorMax, rect, max);
+        set(setSize, rect, size);
+        set(setPosition, rect, zero);
+        set(setFontSize, label, style.size);
+        set(setAlignment, label, style.alignment);
+        set(setColor, label, style.color);
+        set(setFontStyle, label, style.fontStyle);
+        set(setOutline, label, style.outline);
+        set(setOutlineWidth, label, style.outlineWidth);
+        auto* material = il.Invoke(getFontMaterial, label);
+        if (material) {
+            const auto property = [&](void* method, const char* name, auto value) {
+                void* args[]{il.stringNew(name), &value};
+                if (method && args[0]) il.InvokeSetter(method, material, args);
+            };
+            const auto keyword = [&](const char* name, bool enabled) {
+                void* args[]{il.stringNew(name)};
+                auto* toggle = enabled ? enableKeyword : disableKeyword;
+                if (toggle && args[0]) il.InvokeSetter(toggle, material, args);
+            };
+            const std::array<float, 4> outline{
+                style.outline[0] / 255.f, style.outline[1] / 255.f, style.outline[2] / 255.f, style.outline[3] / 255.f};
+            property(materialColor, "_OutlineColor", outline);
+            property(materialFloat, "_OutlineWidth", style.outlineWidth);
+            keyword("OUTLINE_ON", style.outlineWidth > 0);
+            if (style.shadowEnabled) {
+                property(materialColor, "_UnderlayColor", style.shadowColor);
+                property(materialFloat, "_UnderlayOffsetX", style.shadowOffsetX);
+                property(materialFloat, "_UnderlayOffsetY", style.shadowOffsetY);
+                property(materialFloat, "_UnderlayDilate", style.shadowDilate);
+                property(materialFloat, "_UnderlaySoftness", style.shadowSoftness);
+            }
+            keyword("UNDERLAY_ON", style.shadowEnabled);
+        }
+        if (updateMeshPadding) il.InvokeSetter(updateMeshPadding, label, nullptr);
+        if (setMaterialDirty) il.InvokeSetter(setMaterialDirty, label, nullptr);
+        if (setVerticesDirty) il.InvokeSetter(setVerticesDirty, label, nullptr);
+        appliedStyle = style;
+    }
+
     void *subtitleRoot{}, *subtitleLabel{}, *setText{}, *destroy{}, *setActive{};
     void *parentHandle{}, *controlsHandle{}, *getParent{};
     std::string lastSubtitle;
@@ -11,8 +83,24 @@ class StageSubtitleOverlay {
     ULONGLONG nextCreateAttempt{};
 
     void *sourceFontHandle{}, *subtitleFontHandle{};
+    bool ownsFont = false;
+
+    static void* FindLoadedAsset(UnityIl2CppBridge& il, const char* ns, const char* type, const wchar_t* name) {
+        auto* klass = il.FindClass(ns, type);
+        if (!klass || !il.mFindResources) return nullptr;
+        void* args[]{il.typeGetObject(il.classGetType(klass))};
+        auto* assets = args[0] ? il.Invoke(il.mFindResources, nullptr, args) : nullptr;
+        if (!assets) return nullptr;
+        const auto* entries = reinterpret_cast<void* const*>(reinterpret_cast<const char*>(assets) + 0x20);
+        for (uintptr_t i = 0, end = il.arrayLength(assets); i < end; ++i) {
+            if (entries[i] && LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, entries[i])) == name)
+                return entries[i];
+        }
+        return nullptr;
+    }
 
     bool LoadSubtitleFont(UnityIl2CppBridge& il, const std::filesystem::path& path) {
+        ownsFont = true;
         status = "bundled_font_missing";
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) return false;
@@ -34,7 +122,10 @@ class StageSubtitleOverlay {
         if (!source || !(sourceFontHandle = il.gcNew(source, false))) return false;
         const auto& filename = path.native();
         void* loadArgs[]{source, newString(filename.c_str(), static_cast<int>(filename.size()))};
-        if (!loadArgs[1] || !il.InvokeSetter(loadFont, nullptr, loadArgs)) return false;
+        if (!loadArgs[1]) return false;
+        void* exception = nullptr;
+        il.runtimeInvoke(loadFont, nullptr, loadArgs, &exception);
+        if (exception) return false;
 
         status = "bundled_font_asset_creation_failed";
         void* createArgs[]{il.gcTarget(sourceFontHandle)};
@@ -43,7 +134,7 @@ class StageSubtitleOverlay {
         return subtitleFontHandle != nullptr;
     }
 
-    bool CreateSubtitle(UnityIl2CppBridge& il, void* parent, const std::filesystem::path& fontPath) {
+    bool CreateSubtitle(UnityIl2CppBridge& il, void* parent, const std::filesystem::path& fontPath, const std::filesystem::path& fallbackFont, bool nativeFont) {
         status = "missing_ui_types";
         auto* module = GetModuleHandleW(L"GameAssembly.dll");
         auto* go = il.FindClass("UnityEngine", "GameObject");
@@ -67,19 +158,32 @@ class StageSubtitleOverlay {
         auto* setRenderMode = il.classGetMethod(canvas, "set_renderMode", 1);
         setActive = il.classGetMethod(go, "SetActive", 1);
         auto* setParent = il.FindMethodWithParams(transform, "SetParent", 2, "Transform", "Boolean");
-        auto* anchorMin = il.classGetMethod(rectangle, "set_anchorMin", 1);
-        auto* anchorMax = il.classGetMethod(rectangle, "set_anchorMax", 1);
-        auto* size = il.classGetMethod(rectangle, "set_sizeDelta", 1);
-        auto* position = il.classGetMethod(rectangle, "set_anchoredPosition", 1);
+        setAnchorMin = il.classGetMethod(rectangle, "set_anchorMin", 1);
+        setAnchorMax = il.classGetMethod(rectangle, "set_anchorMax", 1);
+        setSize = il.classGetMethod(rectangle, "set_sizeDelta", 1);
+        setPosition = il.classGetMethod(rectangle, "set_anchoredPosition", 1);
         auto* setFont = il.classGetMethod(textClass, "set_font", 1);
-        auto* setFontSize = il.classGetMethod(textClass, "set_fontSize", 1);
-        auto* setAlignment = il.classGetMethod(textClass, "set_alignment", 1);
+        setFontSize = il.classGetMethod(textClass, "set_fontSize", 1);
+        setAlignment = il.classGetMethod(textClass, "set_alignment", 1);
+        setColor = il.classGetMethod(textClass, "set_color", 1);
+        auto* materialClass = il.FindClass("UnityEngine", "Material");
+        materialFloat = il.FindMethodWithParams(materialClass, "SetFloat", 2, "String", "Single");
+        materialColor = il.FindMethodWithParams(materialClass, "SetColor", 2, "String", "Color");
+        getFontMaterial = il.classGetMethod(textClass, "get_fontMaterial", 0);
+        enableKeyword = il.FindMethodWithParams(materialClass, "EnableKeyword", 1, "String");
+        disableKeyword = il.FindMethodWithParams(materialClass, "DisableKeyword", 1, "String");
+        updateMeshPadding = il.classGetMethod(labelClass, "UpdateMeshPadding", 0);
+        setMaterialDirty = il.classGetMethod(labelClass, "SetMaterialDirty", 0);
+        setVerticesDirty = il.classGetMethod(labelClass, "SetVerticesDirty", 0);
+        setOutline = il.classGetMethod(textClass, "set_outlineColor", 1);
+        setOutlineWidth = il.classGetMethod(textClass, "set_outlineWidth", 1);
+        setFontStyle = il.classGetMethod(textClass, "set_fontStyle", 1);
         auto* setRaycast = il.classGetMethod(graphic, "set_raycastTarget", 1);
         auto* richText = il.classGetMethod(textClass, "set_richText", 1);
         setText = il.FindMethodWithParams(textClass, "set_text", 1, "String");
         destroy = il.FindMethodWithParams(object, "Destroy", 1, "UnityEngine.Object");
         if (!allocate || !ctor || !addComponent || !getTransform || !setActive || !setParent ||
-            !setSorting || !setRenderMode || !anchorMin || !anchorMax || !size || !position || !setFont || !setFontSize || !setAlignment ||
+            !setSorting || !setRenderMode || !setAnchorMin || !setAnchorMax || !setSize || !setPosition || !setFont || !setFontSize || !setAlignment ||
             !setRaycast || !richText || !setText || !destroy) return false;
         auto* owner = il.Invoke(il.mComponentGetGo, parent);
         auto* labelType = il.typeGetObject(il.classGetType(labelClass));
@@ -112,6 +216,19 @@ class StageSubtitleOverlay {
         void* sortArgs[]{&order}, *modeArgs[]{&overlayMode};
         if (!canvasTransform || !il.InvokeSetter(setRenderMode, surface, modeArgs) ||
             !il.InvokeSetter(setSorting, surface, sortArgs)) return false;
+        if (auto* scalerClass = il.FindClass("UnityEngine.UI", "CanvasScaler")) {
+            void* scalerArgs[]{il.typeGetObject(il.classGetType(scalerClass))};
+            auto* scaler = scalerArgs[0] ? il.Invoke(addComponent, root, scalerArgs) : nullptr;
+            auto* setMode = il.classGetMethod(scalerClass, "set_uiScaleMode", 1);
+            auto* setReference = il.classGetMethod(scalerClass, "set_referenceResolution", 1);
+            int scaleWithScreen = 1;
+            std::array<float, 2> reference{1920, 1080};
+            void* scalingArgs[]{&scaleWithScreen}, *referenceArgs[]{reference.data()};
+            if (scaler && setMode && setReference) {
+                il.InvokeSetter(setReference, scaler, referenceArgs);
+                il.InvokeSetter(setMode, scaler, scalingArgs);
+            }
+        }
         status = "text_component_creation_failed";
         auto* label = create("GakuStage Lyrics");
         if (!label) return false;
@@ -126,28 +243,47 @@ class StageSubtitleOverlay {
             return false;
         }
         status = "text_layout_failed";
-        std::array<float, 2> min{0.08f, 0.035f}, max{0.92f, 0.14f}, zero{};
-        void* minArgs[]{min.data()}, *maxArgs[]{max.data()}, *zeroArgs[]{zero.data()};
-        float fontSize = 25.f;
-        int alignment = 514; // TextAlignmentOptions.Center
-        void* fontSizeArgs[]{&fontSize}, *alignArgs[]{&alignment}, *offArgs[]{&off};
+        void* offArgs[]{&off};
         int layer = il.ReadValue<int>(il.mGoGetLayer, owner, 16);
         void* layerArgs[]{&layer};
         if (!il.InvokeSetter(il.mGoSetLayer, root, layerArgs) ||
-            !il.InvokeSetter(il.mGoSetLayer, label, layerArgs) || !il.InvokeSetter(anchorMin, rect, minArgs) ||
-            !il.InvokeSetter(anchorMax, rect, maxArgs) || !il.InvokeSetter(size, rect, zeroArgs) ||
-            !il.InvokeSetter(position, rect, zeroArgs) ||
-            !il.InvokeSetter(setFontSize, text, fontSizeArgs) || !il.InvokeSetter(setAlignment, text, alignArgs) ||
+            !il.InvokeSetter(il.mGoSetLayer, label, layerArgs) ||
             !il.InvokeSetter(setRaycast, text, offArgs) || !il.InvokeSetter(richText, text, offArgs)) return false;
-        if (!LoadSubtitleFont(il, fontPath)) return false;
+        if (nativeFont) {
+            auto* native = FindLoadedAsset(il, "TMPro", "TMP_FontAsset", L"CampusNormalJp");
+            if (native) subtitleFontHandle = il.gcNew(native, false);
+        }
+        if (!subtitleFontHandle && !LoadSubtitleFont(il, fontPath)) {
+            ReleaseFont(il);
+            if (fontPath == fallbackFont || !LoadSubtitleFont(il, fallbackFont)) return false;
+        }
         status = "bundled_font_assignment_failed";
         void* fontArgs[]{il.gcTarget(subtitleFontHandle)};
         if (!fontArgs[0] || !il.InvokeSetter(setFont, text, fontArgs)) return false;
+        if (nativeFont && !ownsFont) {
+            auto* material = FindLoadedAsset(il, "UnityEngine", "Material", L"Campus-Normal Shadow");
+            auto* setShared = il.classGetMethod(textClass, "set_fontSharedMaterial", 1);
+            void* materialArgs[]{material};
+            if (material && setShared) il.InvokeSetter(setShared, text, materialArgs);
+        }
+        // The full SDF shader computes the outline without an OUTLINE_ON shader variant.
+        // Keep the font's atlas and other properties by changing only this label's material instance.
+        auto* shaderClass = il.FindClass("UnityEngine", "Shader");
+        auto* findShader = shaderClass ? il.classGetMethod(shaderClass, "Find", 1) : nullptr;
+        auto* setShader = materialClass ? il.classGetMethod(materialClass, "set_shader", 1) : nullptr;
+        void* shaderName[]{il.stringNew("TextMeshPro/Distance Field")};
+        auto* shader = shaderName[0] ? il.Invoke(findShader, nullptr, shaderName) : nullptr;
+        auto* material = shader ? il.Invoke(getFontMaterial, text) : nullptr;
+        void* shaderArgs[]{shader};
+        if (material && setShader) il.InvokeSetter(setShader, material, shaderArgs);
+
         subtitleLabel = il.gcNew(text, false);
-        return subtitleLabel != nullptr;
+        labelRect = il.gcNew(rect, false);
+        return subtitleLabel && labelRect;
     }
 public:
-    void Update(UnityIl2CppBridge& il, void* controls, bool enabled, const std::string& text, const std::filesystem::path& fontPath) {
+    void Update(UnityIl2CppBridge& il, void* controls, bool enabled, const std::string& text, const std::filesystem::path& fontPath, const std::filesystem::path& fallbackFont,
+                const SubtitleLineStyle& style) {
         if (!controls) {
             Clear(il);
             status = enabled ? "waiting_for_photography_controls" : "off";
@@ -175,18 +311,26 @@ public:
             }
         }
         if (!controlsHandle) return;
+        if (subtitleLabel && (appliedFont != fontPath || appliedStyle.font != style.font)) {
+            ClearLabel(il);
+            nextCreateAttempt = 0;
+        }
+        bool created = false;
         if (!subtitleLabel && !text.empty()) {
             const auto now = GetTickCount64();
             if (now < nextCreateAttempt) return;
-            if (!CreateSubtitle(il, parent, fontPath)) {
+            if (!CreateSubtitle(il, parent, fontPath, fallbackFont, style.font == "native")) {
                 ClearLabel(il);
                 nextCreateAttempt = now + 500;
                 return;
             }
             nextCreateAttempt = 0;
+            appliedFont = fontPath;
+            created = true;
         }
         auto* label = subtitleLabel ? il.gcTarget(subtitleLabel) : nullptr;
         if (!label) return;
+        if (created || appliedStyle != style) ApplyStyle(il, label, style);
         status = subtitleActive ? "text_applied" : "no_current_lyric";
         if (text == lastSubtitle) return;
         void* args[]{il.stringNew(text.c_str())};
@@ -223,16 +367,23 @@ private:
             il.gcFree(subtitleRoot);
         }
         if (subtitleLabel) il.gcFree(subtitleLabel);
-        for (auto* handle : {subtitleFontHandle, sourceFontHandle}) {
-            if (!handle) continue;
-            void* args[]{il.gcTarget(handle)};
-            if (args[0]) il.Invoke(destroy, nullptr, args);
-            il.gcFree(handle);
-        }
-        subtitleFontHandle = sourceFontHandle = nullptr;
+        if (labelRect) il.gcFree(labelRect);
+        labelRect = nullptr;
+        ReleaseFont(il);
         subtitleRoot = subtitleLabel = nullptr;
         subtitleActive = false;
         lastSubtitle.clear();
+    }
+
+    void ReleaseFont(UnityIl2CppBridge& il) {
+        for (auto* handle : {subtitleFontHandle, sourceFontHandle}) {
+            if (!handle) continue;
+            void* args[]{il.gcTarget(handle)};
+            if (ownsFont && args[0]) il.Invoke(destroy, nullptr, args);
+            il.gcFree(handle);
+        }
+        subtitleFontHandle = sourceFontHandle = nullptr;
+        ownsFont = false;
     }
 };
 }
