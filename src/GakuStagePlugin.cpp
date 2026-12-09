@@ -546,6 +546,7 @@ static void PushMotionClockImpl(float, bool) {}
 
 static GakuStageServiceV1 g_service{
     kGakuStageApiVersion,
+    sizeof(GakuStageServiceV1),
     &MountNativeStageImpl,
     &MountExternalBundleImpl,
     &UnmountStageImpl,
