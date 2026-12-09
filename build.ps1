@@ -61,3 +61,7 @@ $args = @(
 & $compiler @args
 if ($LASTEXITCODE -ne 0) { throw "GakuStage.dll build failed with exit code $LASTEXITCODE" }
 Write-Host "Built $(Join-Path $nativeOut 'GakuStage.dll')" -ForegroundColor Green
+
+$assetOut = Join-Path $OutputRoot 'GakuStage.Assets'
+New-Item -ItemType Directory -Force -Path $assetOut | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo 'data/fonts/gkamsZHFontMIX.otf') -Destination $assetOut -Force

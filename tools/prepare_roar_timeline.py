@@ -748,6 +748,7 @@ def track_controls(source, packaged, profile, equipment):
             is_node = bool(track["children"]) or track["type"] == "GroupTrack"
             active_content = bool(track["clips"] or infinite)
             keys = []
+            curve = None
             if director == "MasterTimeline":
                 group = groups.get(root)
                 control = routing.get(root)
@@ -784,7 +785,8 @@ def track_controls(source, packaged, profile, equipment):
                 "adapted": adapted or routed,
                 "markers": [m["time"] for m in track["markers"] if m["time"] is not None],
                 "infiniteClip": str(infinite) if infinite else None,
-                "keys": keys, "devices": [d["owner"] for d in devices["devices"]] if devices else [],
+                "keys": keys, **({"sweatCurve": curve["keys"]} if curve else {}),
+                "devices": [d["owner"] for d in devices["devices"]] if devices else [],
                 "clips": [[c["start"], c["start"] + c["duration"], c["type"]] for c in track["clips"]],
             })
     if len({row["id"] for row in result}) != len(result):

@@ -10,6 +10,7 @@
 #include "StagePupilControl.hpp"
 #include "StageActorParameters.hpp"
 #include "StageVirtualActorEffect.hpp"
+#include "StageSweatParticles.hpp"
 #include "StageSwingProbe.hpp"
 #include "StageFirstEvaluation.hpp"
 #include "StagePhotographyPlayback.hpp"
@@ -51,7 +52,7 @@ class NativePerformance {
     void *setupStageIk{}, *resetStageIk{};
     ActorProportion actorProportion{};
     std::array<float, 3> unitProportionScales{};
-    std::string_view proportionReferenceCharacter{};
+    std::string proportionReferenceCharacter;
     bool proportionAllSlots{};
     ActorSlotSwitches actorProportionEnabled = allActorSlotsEnabled;
     bool nativeCameraHeightEnabled = true;
@@ -297,12 +298,50 @@ class NativePerformance {
         AuthoredScalarCurve curve;
         void* target{};
         float previous{};
-        float sampled = NAN;
         float written = NAN;
+        float observed = -1.f;
+        float desired = NAN;
+        unsigned overriddenWrites{};
     };
     std::array<ActorSweat, nativeActorSlots> actorSweat;
     void *sweatType{}, *sweatGetComponent{}, *sweatGet{}, *sweatSet{};
+    StageSweatParticles sweatParticles;
     float activeSweat = -1.f;
+    GakuHookService sweatHooks{};
+    void* sweatSetterAddress{};
+    UnityIl2CppBridge* sweatBridge{};
+    bool writingSweat{};
+    using SweatSetter = void (*)(void*, float, void*);
+    static inline SweatSetter originalSweatSetter{};
+    static inline thread_local NativePerformance* sweatOwner{};
+
+    static void InterceptSweatSetter(void* actor, float value, void* method) {
+        auto* self = sweatOwner;
+        if (self && !self->writingSweat) {
+            for (auto& slot : self->actorSweat) {
+                if (!std::isfinite(slot.desired) || !slot.target ||
+                    self->sweatBridge->gcTarget(slot.target) != actor) continue;
+                slot.previous = value;
+                if (value != slot.desired) ++slot.overriddenWrites;
+                slot.written = slot.desired;
+                value = slot.desired;
+                break;
+            }
+        }
+        originalSweatSetter(actor, value, method);
+    }
+
+    bool ConnectSweatSetter(UnityIl2CppBridge& il, const GakuHostApi& host) {
+        auto* address = sweatSet ? *static_cast<void**>(sweatSet) : nullptr;
+        if (!address || !host.queryService || host.queryService(host.hostContext, GAKU_SERVICE_HOOKS,
+            1, sizeof(sweatHooks), &sweatHooks) != GAKU_OK || !sweatHooks.acquire || !sweatHooks.release)
+            return false;
+        if (sweatHooks.acquire(sweatHooks.context, address, reinterpret_cast<void*>(&InterceptSweatSetter),
+            reinterpret_cast<void**>(&originalSweatSetter)) != GAKU_OK) return false;
+        sweatSetterAddress = address;
+        sweatBridge = &il;
+        return true;
+    }
     struct ProportionIkLimb {
         void* goal{};
         std::array<void*, 3> bones{};
@@ -590,6 +629,7 @@ class NativePerformance {
     }
 
     void RestoreSweat(UnityIl2CppBridge& il, ActorSweat& slot) {
+        slot.desired = NAN;
         auto* target = slot.target ? il.gcTarget(slot.target) : nullptr;
         void* aliveArgs[]{target};
         if (target && std::isfinite(slot.written) && slot.written != slot.previous &&
@@ -599,7 +639,8 @@ class NativePerformance {
             il.InvokeSetter(sweatSet, target, args);
         }
         Release(il, slot.target);
-        slot.sampled = slot.written = NAN;
+        slot.written = NAN;
+        slot.overriddenWrites = 0;
     }
 
     static void Release(UnityIl2CppBridge& il, void*& handle) {
@@ -2260,7 +2301,7 @@ public:
             R"(,"referenceScale":)" + std::to_string(scale) +
             R"(,"wholePerformance":)" + (actorProportion.WholePerformance() ? "true" : "false") +
             R"(,"allSlots":)" + (proportionAllSlots ? "true" : "false") +
-            R"(,"referenceCharacter":")" + std::string(proportionReferenceCharacter) + R"("})";
+            R"(,"referenceCharacter":")" + proportionReferenceCharacter + R"("})";
     }
 
     std::string InspectActorParameters(UnityIl2CppBridge& il, int actorId, const StageSkeletonProbe& skeleton) const {
@@ -2549,15 +2590,40 @@ public:
     }
 
     float ActorSweatValue() const { return activeSweat; }
-    bool ActorSweatReady() const { return sweatType != nullptr; }
+    float ActorSweatValue(size_t slot) const { return actorSweat[slot].observed; }
+    size_t SweatParticleSources() const { return sweatParticles.Ready(); }
+    size_t SweatParticleSourcesFollowing() const { return sweatParticles.Following(); }
+    void SyncSweatParticles(UnityIl2CppBridge& il, bool enabled) {
+        if (!sweatParticles.Ready()) return;
+        std::array<void*, nativeActorSlots> roots{}, heads{};
+        if (enabled && bindingValid) {
+            for (size_t slot = 0; slot < bound.size(); ++slot) {
+                if (!bound[slot]) continue;
+                const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& item) { return item.id == bound[slot]; });
+                if (actor == actors.end() || !actor->root) continue;
+                roots[slot] = il.gcTarget(actor->root);
+                heads[slot] = actor->head ? il.gcTarget(actor->head) : nullptr;
+            }
+        }
+        sweatParticles.Update(il, roots, heads);
+    }
+    unsigned ActorSweatOverrides(size_t slot) const { return actorSweat[slot].overriddenWrites; }
+    bool ActorSweatReady() const { return sweatType && sweatSetterAddress; }
     bool ActorSweatReady(size_t slot) const { return ActorSweatReady() && actorSweat[slot].curve.HasKeys(); }
 
-    void TickActorSweat(UnityIl2CppBridge& il, bool enabled, const ActorSlotSwitches& enabledSlots, double seconds) {
-        if (!ActorSweatReady()) return;
+    void TickActorSweat(UnityIl2CppBridge& il, const GakuHostApi& host, bool enabled,
+                       const ActorSlotSwitches& enabledSlots, double seconds) {
+        if (!sweatType) return;
+        if (!sweatSetterAddress && !ConnectSweatSetter(il, host)) {
+            Release(il, sweatType);
+            return;
+        }
+        sweatOwner = this;
         activeSweat = -1.f;
         std::array<void*, nativeActorSlots> targets{};
         for (size_t index = 0; index < actorSweat.size(); ++index) {
             auto& slot = actorSweat[index];
+            slot.observed = -1.f;
             if (!slot.curve.HasKeys()) continue;
             const int id = enabled && bindingValid && enabledSlots[index] ? bound[index] : 0;
             const auto actor = std::find_if(actors.begin(), actors.end(), [id](const Actor& item) { return item.id == id; });
@@ -2577,22 +2643,26 @@ public:
             if (!current) continue;
             float observed = il.ReadValue<float>(sweatGet, current, NAN);
             if (!std::isfinite(observed)) continue;
-            if (!slot.target && !(slot.target = il.gcNew(current, false))) continue;
-            if (observed != slot.written) slot.written = NAN;
-            // Advance only when the curve changes. A held sample must not fight later writes.
-            auto weight = slot.curve.Sample(seconds);
-            if (std::isfinite(weight) && weight != slot.sampled) {
-                if (observed != weight) {
-                    const float previous = observed;
-                    void* args[]{&weight};
-                    if (!il.InvokeSetter(sweatSet, current, args)) continue;
-                    observed = il.ReadValue<float>(sweatGet, current, NAN);
-                    if (!std::isfinite(slot.written)) slot.previous = previous;
-                    slot.written = observed != previous ? observed : slot.written;
-                }
-                slot.sampled = weight;
+            if (!slot.target) {
+                if (!(slot.target = il.gcNew(current, false))) continue;
+                slot.previous = observed;
             }
-            if (activeSweat < 0.f && std::isfinite(observed)) activeSweat = observed;
+            if (std::isfinite(slot.written) && observed != slot.written) slot.previous = observed;
+            auto weight = slot.curve.Sample(seconds);
+            slot.desired = weight;
+            if (std::isfinite(weight) && observed != weight) {
+                void* args[]{&weight};
+                writingSweat = true;
+                const bool applied = il.InvokeSetter(sweatSet, current, args);
+                writingSweat = false;
+                if (!applied) continue;
+                observed = il.ReadValue<float>(sweatGet, current, NAN);
+                slot.written = observed;
+            }
+            if (std::isfinite(observed)) {
+                slot.observed = observed;
+                if (activeSweat < 0.f) activeSweat = observed;
+            }
         }
     }
 
@@ -2791,8 +2861,8 @@ public:
     void TickTitanOverlay(UnityIl2CppBridge& il, bool enabled) {
         titanOverlay.Apply(il, enabled ? RenderCamera(il) : nullptr);
     }
-    void TickSubtitleOverlay(UnityIl2CppBridge& il, int ownerScene, bool enabled, const std::string& subtitle) {
-        stageSubtitle.Update(il, enabled ? PhotographyControlsGroup(il, ownerScene) : nullptr, enabled, subtitle);
+    void TickSubtitleOverlay(UnityIl2CppBridge& il, int ownerScene, bool enabled, const std::string& subtitle, const std::filesystem::path& fontPath) {
+        stageSubtitle.Update(il, enabled ? PhotographyControlsGroup(il, ownerScene) : nullptr, enabled, subtitle, fontPath);
     }
     bool StageSubtitleActive() const { return stageSubtitle.Active(); }
     const char* StageSubtitleStatus() const { return stageSubtitle.Status(); }
@@ -3321,9 +3391,13 @@ public:
         faceProbeFrame = nullptr;
         swingProbe.Stop(il, "stage_reset");
         actorProps.Reset(il);
+        sweatParticles.Clear(il);
         for (auto& slot : actorSweat) RestoreSweat(il, slot);
         actorSweat = {};
         activeSweat = -1.f;
+        if (sweatOwner == this) sweatOwner = nullptr;
+        if (sweatSetterAddress) sweatHooks.release(sweatHooks.context, std::exchange(sweatSetterAddress, nullptr));
+        sweatBridge = nullptr;
         Release(il, sweatType);
         ReleaseCamera(il);
         ReleaseStageShadows(il);
@@ -3360,7 +3434,7 @@ public:
         endlessDancePlacement = false;
         actorProportion = {};
         unitProportionScales = {};
-        proportionReferenceCharacter = {};
+        proportionReferenceCharacter.clear();
         proportionAllSlots = false;
         actorProportionEnabled = allActorSlotsEnabled;
         nativeCameraHeightEnabled = true;
@@ -3647,6 +3721,9 @@ public:
                 }
             }
         }
+        sweatParticles.Bind(il, [&](void* klass, const auto& visit) {
+            Visit(il, klass, scene, visit, true);
+        });
         if (const auto* weights = profile.Find("actorSweat")) {
             const auto loadSweat = [&](const auto& weight) {
                 const int slot = weight.IntPath("slot", -1);

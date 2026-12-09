@@ -661,6 +661,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const inspector = createTrackInspector({
     seek: seconds => transport('seek', { seconds }),
     settings,
+    setSweat: (slot, enabled) => void command('stage.performance.set', { target: 'actorSweat', slot, enabled }),
   })
   const inspectorCard = byId('stage-track-inspector')
   if (inspectorCard) {

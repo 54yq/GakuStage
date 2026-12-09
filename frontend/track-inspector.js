@@ -17,8 +17,18 @@ function selectOption(parent, value, title) {
 }
 
 const formatTime = seconds => Number(seconds).toFixed(3) + ' 秒'
+const sweatSlotIndex = row => Number(row.target?.match(/^VirtualActor_0([0-2])$/)?.[1])
+const trackTitle = row => row.control === 'sweat' ?
+  row.path.join(' / ') + ' · 出汗曲线 · 角色 ' + (sweatSlotIndex(row) + 1) : row.path.join(' / ')
 
-export function createTrackInspector({ seek, settings }) {
+function sampleSweat(curve, seconds) {
+  const time = Math.max(curve[0][0], Math.min(seconds, curve.at(-1)[0]))
+  const [start, a, b, c, weight] = curve.findLast(([keyTime]) => keyTime <= time)
+  const dt = time - start
+  return ((a * dt + b) * dt + c) * dt + weight
+}
+
+export function createTrackInspector({ seek, settings, setSweat }) {
   const controlsGroup = document.getElementById('console-groups')
   const card = document.createElement('section')
   controlsGroup.before(card)
@@ -60,6 +70,12 @@ export function createTrackInspector({ seek, settings }) {
   const strip = add(detail, 'div')
   strip.className = 'track-strip'
   strip.setAttribute('aria-hidden', 'true')
+  const plot = add(detail, 'canvas')
+  plot.width = 960
+  plot.height = 64
+  plot.style.width = '100%'
+  plot.style.display = 'block'
+  plot.setAttribute('aria-label', '出汗权重随演出时间变化')
   const slider = add(detail, 'input')
   slider.type = 'range'
   slider.min = '0'
@@ -98,11 +114,13 @@ export function createTrackInspector({ seek, settings }) {
     const groupAvailable = Boolean(snapshot.availableStageTracks & bit)
     const groupEnabled = Boolean(snapshot.enabledTracks & bit)
     const groupBlocked = Boolean((snapshot.suppressedTracks | snapshot.failedStageTracks) & bit)
+    const sweatSlot = sweatSlotIndex(selected)
+    const sweat = snapshot.actorFineTuning?.[sweatSlot]
     const controls = {
       camera: ['镜头控制', 'performance-camera', snapshot.cameraPresetReady],
       audio: ['音频控制', 'stage-mute', snapshot.audioReady],
       actor: ['角色与站位', 'performance-actor-' + (Number(selected.path.at(-1)?.match(/^Actor_(\d+)$/)?.[1]) || 0), snapshot.actorPresetReady],
-      sweat: [snapshot.actorSweatEnabled ? '关闭出汗曲线' : '开启出汗曲线', null, snapshot.actorSweatReady],
+      sweat: [sweat?.actorSweatEnabled ? '关闭出汗曲线' : '开启出汗曲线', null, sweat?.actorSweatReady],
       subtitles: ['歌词控制', 'stage-subtitles', snapshot.subtitlesReady],
     }
     const direct = controls[selected.control]
@@ -111,7 +129,7 @@ export function createTrackInspector({ seek, settings }) {
     action.textContent = direct ? direct[0] : groupEnabled ? '关闭所属组' : '启用所属组'
     action.onclick = () => {
       if (isGobo02(selected)) settings('gobo02Track', !snapshot.gobo02TrackEnabled)
-      else if (selected.control === 'sweat') settings('actorSweat', !snapshot.actorSweatEnabled)
+      else if (selected.control === 'sweat') setSweat(sweatSlot, !sweat.actorSweatEnabled)
       else if (direct) jumpToControl(direct[1])
       else if (bit) settings('track', !groupEnabled, selected.group)
     }
@@ -144,13 +162,15 @@ export function createTrackInspector({ seek, settings }) {
     slider.disabled = locked || snapshot.duration <= 0
     runTime.textContent = formatTime(t) + ' / ' + formatTime(snapshot.duration)
     const clips = selected.clips.filter(([start, end]) => start <= t && t < end)
-    const key = selected.keys.findLast(([time]) => time <= t)
-    const value = key?.[1]
     if (selected.control === 'sweat') {
-      const observed = snapshot.actorSweatValue
-      cue.textContent = (value === undefined ? '还未到首个关键帧' : '原曲权重 ' + value.toFixed(2)) +
-        (preview === undefined && snapshot.actorSweatEnabled && observed >= 0 ? ' · 角色读回 ' + observed.toFixed(2) :
-          snapshot.actorSweatEnabled ? ' · 未读回角色权重' : ' · 已关闭')
+      const curve = selected.sweatCurve
+      const lastKey = selected.keys.findLast(([start]) => start <= t)
+      const authored = curve?.length ? '原曲权重 ' + sampleSweat(curve, t).toFixed(3) :
+        lastKey ? '上一关键帧权重 ' + lastKey[1].toFixed(3) : '还未到首个关键帧'
+      const observed = sweat?.actorSweatValue
+      cue.textContent = authored + (preview !== undefined ? '' :
+        !sweat?.actorSweatReady ? ' · 当前会话未绑定' : !sweat.actorSweatEnabled ? ' · 已关闭' :
+        observed >= 0 ? ' · 角色读回 ' + observed.toFixed(3) : ' · 未读回角色权重')
     } else {
       cue.textContent = clips.length ? clips.map(([start, end, type]) => type + ' · ' + formatTime(start) + ' – ' + formatTime(end)).join(' / ')
         : selected.infiniteClip ? '原生无限动画' : selected.clips.length ? '当前时间没有片段' : ''
@@ -160,7 +180,7 @@ export function createTrackInspector({ seek, settings }) {
   function showTrack(row) {
     selected = row
     detail.hidden = false
-    name.textContent = row.path.join(' / ')
+    name.textContent = trackTitle(row)
     info.textContent = [categories[row.status], isGobo02(row) ? '' : sourceState[row.state], row.adapted ? '由 Stage 路由或采样' : '',
       row.target ? '绑定 ' + row.target : '',
       row.target !== row.installedTarget && row.installedTarget ? '实装绑定 ' + row.installedTarget : '', row.devices.length ? '设备 ' + row.devices.join('、') : '',
@@ -169,6 +189,25 @@ export function createTrackInspector({ seek, settings }) {
     keyList.replaceChildren()
     keyframes.open = row.keys.length > 0
     const duration = snapshot.duration || 1
+    const curve = row.sweatCurve
+    plot.style.display = curve?.length ? 'block' : 'none'
+    if (curve?.length) {
+      const context = plot.getContext('2d')
+      context.clearRect(0, 0, plot.width, plot.height)
+      context.strokeStyle = getComputedStyle(plot).color
+      context.lineWidth = 2
+      context.beginPath()
+      // Include both sides of each authored key, even if a pulse is narrower than a pixel.
+      const times = Array.from({ length: plot.width }, (_, x) => x * duration / (plot.width - 1))
+      for (const [time] of curve) {
+        if (time > 0 && time <= duration) times.push(Math.max(0, time - 1e-8), time)
+      }
+      for (const time of times.sort((a, b) => a - b)) {
+        const weight = Math.min(1, Math.max(0, sampleSweat(curve, time)))
+        context.lineTo(time * (plot.width - 1) / duration, 2 + (1 - weight) * (plot.height - 4))
+      }
+      context.stroke()
+    }
     const item = (time, label, end = time) => {
       const mark = add(strip, 'span')
       mark.style.left = Math.min(100, time * 100 / duration) + '%'
@@ -191,7 +230,7 @@ export function createTrackInspector({ seek, settings }) {
     const term = search.value.trim().toLowerCase()
     const filtered = rows.filter(row => (!directory.value || directory.value === row.path[0]) &&
       (!category.value || category.value === row.status) &&
-      (!term || [row.id, ...row.path, row.target, row.type, ...row.devices].join(' ').toLowerCase().includes(term)))
+      (!term || [row.id, trackTitle(row), row.target, row.type, ...row.devices].join(' ').toLowerCase().includes(term)))
     list.replaceChildren()
     const counts = rows.reduce((totals, row) => {
       totals[row.state] = (totals[row.state] || 0) + 1
@@ -207,7 +246,7 @@ export function createTrackInspector({ seek, settings }) {
     }
     const pick = filtered.includes(selected) ? selected : filtered[0]
     for (const row of filtered) {
-      const button = add(list, 'button', row.path.join(' / ') + ' · ' + categories[row.status])
+      const button = add(list, 'button', trackTitle(row) + ' · ' + categories[row.status])
       button.type = 'button'
       button.className = 'track-list-row'
       button.dataset.trackId = row.id

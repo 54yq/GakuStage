@@ -10,7 +10,40 @@ class StageSubtitleOverlay {
     const char* status = "off";
     ULONGLONG nextCreateAttempt{};
 
-    bool CreateSubtitle(UnityIl2CppBridge& il, void* parent, void* controls) {
+    void *sourceFontHandle{}, *subtitleFontHandle{};
+
+    bool LoadSubtitleFont(UnityIl2CppBridge& il, const std::filesystem::path& path) {
+        status = "bundled_font_missing";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error)) return false;
+
+        status = "bundled_font_api_unavailable";
+        auto* module = GetModuleHandleW(L"GameAssembly.dll");
+        auto allocate = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_object_new"));
+        auto newString = reinterpret_cast<void*(*)(const wchar_t*, int)>(
+            GetProcAddress(module, "il2cpp_string_new_utf16"));
+        auto* fontClass = il.FindClass("UnityEngine", "Font");
+        auto* assetClass = il.FindClass("TMPro", "TMP_FontAsset");
+        if (!allocate || !newString || !fontClass || !assetClass) return false;
+        auto* loadFont = il.FindMethodWithParams(fontClass, "Internal_CreateFontFromPath", 2, "UnityEngine.Font", "String");
+        auto* createAsset = il.FindMethodWithParams(assetClass, "CreateFontAsset", 1, "UnityEngine.Font");
+        if (!loadFont || !createAsset) return false;
+
+        status = "bundled_font_load_failed";
+        auto* source = allocate(fontClass);
+        if (!source || !(sourceFontHandle = il.gcNew(source, false))) return false;
+        const auto& filename = path.native();
+        void* loadArgs[]{source, newString(filename.c_str(), static_cast<int>(filename.size()))};
+        if (!loadArgs[1] || !il.InvokeSetter(loadFont, nullptr, loadArgs)) return false;
+
+        status = "bundled_font_asset_creation_failed";
+        void* createArgs[]{il.gcTarget(sourceFontHandle)};
+        auto* font = il.Invoke(createAsset, nullptr, createArgs);
+        subtitleFontHandle = font ? il.gcNew(font, false) : nullptr;
+        return subtitleFontHandle != nullptr;
+    }
+
+    bool CreateSubtitle(UnityIl2CppBridge& il, void* parent, const std::filesystem::path& fontPath) {
         status = "missing_ui_types";
         auto* module = GetModuleHandleW(L"GameAssembly.dll");
         auto* go = il.FindClass("UnityEngine", "GameObject");
@@ -20,15 +53,12 @@ class StageSubtitleOverlay {
         auto* textClass = il.FindClass("TMPro", "TMP_Text");
         auto* canvas = il.FindClass("UnityEngine", "Canvas");
         auto* graphic = il.FindClass("UnityEngine.UI", "Graphic");
-        auto* settings = il.FindClass("TMPro", "TMP_Settings");
         auto* object = il.FindClass("UnityEngine", "Object");
         if (!module || !go || !rectangle || !transform || !labelClass || !textClass || !canvas || !graphic || !object) return false;
         auto allocate = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_object_new"));
         status = "missing_ui_methods";
         auto* ctor = il.FindMethodWithParams(go, ".ctor", 1, "String");
         auto* addComponent = il.FindMethodWithParams(go, "AddComponent", 1, "System.Type");
-        auto* findLabel = il.FindMethodWithParams(go, "GetComponentInChildren", 2, "System.Type", "Boolean");
-        auto* getFont = il.classGetMethod(textClass, "get_font", 0);
         auto* getTransform = il.classGetMethod(go, "get_transform", 0);
         auto* findCanvas = il.FindMethodWithParams(go, "GetComponentInChildren", 2, "System.Type", "Boolean");
         auto* getRootCanvas = il.classGetMethod(canvas, "get_rootCanvas", 0);
@@ -52,15 +82,10 @@ class StageSubtitleOverlay {
             !setSorting || !setRenderMode || !anchorMin || !anchorMax || !size || !position || !setFont || !setFontSize || !setAlignment ||
             !setRaycast || !richText || !setText || !destroy) return false;
         auto* owner = il.Invoke(il.mComponentGetGo, parent);
-        auto* controlsObject = il.Invoke(il.mComponentGetGo, controls);
         auto* labelType = il.typeGetObject(il.classGetType(labelClass));
         auto* canvasType = il.typeGetObject(il.classGetType(canvas));
         if (!owner || !labelType || !canvasType) return false;
         bool includeInactive = true;
-        void* findArgs[]{labelType, &includeInactive};
-        auto* nativeLabel = controlsObject ? il.Invoke(findLabel, controlsObject, findArgs) : nullptr;
-        auto* font = nativeLabel ? il.Invoke(getFont, nativeLabel) : nullptr;
-        if (!font && settings) font = il.Invoke(il.classGetMethod(settings, "get_defaultFontAsset", 0), nullptr);
         const auto create = [&](const char* name) -> void* {
             auto* item = allocate(go);
             void* args[]{il.stringNew(name)};
@@ -105,20 +130,24 @@ class StageSubtitleOverlay {
         void* minArgs[]{min.data()}, *maxArgs[]{max.data()}, *zeroArgs[]{zero.data()};
         float fontSize = 25.f;
         int alignment = 514; // TextAlignmentOptions.Center
-        void* fontArgs[]{font}, *fontSizeArgs[]{&fontSize}, *alignArgs[]{&alignment}, *offArgs[]{&off};
+        void* fontSizeArgs[]{&fontSize}, *alignArgs[]{&alignment}, *offArgs[]{&off};
         int layer = il.ReadValue<int>(il.mGoGetLayer, owner, 16);
         void* layerArgs[]{&layer};
         if (!il.InvokeSetter(il.mGoSetLayer, root, layerArgs) ||
             !il.InvokeSetter(il.mGoSetLayer, label, layerArgs) || !il.InvokeSetter(anchorMin, rect, minArgs) ||
             !il.InvokeSetter(anchorMax, rect, maxArgs) || !il.InvokeSetter(size, rect, zeroArgs) ||
-            !il.InvokeSetter(position, rect, zeroArgs) || (font && !il.InvokeSetter(setFont, text, fontArgs)) ||
+            !il.InvokeSetter(position, rect, zeroArgs) ||
             !il.InvokeSetter(setFontSize, text, fontSizeArgs) || !il.InvokeSetter(setAlignment, text, alignArgs) ||
             !il.InvokeSetter(setRaycast, text, offArgs) || !il.InvokeSetter(richText, text, offArgs)) return false;
+        if (!LoadSubtitleFont(il, fontPath)) return false;
+        status = "bundled_font_assignment_failed";
+        void* fontArgs[]{il.gcTarget(subtitleFontHandle)};
+        if (!fontArgs[0] || !il.InvokeSetter(setFont, text, fontArgs)) return false;
         subtitleLabel = il.gcNew(text, false);
         return subtitleLabel != nullptr;
     }
 public:
-    void Update(UnityIl2CppBridge& il, void* controls, bool enabled, const std::string& text) {
+    void Update(UnityIl2CppBridge& il, void* controls, bool enabled, const std::string& text, const std::filesystem::path& fontPath) {
         if (!controls) {
             Clear(il);
             status = enabled ? "waiting_for_photography_controls" : "off";
@@ -149,7 +178,7 @@ public:
         if (!subtitleLabel && !text.empty()) {
             const auto now = GetTickCount64();
             if (now < nextCreateAttempt) return;
-            if (!CreateSubtitle(il, parent, controls)) {
+            if (!CreateSubtitle(il, parent, fontPath)) {
                 ClearLabel(il);
                 nextCreateAttempt = now + 500;
                 return;
@@ -194,6 +223,13 @@ private:
             il.gcFree(subtitleRoot);
         }
         if (subtitleLabel) il.gcFree(subtitleLabel);
+        for (auto* handle : {subtitleFontHandle, sourceFontHandle}) {
+            if (!handle) continue;
+            void* args[]{il.gcTarget(handle)};
+            if (args[0]) il.Invoke(destroy, nullptr, args);
+            il.gcFree(handle);
+        }
+        subtitleFontHandle = sourceFontHandle = nullptr;
         subtitleRoot = subtitleLabel = nullptr;
         subtitleActive = false;
         lastSubtitle.clear();

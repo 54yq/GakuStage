@@ -63,7 +63,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.1.5";
+constexpr char kPluginVersion[] = "1.2.0";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -1107,6 +1107,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 R"(,"freezePausedHead":)" + (st.freezePausedHead[slot] ? "true" : "false") +
                 R"(,"actorPropsReady":)" + (st.roarPerformance.ActorPropsReady(slot) ? "true" : "false") +
                 R"(,"actorPropsEnabled":)" + (st.actorPropsEnabled[slot] ? "true" : "false") +
+                R"(,"actorSweatValue":)" + std::to_string(st.roarPerformance.ActorSweatValue(slot)) +
+                R"(,"actorSweatNativeOverrides":)" + std::to_string(st.roarPerformance.ActorSweatOverrides(slot)) +
                 R"(,"actorSweatReady":)" + (st.roarPerformance.ActorSweatReady(slot) ? "true" : "false") +
                 R"(,"actorSweatEnabled":)" + (st.actorSweatEnabled[slot] ? "true" : "false") + "}";
             const auto& v = st.performancePlacements[slot];
@@ -1153,6 +1155,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"time":)" + std::to_string(st.hifActor.sampled) +
             R"(,"offset":)" + std::to_string(st.hifActor.offset) +
             R"(,"duration":)" + std::to_string(st.performanceProfile.FloatPath("hifActorDuration", 0.f)) + "}" +
+            R"(,"sweatParticleSources":)" + std::to_string(st.roarPerformance.SweatParticleSources()) +
+            R"(,"sweatParticleSourcesFollowing":)" + std::to_string(st.roarPerformance.SweatParticleSourcesFollowing()) +
             R"(,"actorSweatValue":)" + std::to_string(st.roarPerformance.ActorSweatValue()) +
             R"(,"actorSweatReady":)" + (st.roarPerformance.ActorSweatReady() ? "true" : "false") +
             R"(,"actorSweatEnabled":)" + (st.actorSweatEnabled[0] ? "true" : "false") +
@@ -2266,7 +2270,9 @@ static void StageTick(void*, float deltaTime) {
                 st.roarPerformance.TickLightingProbe(st.il2cpp, st.timeSeconds,
                     st.roarTimeline.LightingDirectorTime(st.il2cpp, 0), equipmentTime, st.roarPlaying);
             if (st.roarPerformance.ActorReady() || st.performanceCamera || st.roarPerformance.StageCameraOutput()) {
-                st.roarPerformance.TickActorSweat(st.il2cpp,
+                st.roarPerformance.SyncSweatParticles(st.il2cpp,
+                    status == GAKU_STAGE_STATUS_LOADED && input.photography);
+                st.roarPerformance.TickActorSweat(st.il2cpp, st.host,
                     status == GAKU_STAGE_STATUS_LOADED && input.photography, st.actorSweatEnabled, st.timeSeconds);
                 st.roarPerformance.TickStageRenderers(st.il2cpp,
                     input.photography && !st.preservePhotography);
@@ -2349,7 +2355,7 @@ static void StageTick(void*, float deltaTime) {
                 (st.roarTimeline.AvailableTracks() & tracks & RoarTimeline::titanTrack));
             const bool overlay = input.photography && st.subtitleOverlayEnabled && st.subtitlesEnabled;
             st.roarPerformance.TickSubtitleOverlay(st.il2cpp, input.ownerScene, overlay,
-                overlay ? SubtitleAt(st) : std::string{});
+                overlay ? SubtitleAt(st) : std::string{}, std::filesystem::path(st.assetsDir) / L"gkamsZHFontMIX.otf");
             st.roarPerformance.TickStageShadows(st.il2cpp, input.photography && !st.preservePhotography);
         }
         if (status == GAKU_STAGE_STATUS_FAILED) {
