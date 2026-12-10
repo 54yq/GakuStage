@@ -331,6 +331,7 @@ struct LiveBundleMountRunner {
     bool openingCachedBundle = false;
     std::vector<std::string> dependencies;
     std::vector<void*> dependencyHandles;
+    std::vector<void*> borrowedDependencyHandles;
     size_t nextDependency = 0;
     bool openingDependency = false;
     bool wantUnmount = false;
@@ -881,8 +882,11 @@ struct LiveBundleMountRunner {
     }
 
     bool OpenNextBundle(UnityIl2CppBridge& il) {
-        while (nextDependency + 1 < dependencies.size() &&
-            FindLoadedBundle(il, dependencies[nextDependency])) {
+        while (nextDependency + 1 < dependencies.size()) {
+            auto* loaded = FindLoadedBundle(il, dependencies[nextDependency]);
+            auto* handle = loaded ? il.gcNew(loaded, false) : nullptr;
+            if (!handle) break;
+            borrowedDependencyHandles.push_back(handle);
             ++nextDependency;
         }
         openingDependency = nextDependency + 1 < dependencies.size();
@@ -895,7 +899,15 @@ struct LiveBundleMountRunner {
         return openingCachedBundle || OpenFile(il, path);
     }
 
+    std::vector<void*> AssetLookupDependencies() const {
+        auto handles = dependencyHandles;
+        handles.insert(handles.end(), borrowedDependencyHandles.begin(), borrowedDependencyHandles.end());
+        return handles;
+    }
+
     size_t ReleaseBundleContainers(UnityIl2CppBridge& il, bool unloadAssets) {
+        for (void*& handle : borrowedDependencyHandles) FreeHandle(il, handle);
+        borrowedDependencyHandles.clear();
         size_t released = 0;
         const auto release = [&](void*& handle) {
             if (!handle) return;
@@ -1101,11 +1113,14 @@ struct LiveBundleMountRunner {
                 downloadInFlight = std::min<uint64_t>(item.size, NativeOctoDownload::DownloadedBytes(il, downloadTicket));
                 return 2;
             }
-            const auto target = outcome.value_or(false) ? FindOctoFile(item.relative, item.size, item.hash, item.masked)
-                : std::filesystem::path{};
+            // The native task result and the on-disk identity are independent.
+            const auto target = FindOctoFile(item.relative, item.size, item.hash, item.masked);
             if (target.empty()) {
-                report(GAKU_LOG_WARNING, ("[GakuStage] Game Octo download unavailable or cache verification failed: " +
-                    item.name).c_str());
+                const char* reason = !downloadTicket ? "Game Octo could not start the download: " :
+                    !downloadTicket->handle ? "Game Octo skipped download because it reported a cache hit, but Stage could not verify the bundle: " :
+                    *outcome ? "Game Octo completed but its cache did not match the Stage manifest: " :
+                               "Game Octo download or cache confirmation failed: ";
+                report(GAKU_LOG_WARNING, (std::string("[GakuStage] ") + reason + item.name).c_str());
                 ReleaseBundle(il, log);
                 step = Step::Failed;
                 return -1;

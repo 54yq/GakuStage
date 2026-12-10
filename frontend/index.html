@@ -42,8 +42,8 @@
           <div>
             <h1>
               GakuStage
-              <span id="stage-version" class="version">v1.3.4</span>
-              <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本">检查更新</button>
+              <span id="stage-version" class="version"></span>
+              <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本" hidden>检查更新</button>
               <a class="version-check-btn" href="https://github.com/54yq/GakuStage" target="_blank" rel="noopener noreferrer" style="text-decoration:none;white-space:nowrap">前往仓库</a>
               <a id="stage-update-badge" class="version-update" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener noreferrer" hidden></a>
             </h1>
@@ -103,6 +103,7 @@
                     <p class="muted">下载所选舞台及依赖，然后接入当前摄影</p>
                   </div>
                   <div class="library-controls">
+                    <button id="stage-cache-repair" class="btn btn-outline btn-sm" type="button">检查并补齐游戏缓存</button>
                     <label class="switch-row muted">
                       <span class="switch"><input type="checkbox" id="stage-show-asset-id" /><span class="switch-track"></span></span>
                       显示资产 ID
@@ -206,6 +207,19 @@
         </section>
       </main>
     </div>
+
+    <aside id="stage-cache-report" class="stage-cache-notification" aria-labelledby="stage-cache-title" hidden>
+      <div class="stage-cache-notification-head">
+        <h2 id="stage-cache-title">游戏缓存</h2>
+        <button id="stage-cache-close" class="btn btn-outline btn-sm" type="button" aria-label="关闭游戏缓存通知" title="关闭">×</button>
+      </div>
+      <p id="stage-cache-summary" role="status"></p>
+      <div class="stage-download-meter">
+        <progress id="stage-cache-progress" max="100" aria-labelledby="stage-cache-summary"></progress>
+        <span id="stage-cache-percent" aria-hidden="true"></span>
+      </div>
+      <pre id="stage-cache-details" aria-label="补齐日志"></pre>
+    </aside>
 
     <script type="module" src="./stage-app.tsx"></script>
     <dialog id="stage-download" class="stage-download" aria-labelledby="stage-download-title">

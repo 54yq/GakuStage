@@ -32,6 +32,7 @@ def main():
             out.writestr(target, previous.read(name))
         out.write(args.dll, "GakuStage.dll")
         out.write(index, "GakuStage/NativeAudio.json")
+        out.write(index.with_name("stage_octo_objects.tsv"), "GakuStage/StageOctoObjects.tsv")
         for target, path in replacements.items():
             out.write(path, target)
         for path in sorted(args.ui.rglob("*")):

@@ -81,7 +81,7 @@ function makeSwitch(parent, id, labelText, onChange, muted = false) {
   return input
 }
 
-export function createStageConsole({ requestStage, applyMountStatus, changeStage }) {
+export function createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage }) {
   const position = byId('transport-position')
   const fpsCam = byId('transport-fps-cam')
   const fpsLive = byId('transport-fps-live')
@@ -158,7 +158,32 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const presetStatus = document.createElement('p')
   presetStatus.className = 'muted'
   presetStatus.setAttribute('role', 'status')
-  accCast.body.append(presetStatus)
+  const presetStatusRow = document.createElement('div')
+  presetStatusRow.className = 'stage-preset-status-row'
+  const repairPreset = document.createElement('button')
+  repairPreset.type = 'button'
+  repairPreset.className = 'btn btn-outline btn-sm'
+  repairPreset.textContent = '补齐并重试'
+  repairPreset.hidden = true
+  let repairingPreset = false
+  repairPreset.addEventListener('click', async () => {
+    if (repairingPreset || changing || !snapshot) return
+    repairingPreset = true
+    repairPreset.disabled = true
+    repairPreset.textContent = '正在补齐…'
+    feedback('')
+    try {
+      await repairCurrentStage(snapshot)
+    } catch (error) {
+      feedback(error.message)
+    } finally {
+      repairingPreset = false
+      repairPreset.textContent = '补齐并重试'
+      repairPreset.disabled = changing
+    }
+  })
+  presetStatusRow.append(presetStatus, repairPreset)
+  accCast.body.append(presetStatusRow)
 
   const slotToolbar = document.createElement('div')
   slotToolbar.className = 'toolbar-row'
@@ -952,6 +977,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       (next.presetActorsActive || next.presetCameraActive ? '已接管的预设跟随舞台时间轴' :
         next.actorPresetReady || next.cameraPresetReady ? '从当前摄影角色中选人，动作和镜头可分别启用。' :
         '当前舞台没有可用的演出动作或镜头预设。')
+
+    repairPreset.hidden = !mounted || next.sourceKind !== 1 ||
+      next.performanceError !== '演出预设加载失败。舞台场景仍可用。'
+    repairPreset.disabled = changing || repairingPreset
 
     // Transport
     byId('transport-loop-row').hidden = !roar || next.loop === undefined

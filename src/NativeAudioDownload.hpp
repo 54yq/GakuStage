@@ -23,21 +23,25 @@ class NativeAudioDownload {
 
     static bool Verify(const std::vector<unsigned char>& data, std::string_view expected) {
         BCRYPT_ALG_HANDLE algorithm = nullptr;
-        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_MD5_ALGORITHM, nullptr, 0) < 0) return false;
-        std::array<UCHAR, 16> digest{};
+        if (expected.size() != 32 && expected.size() != 64) return false;
+        const auto kind = expected.size() == 64 ? BCRYPT_SHA256_ALGORITHM : BCRYPT_MD5_ALGORITHM;
+        if (BCryptOpenAlgorithmProvider(&algorithm, kind, nullptr, 0) < 0) return false;
+        std::array<UCHAR, 32> digest{};
+        const auto digestSize = static_cast<ULONG>(expected.size() / 2);
         const auto status = BCryptHash(algorithm, nullptr, 0, const_cast<PUCHAR>(data.data()),
                                       static_cast<ULONG>(data.size()), digest.data(),
-                                      static_cast<ULONG>(digest.size()));
+                                      digestSize);
         BCryptCloseAlgorithmProvider(algorithm, 0);
         if (status < 0) return false;
         constexpr char hex[] = "0123456789abcdef";
-        for (size_t i = 0; i < digest.size(); ++i)
+        for (size_t i = 0; i < digestSize; ++i)
             if (expected[2*i] != hex[digest[i] >> 4] || expected[2*i+1] != hex[digest[i] & 15]) return false;
         return true;
     }
 
-    static bool Fetch(const std::filesystem::path& target, std::string object, unsigned size, std::string md5, const std::shared_ptr<std::atomic_uint>& bytes) {
-        HttpHandle session(WinHttpOpen(L"GakuStage/1.2.4", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    static bool Fetch(const std::filesystem::path& target, std::string object, unsigned size, std::string md5,
+                      std::string sha256, const std::shared_ptr<std::atomic_uint>& bytes) {
+        HttpHandle session(WinHttpOpen(L"GakuStage", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0), WinHttpCloseHandle);
         if (!session || !WinHttpSetTimeouts(session.get(), 4000, 5000, 5000, 5000)) return false;
         HttpHandle server(WinHttpConnect(session.get(), L"object.asset.game-gakuen-idolmaster.jp",
@@ -68,7 +72,8 @@ class NativeAudioDownload {
         }
         unsigned char extra = 0;
         DWORD read = 0;
-        if (used != size || !WinHttpReadData(request.get(), &extra, 1, &read) || read || !Verify(data, md5))
+        if (used != size || !WinHttpReadData(request.get(), &extra, 1, &read) || read || !Verify(data, md5) ||
+            (!sha256.empty() && !Verify(data, sha256)))
             return false;
 
         std::error_code error;
@@ -102,13 +107,14 @@ public:
 
     Ticket StartObject(const std::filesystem::path& folder, const std::string& relative,
                        const std::string& object, int size,
-                       std::shared_ptr<std::atomic_uint> bytes = {}) {
+                       std::shared_ptr<std::atomic_uint> bytes = {}, std::string sha256 = {}) {
         if (relative.empty() || relative.front() == '/' ||
             relative.find_first_not_of("0123456789abcdefABCDEF/") != std::string::npos) return {};
         const auto location = std::filesystem::path(relative);
         const auto md5 = location.filename().string();
         if (size <= 0 || size > 256 * 1024 * 1024 || md5.size() != 32 ||
             md5.find_first_not_of("0123456789abcdef") != std::string::npos || object.empty() || object.size() > 256 ||
+            (!sha256.empty() && (sha256.size() != 64 || sha256.find_first_not_of("0123456789abcdef") != std::string::npos)) ||
             object.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-") != std::string::npos)
             return {};
         std::erase_if(jobs, [](const auto& job) { return !Pending(job.second); });
@@ -116,8 +122,8 @@ public:
         if (const auto found = jobs.find(target); found != jobs.end()) return found->second;
         if (jobs.size() >= 8) return {};
         try {
-            auto request = std::async(std::launch::async, [target, object, size, md5, bytes] {
-                try { return Fetch(target, object, static_cast<unsigned>(size), md5, bytes); }
+            auto request = std::async(std::launch::async, [target, object, size, md5, sha256, bytes] {
+                try { return Fetch(target, object, static_cast<unsigned>(size), md5, sha256, bytes); }
                 catch (...) { return false; }
             }).share();
             jobs.emplace(target, request);

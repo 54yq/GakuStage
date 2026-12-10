@@ -17,6 +17,7 @@
 #include "StagePaths.hpp"
 #include "ExternalPackages.hpp"
 #include "NativeStageDownload.hpp"
+#include "StageOctoCacheRepair.hpp"
 #include "MeniGeometryRuntime.hpp"
 #include "RoarTimeline.hpp"
 #include "NativeStageAudio.hpp"
@@ -69,7 +70,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.3.6";
+constexpr char kPluginVersion[] = "1.3.7";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -227,6 +228,7 @@ struct StageRuntimeState {
     std::array<float, 3> roarOffset{};
     ExternalPackages packages;
     NativeStageDownload nativeDownload;
+    StageOctoCacheRepair cacheRepair;
     meni::GeometryRuntime meniGeometry;
     bool useMeniGeometry = false;
     bool meniPlaying = false;
@@ -887,6 +889,13 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         const auto assetKey = params ? params->StringPath("id", "") : std::string{};
         if (!MountNativeStageVersion(assetKey.c_str(), params ? params->StringPath("version", "") : ""))
             failure = "这个舞台或所选演出版本尚未准备。";
+    } else if (method == "stage.cache.check" || method == "stage.cache.repair") {
+        auto& state = State();
+        if (!state.cacheRepair.Start(state.assetsDir, state.pluginsDir, method == "stage.cache.repair"))
+            failure = "游戏缓存检查已经在运行，或无法启动。";
+        else result = state.cacheRepair.Status();
+    } else if (method == "stage.cache.status") {
+        result = State().cacheRepair.Status();
     } else if (method == "stage.native.download") {
         const auto id = params ? params->StringPath("id", "") : std::string{};
         if (!State().nativeDownload.Start(State().assetsDir, id)) failure = "下载器不可用，或已有舞台正在下载。";
@@ -2087,6 +2096,9 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
             R"({"type":"object","properties":{"target":{"type":"string","enum":["actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","hideUnboundActors","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.render_settings", "stage.console.settings", "Toggle a Stage render option or track for comparison.",
             R"({"type":"object","properties":{"key":{"type":"string","enum":["track","lightingGroup","gobo02Track","actorProps","actorSweat","subtitles","subtitleOverlay","recoverStageCasters","nativeOcclusionTest","campusCartLight"]},"value":{"type":"boolean"},"track":{"type":"integer","minimum":0,"maximum":7}},"required":["key","value"],"additionalProperties":false})"},
+        Tool{"stage.cache_check", "stage.cache.check", "Verify the game cache for installed Stage dependencies.", empty},
+        Tool{"stage.cache_repair", "stage.cache.repair", "Check and download only missing or invalid Stage game-cache dependencies.", empty},
+        Tool{"stage.cache_status", "stage.cache.status", "Read game-cache check and repair results.", empty},
         Tool{"stage.status", "stage.status", "Read current Stage mount status.", empty},
         Tool{"stage.unmount", "stage.unmount", "Unload the Stage scene and restore the photography background.", empty}
     }) {
@@ -2463,9 +2475,10 @@ static void StageTick(void*, float deltaTime) {
                 state.activeStageId == "env_3d_live_hifstage-00-00-noon" || state.performanceProfile.BoolPath("nativeLightingMaster", false),
                 muteGobo02OnMount);
             if (state.performanceProfile.IsObject()) {
+                const auto dependencies = state.roarRunner.AssetLookupDependencies();
                 state.roarPerformance.Bind(il, scene, state.performanceProfile,
                     std::filesystem::path(state.pluginsDir).parent_path().parent_path(),
-                    state.roarRunner.dependencyHandles, &state.performanceError);
+                    dependencies, &state.performanceError);
                 if (state.performanceError && mount.log && mount.log->write)
                     mount.log->write(mount.log->context, GAKU_LOG_WARNING, state.performanceError);
                 if (!state.roarPerformance.HifActorReady() && state.venueProfile.IsObject() &&
@@ -2473,13 +2486,13 @@ static void StageTick(void*, float deltaTime) {
                     state.roarPerformance.LoadVenueMarks(state.venueProfile);
                     state.venueMarksActive = true;
                 }
-                state.roarPerformance.BindVirtualActorShader(il, state.roarRunner.dependencyHandles);
+                state.roarPerformance.BindVirtualActorShader(il, dependencies);
                 state.performanceCamera = state.roarPerformance.CameraReady();
                 state.actorPropsEnabled = state.actorSweatEnabled = allActorSlotsEnabled;
                 state.subtitlesEnabled = true;
                 state.subtitleOverlayEnabled = state.keepSubtitleOverlay;
-                state.roarPerformance.BindActorProps(il, state.performanceProfile, state.roarRunner.dependencyHandles);
-                state.roarPerformance.BindActorRigMotions(il, state.performanceProfile, state.roarRunner.dependencyHandles);
+                state.roarPerformance.BindActorProps(il, state.performanceProfile, dependencies);
+                state.roarPerformance.BindActorRigMotions(il, state.performanceProfile, dependencies);
                 if (mount.log && mount.log->write) {
                     const auto info = std::string("[GakuStage] Performance preset bindings for ") +
                         state.activeStageId + ": actor=" +
@@ -2857,6 +2870,7 @@ static void StageTick(void*, float deltaTime) {
 }
 
 static void StageShutdown(void*) {
+    State().cacheRepair.Wait();
     State().ReleaseMotionCamera();
     State().runner.downloadTicket.reset();
     State().roarRunner.downloadTicket.reset();

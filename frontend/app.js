@@ -50,11 +50,97 @@ webview?.addEventListener('message', ({ data }) => {
   else waiter.reject(new Error(data.error?.message || '舞台接入失败。'))
 })
 
-const stageConsole = createStageConsole({ requestStage, applyMountStatus, changeStage })
+const stageConsole = createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage })
 
 function libraryFeedback(message) {
   description.hidden = !message
   description.textContent = message
+}
+
+const cacheRepair = document.getElementById('stage-cache-repair')
+const cacheNotification = document.getElementById('stage-cache-report')
+const cacheSummary = document.getElementById('stage-cache-summary')
+const cacheProgress = document.getElementById('stage-cache-progress')
+const cachePercent = document.getElementById('stage-cache-percent')
+const cacheLog = document.getElementById('stage-cache-details')
+let cacheRepairRun = null
+
+document.getElementById('stage-cache-close').addEventListener('click', () => {
+  cacheNotification.hidden = true
+})
+
+function renderCacheReport(status) {
+  const completed = status.repaired + status.failed.length
+  const repairing = status.phase === 'repair'
+  const total = repairing ? status.missing.length : status.total
+  const done = repairing ? completed : status.checked
+  const percent = total > 0 ? Math.min(100, Math.floor(done / total * 100)) : null
+  if (percent === null) cacheProgress.removeAttribute('value')
+  else cacheProgress.value = percent
+  cachePercent.textContent = percent === null ? '' : percent + '%'
+
+  let summary
+  if (status.error) summary = status.error
+  else if (status.working)
+    summary = (repairing ? '正在补齐 ' : '正在检查 ') + done + (total ? '/' + total : '') + ' 项'
+  else if (!status.missing.length) summary = '已检查 ' + status.checked + ' 项，游戏缓存完整。'
+  else summary = '已补齐 ' + status.repaired + ' 项，失败 ' + status.failed.length + ' 项。'
+  if (cacheSummary.textContent !== summary) cacheSummary.textContent = summary
+
+  const lines = ['检查游戏 Octo 缓存']
+  const failed = new Set(status.failed)
+  status.missing.forEach((name, index) => {
+    const step = index < completed ? (failed.has(name) ? '补齐失败' : '已补齐')
+      : repairing && status.working && index === completed ? '正在补齐'
+        : '缺失或校验失败'
+    lines.push(step + '  ' + name)
+  })
+  const log = lines.join('\n')
+  if (cacheLog.textContent !== log) {
+    const atEnd = cacheLog.scrollTop + cacheLog.clientHeight >= cacheLog.scrollHeight - 4
+    cacheLog.textContent = log
+    if (atEnd) cacheLog.scrollTop = cacheLog.scrollHeight
+  }
+}
+
+function checkAndRepairGameCache() {
+  cacheNotification.hidden = false
+  if (cacheRepairRun) return cacheRepairRun
+  cacheRepair.disabled = true
+  const initial = { working: true, checked: 0, total: 0, repaired: 0, missing: [], failed: [] }
+  renderCacheReport(initial)
+  cacheRepairRun = (async () => {
+    let status = await requestStage('stage.cache.repair')
+    while (status.working) {
+      renderCacheReport(status)
+      await new Promise(resolve => window.setTimeout(resolve, 400))
+      status = await requestStage('stage.cache.status')
+    }
+    renderCacheReport(status)
+    return status
+  })().catch(error => {
+    renderCacheReport({ ...initial, working: false, error: error.message })
+    throw error
+  }).finally(() => {
+    cacheRepair.disabled = false
+    cacheRepairRun = null
+  })
+  return cacheRepairRun
+}
+
+cacheRepair.addEventListener('click', () => void checkAndRepairGameCache().catch(() => {}))
+
+async function repairCurrentStage({ activeStageId: id, performanceVersion: version = '' }) {
+  const epoch = generation
+  const status = await checkAndRepairGameCache()
+  if (status.error) throw new Error(status.error)
+  if (status.failed.length)
+    throw new Error('未能补齐游戏缓存：' + status.failed.join('、'))
+  if (epoch !== generation || activeStageId !== id || lastStatus?.performanceVersion !== version)
+    return
+  if (!await changeStage('stage.mountNative', { id, version })) return
+  if (lastStatus?.performanceError || !lastStatus?.nativeTimeline)
+    throw new Error(lastStatus?.performanceError || '舞台已重新接入，但演出时间轴仍未就绪。')
 }
 
 export function currentStageStatus() { return lastStatus }
@@ -91,6 +177,10 @@ function updateTopStatus(snapshot, item) {
   const navBadge = document.getElementById('nav-console-badge')
   const verEl = document.getElementById('stage-version')
   if (verEl && snapshot?.pluginVersion) {
+    if (!verEl.textContent) {
+      const checkBtn = document.getElementById('stage-check-update')
+      if (checkBtn) checkBtn.hidden = false
+    }
     verEl.textContent = `v${snapshot.pluginVersion}`
     if (latestReleaseInfo) syncUpdateBadge(snapshot.pluginVersion)
   }
@@ -515,9 +605,7 @@ function syncUpdateBadge(currentVer) {
 
 let checkResetTimer = 0
 async function checkLatestRelease(manual = false) {
-  const verEl = document.getElementById('stage-version')
   const checkBtn = document.getElementById('stage-check-update')
-  const currentVer = lastStatus?.pluginVersion || verEl?.textContent || '1.0.21'
   if (manual && checkBtn) {
     window.clearTimeout(checkResetTimer)
     checkBtn.disabled = true
@@ -535,6 +623,8 @@ async function checkLatestRelease(manual = false) {
     const data = await res.json()
     if (!data?.tag_name) throw new Error('no tag')
     latestReleaseInfo = { tag: data.tag_name, url: data.html_url }
+    const currentVer = lastStatus?.pluginVersion
+    if (!currentVer) return
     syncUpdateBadge(currentVer)
     if (manual && checkBtn && !isNewerVersion(data.tag_name, currentVer)) {
       checkBtn.disabled = false
