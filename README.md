@@ -32,7 +32,7 @@ GakuLoader/
 ### 从旧布局升级
 
 1. 完全退出游戏。先下载新版极简插件包和所需的新版资源包。
-2. 将 `GakuStage-CleanLegacy.exe` 放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
+2. 下载 [GakuStage-CleanLegacy.exe](https://github.com/54yq/GakuStage/releases/latest/download/GakuStage-CleanLegacy.exe)，放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
 3. 用新版包重新安装。清理工具会迁移旧字幕设置和 `GakuStage.ExternalStage/` 中的外部舞台。若曾手动将个人文件存进旧 `GakuStage.Assets/` 或 `GakuStage.UI/`，请在确认前移出这些文件。
 
 自由视角需要提供对应接口的 GakuActors。GakuBurstBridge 提供服装与发束物理联动。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。

@@ -5,3 +5,8 @@
 - 本机插件目录为 `G:\Game\Normal\gakumas\GakuLoader\plugins`。需要游戏重启时，尽量恢复用户正在查看的曲目和时间点。分别确认磁盘安装版本、游戏实际加载版本和实机检查结果。
 - GakuStage 实机排查不使用 Computer Use。优先用 GakuAutoTools、游戏日志和本机资源。需要启动游戏时，使用桌面的「学マス.url」通过 DMM GAME PLAYER 启动，禁止直接运行 gakumas.exe。
 - 启动前先通过 GakuAutoTools 和游戏进程确认状态。游戏已经启动或正在启动时，复用现有进程，不重复执行桌面快捷方式。
+
+## GitHub 发布
+
+- 发布任何 GakuStage 版本时，同一 Release 必须同时上传对应版本的 `GakuStage-vX.Y.Z-minimal.zip` 和 `GakuStage-CleanLegacy.exe`。清理工具没有代码变更时，也要把已核验的工具重新上传到新版本。
+- 发布说明须列出清理工具的下载链接，并注明它用于从旧目录布局升级。发布前核对两件附件和哈希。
