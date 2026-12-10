@@ -69,7 +69,7 @@ static std::string FaceOptionsJson(const GakuStage::NativePerformance& performan
     return json + "]";
 }
 
-constexpr char kPluginVersion[] = "1.3.5";
+constexpr char kPluginVersion[] = "1.3.6";
 
 struct StageFrameRate {
     uint64_t windowStart{}, previousCount{};
@@ -386,9 +386,9 @@ static bool CommitStageVocal(StageRuntimeState& st, const std::string& version, 
     return true;
 }
 
-// The final second is reserved for the original Live's exit cues.
+// Sample immediately before the endpoint so the ending frame remains visible.
 static float LastLiveFrame(float duration) {
-    return duration > 1.f ? duration - 1.f : std::nextafter(duration, 0.f);
+    return std::nextafter(duration, 0.f);
 }
 
 static bool HoldLiveEnding(const StageRuntimeState& st) {

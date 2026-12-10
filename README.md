@@ -8,7 +8,7 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 
 1. 安装 Windows x64 版 GakuLoader，再完全退出游戏。GakuLoader 负责发现并加载 GakuStage。[下载 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)
 2. 如需内置 Live，先下载全量资源的 .001 和 .002，放在同一目录，用 7-Zip 打开 .001 并解压到游戏的 GakuLoader/plugins/。已安装这套全量资源的用户可以直接升级极简包。[全量资源与适用版本](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.5)
-3. 将 GakuStage-v1.3.5-minimal.zip 解压到同一目录并覆盖同名文件。极简包包含插件、面板、外部舞台示例和本次更新所需的资源补丁。[GakuStage v1.3.5](https://github.com/54yq/GakuStage/releases/tag/v1.3.5)
+3. 将 GakuStage-v1.3.6-minimal.zip 解压到同一目录并覆盖同名文件。极简包包含插件、面板、外部舞台示例和本次更新所需的资源补丁。[GakuStage v1.3.6](https://github.com/54yq/GakuStage/releases/tag/v1.3.6)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
 从旧布局升级的用户请先按下方说明迁移。全量资源提供演出时间轴、配置和封面。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
@@ -42,6 +42,10 @@ GakuLoader/
 - **演出与站位**可绑定摄影人物、切换表情和口型来源、沿用原站位或调整位置与转向。角色位、道具与出汗等控制项按舞台资源显示。
 - **镜头**可使用原 Live 预设镜头及景深，支持镜头倍率、画幅黑边和原背景碰撞隔离。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
+
+## v1.3.6 更新
+
+- 调整《幸福千层酥》70 秒附近三盏聚光灯的跟随方式，避免因切镜同时转向。
 
 ## v1.2.5 更新
 
