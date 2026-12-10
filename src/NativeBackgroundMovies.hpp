@@ -311,7 +311,11 @@ public:
                 const auto movie = source.StringPath("stageMovie", "");
                 if (movie == name && movie.ends_with(".usm") &&
                     movie.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == std::string::npos)
-                    file = gameRoot / "GakuLoader" / "plugins" / "GakuStage.Assets" / movie;
+                {
+                    const auto plugins = gameRoot / "GakuLoader/plugins";
+                    file = plugins / "GakuStage/Assets" / movie;
+                    if (!verifiedSize(file)) file = plugins / "GakuStage.Assets" / movie;
+                }
             }
             if (!verifiedSize(file)) {
                 Clear(il);

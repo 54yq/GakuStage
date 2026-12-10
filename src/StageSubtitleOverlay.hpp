@@ -4,6 +4,7 @@
 namespace GakuStage {
 struct SubtitleLineStyle {
     float x = 50, y = 10, width = 84, size = 25, outlineWidth = 0.18f;
+    float characterSpacing = 0, lineSpacing = 0;
     std::array<float, 4> color{1, 1, 1, 1};
     std::array<uint8_t, 4> outline{0, 0, 0, 255};
     int alignment = 514, fontStyle = 0;
@@ -11,7 +12,7 @@ struct SubtitleLineStyle {
     bool topAligned = false;
     bool shadowEnabled = true;
     std::array<float, 4> shadowColor{33 / 255.f, 33 / 255.f, 33 / 255.f, 1};
-    float shadowOffsetX = 0, shadowOffsetY = -1, shadowDilate = 1, shadowSoftness = 1;
+    float shadowOffsetX = 0, shadowOffsetY = 0, shadowDilate = 1, shadowSoftness = 1;
     bool operator==(const SubtitleLineStyle&) const = default;
 };
 
@@ -22,6 +23,7 @@ class StageSubtitleOverlay {
     void *materialFloat{}, *materialColor{};
     void *getFontMaterial{}, *enableKeyword{}, *disableKeyword{}, *updateMeshPadding{};
     void *setMaterialDirty{}, *setVerticesDirty{};
+    void *setCharacterSpacing{}, *setLineSpacing{};
     void *setFontSize{}, *setAlignment{}, *setColor{}, *setOutline{}, *setOutlineWidth{}, *setFontStyle{};
 
     void ApplyStyle(UnityIl2CppBridge& il, void* label, const SubtitleLineStyle& style) {
@@ -39,6 +41,8 @@ class StageSubtitleOverlay {
         set(setSize, rect, size);
         set(setPosition, rect, zero);
         set(setFontSize, label, style.size);
+        set(setCharacterSpacing, label, style.characterSpacing);
+        set(setLineSpacing, label, style.lineSpacing);
         set(setAlignment, label, style.alignment);
         set(setColor, label, style.color);
         set(setFontStyle, label, style.fontStyle);
@@ -164,6 +168,8 @@ class StageSubtitleOverlay {
         setPosition = il.classGetMethod(rectangle, "set_anchoredPosition", 1);
         auto* setFont = il.classGetMethod(textClass, "set_font", 1);
         setFontSize = il.classGetMethod(textClass, "set_fontSize", 1);
+        setCharacterSpacing = il.classGetMethod(textClass, "set_characterSpacing", 1);
+        setLineSpacing = il.classGetMethod(textClass, "set_lineSpacing", 1);
         setAlignment = il.classGetMethod(textClass, "set_alignment", 1);
         setColor = il.classGetMethod(textClass, "set_color", 1);
         auto* materialClass = il.FindClass("UnityEngine", "Material");

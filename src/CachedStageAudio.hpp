@@ -1,4 +1,5 @@
 #pragma once
+#include "StagePaths.hpp"
 
 #include <windows.h>
 #include <array>
@@ -20,7 +21,8 @@ class CachedStageAudio {
 
     static bool ReadSettings(const std::filesystem::path& plugins, GakuMotion::jsonlite::Value& settings) {
         std::string error;
-        const auto config = (plugins / L"GakuStage.AudioCache.json").u8string();
+        const auto config = InstalledStagePath(StageConfigDirectory(plugins) / L"AudioCache.json",
+            plugins / L"GakuStage.AudioCache.json").u8string();
         return GakuMotion::jsonlite::ParseFile(std::string(config.begin(), config.end()), settings, error);
     }
 
@@ -46,7 +48,8 @@ class CachedStageAudio {
         const std::string& stage, std::string_view version) {
         if (const auto* local = FindSource(settings.Find("stages"), stage, version)) return local;
         std::string error;
-        const auto path = (plugins / L"GakuStage.AudioRecipes.json").u8string();
+        const auto path = InstalledStagePath(plugins / L"GakuStage/AudioRecipes.json",
+            plugins / L"GakuStage.AudioRecipes.json").u8string();
         if (!GakuMotion::jsonlite::ParseFile(std::string(path.begin(), path.end()), recipes, error)) return nullptr;
         return FindSource(&recipes, stage, version);
     }

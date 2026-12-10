@@ -82,6 +82,10 @@ private:
         DepthOfField depthAfterBlend;
         SpotLights spotsAtCameraBegin, spotsAfterBlend;
         int volumeMask{};
+        std::optional<bool> cameraPostProcessing, fastRendering, bloomAfterBlend, colorAdjustmentsAfterBlend;
+        float bloomIntensity{NAN}, bloomThreshold{NAN}, postExposure{NAN};
+        float postContrast{NAN}, postSaturation{NAN}, postHueShift{NAN};
+        std::array<float, 4> postColorFilter{NAN, NAN, NAN, NAN};
         const char* beforeSource{"unavailable"};
         const char* afterSource{"unavailable"};
     };
@@ -102,7 +106,7 @@ private:
     std::array<std::optional<bool>, 5> fixtureEnabledLeases{};
     std::vector<void*> otherLightLeases;
     uint64_t fixtureDeadline{};
-    void* bloomType{};
+    void *bloomType{}, *colorAdjustmentsType{}, *getCameraPostProcessing{}, *getFastRendering{};
     bool suppressBloom{}, bloomObserved{}, bloomActive{};
     std::vector<void*> bloomLeases;
     std::string receiverLayers{"[]"};
@@ -466,7 +470,7 @@ private:
     bool limitBokeh{}, bokehApplied{};
     const char* depthStatus{"waiting_for_volume_blend"};
     std::array<void*, depthParameters.size()> depthFields{};
-    std::array<void*, 13> parameters{}, parameterClasses{}, parameterGetters{};
+    std::array<void*, 20> parameters{}, parameterClasses{}, parameterGetters{};
     void (*freeName)(void*){};
     void (*readField)(void*,void*,void*){};
     void* (*classOf)(void*){};
@@ -549,6 +553,17 @@ private:
         activeField = field(volume, "active");
         auto* bloom = il.FindClass("VL.Rendering", "VLBloom");
         bloomType = bloom ? il.typeGetObject(il.classGetType(bloom)) : nullptr;
+        auto* colorAdjustments = il.FindClass("UnityEngine.Rendering.Universal", "ColorAdjustments");
+        colorAdjustmentsType = colorAdjustments ? il.typeGetObject(il.classGetType(colorAdjustments)) : nullptr;
+        getCameraPostProcessing = il.classGetMethod(cameraData, "get_renderPostProcessing", 0);
+        getFastRendering = il.classGetMethod(cameraData, "get_fastRendering", 0);
+        parameters[13] = bloom ? field(bloom, "intensity") : nullptr;
+        parameters[14] = bloom ? field(bloom, "threshold") : nullptr;
+        parameters[15] = colorAdjustments ? field(colorAdjustments, "postExposure") : nullptr;
+        parameters[16] = colorAdjustments ? field(colorAdjustments, "contrast") : nullptr;
+        parameters[17] = colorAdjustments ? field(colorAdjustments, "saturation") : nullptr;
+        parameters[18] = colorAdjustments ? field(colorAdjustments, "hueShift") : nullptr;
+        parameters[19] = colorAdjustments ? field(colorAdjustments, "colorFilter") : nullptr;
         parameterClasses.fill(nullptr);
         parameterGetters.fill(nullptr);
         constexpr std::array names{"mainLightAngle","lightColor","shadeColorMultiply","rimColor",
@@ -814,7 +829,7 @@ private:
         return ascii;
     }
 
-    static std::string CaptureCartMaterials(UnityIl2CppBridge& il, void* renderer, void* component) {
+    static std::string CaptureRendererMaterials(UnityIl2CppBridge& il, void* renderer, void* component) {
         auto* materialClass = il.FindClass("UnityEngine", "Material");
         auto* getMaterials = il.classGetMethod(renderer, "get_sharedMaterials", 0);
         if (!materialClass || !getMaterials) return "[]";
@@ -903,14 +918,18 @@ private:
                 R"(,"instanceId":)" + std::to_string(il.ReadValue<int>(getId, component)) +
                 R"(,"layer":)" + std::to_string(il.ReadValue<int>(getLayer, go)) +
                 R"(,"renderingLayerMask":)" + std::to_string(il.ReadValue<uint32_t>(getMask, component));
-            if (name == L"Geo_gondora0") {
+            if (name == L"Geo_gondora0" || name == L"Geo_Hair" || name == L"Geo_HairProp") {
                 auto* lightmap = il.classGetMethod(renderer, "get_lightmapIndex", 0);
                 auto* realtime = il.classGetMethod(renderer, "get_realtimeLightmapIndex", 0);
                 auto* block = il.classGetMethod(renderer, "HasPropertyBlock", 0);
+                auto* lightProbes = il.classGetMethod(renderer, "get_lightProbeUsage", 0);
+                auto* reflectionProbes = il.classGetMethod(renderer, "get_reflectionProbeUsage", 0);
                 result += R"(,"lightmapIndex":)" + std::to_string(il.ReadValue<int>(lightmap, component, -2)) +
                     R"(,"realtimeLightmapIndex":)" + std::to_string(il.ReadValue<int>(realtime, component, -2)) +
                     R"(,"hasPropertyBlock":)" + (block ? (il.ReadBool(block, component) ? "true" : "false") : "null") +
-                    R"(,"materials":)" + CaptureCartMaterials(il, renderer, component);
+                    R"(,"lightProbeUsage":)" + std::to_string(il.ReadValue<int>(lightProbes, component, -1)) +
+                    R"(,"reflectionProbeUsage":)" + std::to_string(il.ReadValue<int>(reflectionProbes, component, -1)) +
+                    R"(,"materials":)" + CaptureRendererMaterials(il, renderer, component);
             }
             result += "}";
         }
@@ -1207,11 +1226,31 @@ private:
                     (il.ReadBool(additionalShadows, pipeline) ? "true" : "false") : "null") +
                 R"(,"globalKeywordsAtVolumeUpdate":)" + keywords + "}}";
         }
+        if (data && getCameraPostProcessing)
+            frame.cameraPostProcessing = il.ReadBool(getCameraPostProcessing, data);
+        if (data && getFastRendering)
+            frame.fastRendering = il.ReadBool(getFastRendering, data);
+        if (colorAdjustmentsType) {
+            void* args[]{colorAdjustmentsType};
+            if (auto* color = il.Invoke(getVolumeComponent, stack, args)) {
+                bool active = false;
+                readField(color, activeField, &active);
+                frame.colorAdjustmentsAfterBlend = active;
+                frame.postExposure = ReadParameter(il, color, 15, "System.Single", NAN);
+                frame.postContrast = ReadParameter(il, color, 16, "System.Single", NAN);
+                frame.postSaturation = ReadParameter(il, color, 17, "System.Single", NAN);
+                frame.postHueShift = ReadParameter(il, color, 18, "System.Single", NAN);
+                frame.postColorFilter = ReadParameter(il, color, 19, "UnityEngine.Color", frame.postColorFilter);
+            }
+        }
         if (bloomType) {
             void* args[]{bloomType};
             if (auto* bloom = il.Invoke(getVolumeComponent, stack, args)) {
                 bloomObserved = true;
                 readField(bloom, activeField, &bloomActive);
+                frame.bloomAfterBlend = bloomActive;
+                frame.bloomIntensity = ReadParameter(il, bloom, 13, "System.Single", NAN);
+                frame.bloomThreshold = ReadParameter(il, bloom, 14, "System.Single", NAN);
                 if (suppressBloom && bloomActive) {
                     const auto tracked = std::any_of(bloomLeases.begin(), bloomLeases.end(),
                         [&](void* handle) { return il.gcTarget(handle) == bloom; });
@@ -1625,6 +1664,22 @@ public:
                 R"(,"actorShadowAfterVolumeBlend":)" + ShadowJson(row.shadowAfterBlend) +
                 R"(,"volumeLayerMask":)" + (row.updates ? std::to_string(static_cast<uint32_t>(row.volumeMask)) : "null") +
                 R"(,"matchingVolumeUpdates":)" + std::to_string(row.updates);
+            const auto optionalBool = [](std::optional<bool> value) {
+                return value ? (*value ? "true" : "false") : "null";
+            };
+            if (row.updates) {
+                out += std::string(R"(,"postProcessingAfterVolumeBlend":{"cameraEnabled":)") +
+                    optionalBool(row.cameraPostProcessing) + R"(,"fastRendering":)" +
+                    optionalBool(row.fastRendering) + R"(,"bloomActive":)" +
+                    optionalBool(row.bloomAfterBlend) + R"(,"bloomIntensity":)" +
+                    Number(row.bloomIntensity) + R"(,"bloomThreshold":)" + Number(row.bloomThreshold) +
+                    R"(,"colorAdjustmentsActive":)" + optionalBool(row.colorAdjustmentsAfterBlend) +
+                    R"(,"postExposure":)" + Number(row.postExposure) +
+                    R"(,"contrast":)" + Number(row.postContrast) +
+                    R"(,"saturation":)" + Number(row.postSaturation) +
+                    R"(,"hueShift":)" + Number(row.postHueShift) +
+                    R"(,"colorFilter":)" + Array(row.postColorFilter) + "}";
+            }
             const auto& depth = row.depthAfterBlend;
             if (depth.available) {
                 out += std::string(R"(,"depthOfFieldAfterBlend":{"active":)") + (depth.active ? "true" : "false") +

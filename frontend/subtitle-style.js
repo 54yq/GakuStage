@@ -22,26 +22,28 @@ const fields = [
   ['x', '水平位置（从左 %）', 'number', 0, 100, 0.001],
   ['y', '垂直位置（从下 %）', 'number', 0, 100, 0.5],
   ['width', '文本宽度（画面 %）', 'number', 10, 100, 0.001],
+  ['characterSpacing', '字间距', 'number', -100, 100, 0.5],
+  ['lineSpacing', '行间距', 'number', -100, 100, 0.5],
   ['alignment', '对齐', [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]],
   ['color', '文字颜色', 'color'],
-  ['opacity', '不透明度（%）', 'number', 0, 100, 1],
+  ['opacity', '字体不透明度（%）', 'number', 0, 100, 1],
   ['outline', '描边颜色', 'color'],
   ['outlineWidth', '描边粗细（0–1）', 'number', 0, 1, 0.01],
   ['shadowEnabled', '投影', 'checkbox'],
   ['shadowColor', '投影颜色', 'color'],
   ['shadowOpacity', '投影不透明度（%）', 'number', 0, 100, 1],
   ['shadowOffsetX', '投影水平偏移（−1 至 1）', 'number', -1, 1, 0.01],
-  ['shadowOffsetY', '投影垂直偏移（−1 至 1）', 'number', -1, 1, 0.01],
+  ['shadowOffsetY', '投影垂直偏移（−1 至 1）', 'number', -1, 1, 0.5],
   ['shadowDilate', '投影扩张（−1 至 1）', 'number', -1, 1, 0.01],
   ['shadowSoftness', '投影柔化（0–1）', 'number', 0, 1, 0.01],
   ['bold', '粗体', 'checkbox'],
   ['italic', '斜体', 'checkbox'],
 ]
 const defaults = {
-  font: '', size: 42, x: 50, y: 7.593, width: 52.083, alignment: 'center', color: '#ffffff',
-  opacity: 100, outline: '#000000', outlineWidth: 0, bold: false, italic: false,
+  font: '', size: 42, x: 50, y: 7.593, width: 100, alignment: 'center', color: '#ffffff',
+  characterSpacing: 0, lineSpacing: 0, opacity: 100, outline: '#000000', outlineWidth: 0, bold: false, italic: false,
   shadowEnabled: true, shadowColor: '#212121', shadowOpacity: 100,
-  shadowOffsetX: 0, shadowOffsetY: -1, shadowDilate: 1, shadowSoftness: 1,
+  shadowOffsetX: 0, shadowOffsetY: 0, shadowDilate: 1, shadowSoftness: 1,
 }
 
 function makeLine(form, title, lineDefaults, presetLabel) {
@@ -64,12 +66,12 @@ function makeLine(form, title, lineDefaults, presetLabel) {
       if (type === 'number') Object.assign(input, { min, max, step, required: true })
     }
     label.append(caption, input)
-    if (name === 'y') {
+    if (name === 'y' || name === 'shadowOffsetY') {
       const position = document.createElement('div')
       position.className = 'stage-subtitle-position'
       input.step = 'any'
       const nudge = direction => {
-        const current = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : lineDefaults.y
+        const current = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : lineDefaults[name]
         input.value = Number(Math.min(max, Math.max(min, current + direction * step)).toFixed(6))
         input.dispatchEvent(new Event('input', { bubbles: true }))
       }
@@ -84,7 +86,7 @@ function makeLine(form, title, lineDefaults, presetLabel) {
         button.type = 'button'
         button.className = 'btn btn-outline btn-sm'
         button.textContent = symbol
-        button.setAttribute('aria-label', `${action}${title} 0.5 个百分点`)
+        button.setAttribute('aria-label', `${action}${title}${text} ${step}${name === 'y' ? ' 个百分点' : ''}`)
         button.addEventListener('click', () => nudge(direction))
         position.append(button)
       }
@@ -137,7 +139,7 @@ export function initSubtitleStyle(button, request) {
     <div class="stage-subtitle-actions">
       <span role="status"></span>
       <button class="btn btn-outline btn-sm" type="button" data-reset>重置</button>
-      <button class="btn btn-outline btn-sm" type="button" data-defaults>恢复默认</button>
+      <button class="btn btn-outline btn-sm" type="button" data-defaults>恢复初版</button>
       <button class="btn btn-primary btn-sm" type="button" data-save>保存并应用</button>
     </div>`
   document.body.append(dialog)
@@ -147,8 +149,8 @@ export function initSubtitleStyle(button, request) {
   const reset = dialog.querySelector('[data-reset]')
   const restoreDefaults = dialog.querySelector('[data-defaults]')
   const chineseEnabled = form.elements.chineseEnabled
-  const original = makeLine(form, '原文', defaults, '日文原有样式')
-  const chinese = makeLine(form, '中文译文', { ...defaults, font: '', y: 4, size: 28, width: 84, outlineWidth: 0.18 }, '中文原有样式')
+  const original = makeLine(form, '原文', defaults, '恢复原文初版样式')
+  const chinese = makeLine(form, '中文译文', { ...defaults, y: 6, characterSpacing: 2 }, '恢复译文初版样式')
 
   function load(style) {
     chineseEnabled.checked = style.chineseEnabled ?? true
@@ -215,12 +217,12 @@ export function initSubtitleStyle(button, request) {
   original.preset.addEventListener('click', () => {
     original.load({})
     preview()
-    status.textContent = '正在预览日文原有样式。'
+    status.textContent = '正在预览原文初版样式。'
   })
   chinese.preset.addEventListener('click', () => {
     chinese.load({})
     preview()
-    status.textContent = '正在预览中文原有样式。'
+    status.textContent = '正在预览译文初版样式。'
   })
   reset.addEventListener('click', () => {
     load(savedStyle)
@@ -230,7 +232,7 @@ export function initSubtitleStyle(button, request) {
   restoreDefaults.addEventListener('click', () => {
     load({})
     preview()
-    status.textContent = '正在预览默认样式。'
+    status.textContent = '正在预览初版样式。'
   })
   form.addEventListener('submit', event => event.preventDefault())
   save.addEventListener('click', async () => {

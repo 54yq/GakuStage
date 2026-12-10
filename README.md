@@ -6,29 +6,34 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 
 ## 下载与安装
 
-1. 安装 Windows x64 版 GakuLoader，退出游戏。
-2. 下载 `GakuStage-v1.2.3-minimal.zip`，把包内文件解压到游戏的 `GakuLoader/plugins/`。极简实例含插件、控制面板、基础依赖索引和外部舞台示例《Meni Shuki Rush》。[GakuStage v1.2.3](https://github.com/54yq/GakuStage/releases/tag/v1.2.3)
-3. 如需内置 Live 演出，先解压 1.2.3 基础资源包，再将同版本补充包解压到同一个 `plugins/` 目录并覆盖同名文件。全量包已包含另外两组的曲目。已有 1.2.0 基础资源包的用户可直接叠加补充包。[1.2.3 完整资源与补充包](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.3)
+1. 安装 Windows x64 版 GakuLoader，再完全退出游戏。GakuLoader 负责发现并加载 GakuStage。[下载 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)
+2. 下载 `GakuStage-v1.2.5-minimal.zip`，先解压到游戏的 `GakuLoader/plugins/`。极简包包含插件、控制面板、基础索引及外部舞台示例《Meni Shuki Rush》。[GakuStage 1.2.5 下载](https://github.com/54yq/GakuStage/releases/tag/v1.2.5)
+3. 如需内置 Live 演出，下载 1.2.5 全量资源包的 `.001` 和 `.002`，放在同一目录，用 7-Zip 打开 `.001`，解压到同一个 `GakuLoader/plugins/` 并覆盖同名文件。[GakuStage 1.2.5 全量资源下载](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.5)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
-| 资源包 | 内容 |
-| --- | --- |
-| `assets-full` | 全量曲库 |
-| `assets-all-live` | 全员 Live |
-| `assets-solo-unit` | 个人曲、小队曲及其余内置舞台 |
-
-分卷包需要下载同一组的全部分卷，放到一个目录后用 7-Zip 打开 `.001` 解压。资源包包含相应曲目的演出时间轴、配置和封面，部分原生依赖继续从游戏本地 Octo 缓存加载。
+旧版用户请先按下方的「从旧布局升级」清理，再依次安装极简包和全量资源。全量资源包含演出时间轴、配置和封面，部分原生舞台依赖仍由游戏的 Octo 缓存提供。
 
 ```text
-GakuLoader/plugins/
-├── GakuStage.dll
-├── GakuStage.UI/
-├── GakuStage.Assets/
-├── GakuStage.ExternalStage/
-└── GakuStage.AudioCache.example.json
+GakuLoader/
+├── plugins/
+│   ├── GakuStage.dll
+│   └── GakuStage/
+│       ├── UI/
+│       ├── Assets/
+│       ├── ExternalStage/
+│       └── NativeAudio.json
+└── Configs/
+    └── gakustage/
+        └── SubtitleStyle.json
 ```
 
-自由视角需要提供对应接口的 GakuActors。GakuBurstBridge 提供服装与发束物理联动。按需音频解码需要本机的 Python、音频处理脚本与资源目录数据库，示例配置中的路径需按本机环境填写，再另存为 `GakuStage.AudioCache.json`。
+### 从旧布局升级
+
+1. 完全退出游戏。先下载新版极简插件包和所需的新版资源包。
+2. 将 `GakuStage-CleanLegacy.exe` 放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
+3. 用新版包重新安装。清理工具会迁移旧字幕设置和 `GakuStage.ExternalStage/` 中的外部舞台。若曾手动将个人文件存进旧 `GakuStage.Assets/` 或 `GakuStage.UI/`，请在确认前移出这些文件。
+
+自由视角需要提供对应接口的 GakuActors。GakuBurstBridge 提供服装与发束物理联动。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。
 
 ## 舞台控制台
 
@@ -38,11 +43,19 @@ GakuLoader/plugins/
 - **镜头**可使用原 Live 预设镜头及景深，支持镜头倍率、画幅黑边和原背景碰撞隔离。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
 
+## v1.2.5 更新
+
+- 将面板、舞台、外部舞台和音源索引归入 `plugins/GakuStage/`。字幕设置保存在 `GakuLoader/Configs/gakustage/`。旧版用户可用随发布提供的清理工具迁移设置和自定义舞台。
+- 全量资源合并成一套两卷，包含原补充内容，并移除旧歌曲资源包和停用音轨引用的歌曲依赖。
+
+- 内置 Live 自动匹配演唱版本。缺少歌曲缓存时下载原始 Octo 音源，校验后写入游戏缓存，由 Unity 播放。已有缓存直接复用。
+- 更新摄影歌词的初始样式，原文和中文均为 42 号字、全宽居中，中文译文默认字间距为 2。样式面板支持字间距、行间距和投影垂直偏移。
+
 ## v1.2.3 更新
 
 - 《我要说了哦。》的原舞台入口使用修复后的换人演出，2 号位接续原生动作，四段镜头保留原生身高校正。
 - 2 号位可在「人物表现微调」启用特殊掉落道具，并按资源代号切换四套模型。
-- 摄影歌词支持分别调整原文和中文样式，包括投影和描边。
+- 摄影歌词支持分别调整原文和中文样式，包括投影和描边。选中垂直位置后，可用上下移按钮或方向键按 0.5 个百分点微调。
 
 ## v1.2.0 更新
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "StagePaths.hpp"
 
 namespace GakuStage {
 class NativeStageDownload {
@@ -38,7 +39,10 @@ public:
         if (process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT) return false;
         if (process) CloseHandle(process);
         process = nullptr;
-        const auto config = assets.parent_path() / L"GakuStage.Downloader.json";
+        const auto root = assets.parent_path();
+        const auto plugins = root.filename() == L"GakuStage" ? root.parent_path() : root;
+        const auto config = InstalledStagePath(StageConfigDirectory(plugins) / L"Downloader.json",
+            plugins / L"GakuStage.Downloader.json");
         GakuMotion::jsonlite::Value settings;
         if (!ReadJson(config, settings)) return false;
         const auto path = [&settings](const char* key) {

@@ -7,7 +7,7 @@
 
 namespace GakuStage {
 class ExternalPackages {
-    std::filesystem::path directory, legacyDirectory;
+    std::filesystem::path directory, previousDirectory, legacyDirectory;
     GakuFileDialogService dialog{};
     uint64_t ticket = 0;
     std::string selection;
@@ -46,7 +46,8 @@ public:
     }
 
     void Init(const std::wstring& plugins, const GakuHostApi& host) {
-        directory = std::filesystem::path(plugins) / L"GakuStage.ExternalStage";
+        directory = std::filesystem::path(plugins) / L"GakuStage/ExternalStage";
+        previousDirectory = std::filesystem::path(plugins) / L"GakuStage.ExternalStage";
         legacyDirectory = std::filesystem::path(plugins) / L"GakuMotion.ExternalStage";
         if (host.queryService) host.queryService(host.hostContext, GAKU_SERVICE_FILE_DIALOG,
             GAKU_SERVICE_VERSION, sizeof(dialog), &dialog);
@@ -54,7 +55,7 @@ public:
 
     std::string Snapshot() const {
         std::set<std::string> files;
-        for (const auto& root : {directory, legacyDirectory}) {
+        for (const auto& root : {directory, previousDirectory, legacyDirectory}) {
             std::error_code error;
             for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
                 if (Supported(it->path())) files.insert(Utf8(it->path().filename()));
@@ -73,7 +74,8 @@ public:
     bool Select(const std::string& name) {
         const auto file = std::filesystem::path(std::u8string(name.begin(), name.end()));
         if (!name.empty() && (file != file.filename() || file.has_root_path() ||
-            (!Supported(directory / file) && !Supported(legacyDirectory / file)))) return false;
+            (!Supported(directory / file) && !Supported(previousDirectory / file) &&
+             !Supported(legacyDirectory / file)))) return false;
         selection = name;
         return true;
     }

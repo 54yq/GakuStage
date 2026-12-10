@@ -702,21 +702,22 @@ struct LiveBundleMountRunner {
         return opHandle != nullptr;
     }
 
-    bool DependencyAlreadyLoaded(UnityIl2CppBridge& il, const std::string& path) {
-        if (!il.mFindResources || !il.mObjectGetName) return false;
+    void* FindLoadedBundle(UnityIl2CppBridge& il, const std::string& path) {
+        if (!il.mFindResources || !il.mObjectGetName) return nullptr;
         auto type = il.typeGetObject(il.classGetType(il.cAssetBundle));
-        if (!type) return false;
+        if (!type) return nullptr;
         void* args[]{type};
         void* bundles = il.Invoke(il.mFindResources, nullptr, args);
-        if (!bundles) return false;
+        if (!bundles) return nullptr;
         void* pin = il.gcNew(bundles, true);
-        if (!pin) return false;
+        if (!pin) return nullptr;
         const auto name = std::filesystem::path(std::u8string(path.begin(), path.end())).stem().wstring();
         auto** items = reinterpret_cast<void**>(static_cast<char*>(bundles) + 32);
         const auto count = il.arrayLength(bundles);
-        bool found = false;
+        void* found = nullptr;
         for (uintptr_t index = 0; index < count && !found; ++index) {
-            found = items[index] && ReadString(il.Invoke(il.mObjectGetName, items[index])) == name;
+            if (items[index] && ReadString(il.Invoke(il.mObjectGetName, items[index])) == name)
+                found = items[index];
         }
         FreeHandle(il, pin);
         return found;
@@ -764,7 +765,11 @@ struct LiveBundleMountRunner {
         auto index = bundlePath;
         index += L".octo.tsv";
         std::ifstream input(index);
-        const auto gameRoot = bundlePath.parent_path().parent_path().parent_path().parent_path();
+        const auto assets = bundlePath.parent_path();
+        const auto dataRoot = assets.parent_path();
+        const auto plugins = assets.filename() == L"Assets" && dataRoot.filename() == L"GakuStage"
+            ? dataRoot.parent_path() : dataRoot;
+        const auto gameRoot = plugins.parent_path().parent_path();
         const auto cache = gameRoot / L"octo" / L"v1" / L"400";
         for (std::string line; std::getline(input, line);) {
             std::string name, relative, hash, extra;
@@ -788,7 +793,8 @@ struct LiveBundleMountRunner {
         }
     }
 
-    bool OpenMaskedBundle(UnityIl2CppBridge& il, const std::string& path, std::string_view assetName) {
+    bool OpenMaskedBundle(UnityIl2CppBridge& il, const std::string& path, std::string_view assetName,
+                          void** immediateBundle = nullptr) {
         if (!il.arrayNew || !il.cByte || !il.mLoadFromMemoryAsync || assetName.empty()) return false;
         const auto file = std::filesystem::path(std::u8string(path.begin(), path.end()));
         std::ifstream stream(file, std::ios::binary | std::ios::ate);
@@ -812,17 +818,21 @@ struct LiveBundleMountRunner {
             for (size_t i = 0; i < 256; ++i) data[i] ^= mask[i % mask.size()] ^ seed;
             if (!std::memcmp(data, "UnityFS", 7)) {
                 void* args[]{bytes};
-                if (auto* request = il.Invoke(il.mLoadFromMemoryAsync, nullptr, args))
+                if (immediateBundle) {
+                    auto* load = il.FindMethodWithParams(il.cAssetBundle, "LoadFromMemory", 1, "Byte[]");
+                    *immediateBundle = il.Invoke(load, nullptr, args);
+                } else if (auto* request = il.Invoke(il.mLoadFromMemoryAsync, nullptr, args)) {
                     opHandle = il.gcNew(request, false);
+                }
             }
         }
         if (!opHandle) FreeHandle(il, cachedMemoryHandle);
-        return opHandle != nullptr;
+        return immediateBundle ? *immediateBundle != nullptr : opHandle != nullptr;
     }
 
     bool OpenNextBundle(UnityIl2CppBridge& il) {
         while (nextDependency + 1 < dependencies.size() &&
-            DependencyAlreadyLoaded(il, dependencies[nextDependency])) {
+            FindLoadedBundle(il, dependencies[nextDependency])) {
             ++nextDependency;
         }
         openingDependency = nextDependency + 1 < dependencies.size();

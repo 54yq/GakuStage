@@ -14,10 +14,12 @@ class PhotographyLighting {
     void* setEnabled = nullptr;
     void* setTexture = nullptr;
     bool isolated = false;
+    size_t enabledAfterIsolation{};
 
 public:
     template<class Visitor>
-    static bool VisitSceneComponents(UnityIl2CppBridge& il, void* klass, int scene, Visitor visit) {
+    static bool VisitSceneComponents(UnityIl2CppBridge& il, void* klass, int scene, Visitor visit,
+                                     int additionalScene = 0) {
         if (!klass || !scene) return false;
         bool inactive = true;
         void* args[]{il.typeGetObject(il.classGetType(klass)), &inactive};
@@ -28,7 +30,9 @@ public:
         for (uintptr_t i = 0, count = il.arrayLength(array); i < count; ++i) {
             auto* component = objects[i];
             auto* go = component ? il.Invoke(il.mComponentGetGo, component) : nullptr;
-            if (go && il.ReadSceneHandle(go) == scene) visit(component, go);
+            if (!go) continue;
+            const auto owner = il.ReadSceneHandle(go);
+            if (owner == scene || (additionalScene && owner == additionalScene)) visit(component, go);
         }
         il.gcFree(pin);
         return true;
@@ -94,9 +98,12 @@ public:
         entries.clear();
         textures.clear();
         isolated = false;
+        enabledAfterIsolation = 0;
     }
 
     bool HasTargets() const { return !entries.empty() || !textures.empty(); }
+    size_t ComponentCount() const { return entries.size(); }
+    size_t EnabledAfterIsolation() const { return enabledAfterIsolation; }
 
     bool BindBackgroundColliders(UnityIl2CppBridge& il, int scene) {
         Reset(il);
@@ -115,7 +122,7 @@ public:
     }
 
     bool Bind(UnityIl2CppBridge& il, int scene, bool meni, GakuLogService* log,
-              bool originalBackground = false) {
+              bool originalBackground = false, int additionalScene = 0) {
         Reset(il);
         auto* behaviour = il.FindClass("UnityEngine", "Behaviour");
         if (!behaviour) return false;
@@ -137,14 +144,15 @@ public:
             const bool volume = std::string_view(name.second) == "Volume";
             scanned |= VisitSceneComponents(il, il.FindClass(name.first, name.second), scene, [&](void* component, void* go) {
                 if (originalBackground && volume) {
-                    // The same background can contain portrait ToonLight and post-processing volumes.
-                    if (!il.mObjectGetName || LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, go)) !=
-                        L"Global Light Probe") return;
+                    if (!il.mObjectGetName) return;
+                    const auto objectName = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, go));
+                    // ToonLight volumes belong to the outgoing photo venue. Its unrelated camera effects are separate.
+                    if (objectName != L"Global Light Probe" && !objectName.starts_with(L"ToonLight_")) return;
                 }
                 if (!seen.insert(component).second) return;
                 if (void* handle = il.gcNew(component, false))
                     entries.push_back({handle, il.ReadBool(getEnabled, component)});
-            });
+            }, additionalScene);
         }
         if (meni) BindMeniMaterials(il, scene);
         if (log && log->write) {
@@ -157,6 +165,7 @@ public:
 
     void Apply(UnityIl2CppBridge& il, bool preservePhotography, bool checkTimeline = false) {
         if (isolated == preservePhotography && !(isolated && checkTimeline)) return;
+        enabledAfterIsolation = 0;
         for (auto& entry : entries) {
             auto* component = il.gcTarget(entry.handle);
             if (!component) continue;
@@ -166,6 +175,7 @@ public:
             if (desired != current) {
                 void* args[]{&desired};
                 il.InvokeSetter(setEnabled, component, args);
+                if (preservePhotography && il.ReadBool(getEnabled, component)) ++enabledAfterIsolation;
             }
         }
         if (isolated != preservePhotography) {

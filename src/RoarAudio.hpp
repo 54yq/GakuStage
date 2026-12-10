@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include "NativeStageAudioSource.hpp"
 
 namespace GakuStage {
 class RoarAudio {
@@ -22,14 +23,19 @@ class RoarAudio {
     uint64_t firstFrame = 0;
     float gain = 1.f;
     bool running = false;
+    NativeStageAudioSource native;
+    double nativeTime = 0;
 
 public:
     ~RoarAudio() { Reset(); }
 
-    bool Ready() const { return voice != nullptr; }
-    bool Running() const { return running; }
+    bool Native() const { return native.Ready(); }
+    bool Ready() const { return voice != nullptr || native.Ready(); }
+    bool Running() const { return native.Ready() ? native.Running() : running; }
 
     void Swap(RoarAudio& other) noexcept {
+        std::swap(native, other.native);
+        std::swap(nativeTime, other.nativeTime);
         engine.Swap(other.engine);
         std::swap(master, other.master);
         std::swap(voice, other.voice);
@@ -41,6 +47,8 @@ public:
     }
 
     void Reset() {
+        native.Reset();
+        nativeTime = 0;
         if (voice) voice->DestroyVoice();
         if (master) master->DestroyVoice();
         voice = nullptr;
@@ -96,8 +104,26 @@ public:
         return false;
     }
 
+    bool OpenNative(UnityIl2CppBridge& il, void* bundle, bool owned, const std::string& resource,
+                    double start, double trim, double duration, float gain) {
+        Reset();
+        if (native.Open(il, bundle, owned, resource, start, trim, duration, gain)) {
+            native.Volume(1.f);
+            return true;
+        }
+        native.Reset();
+        return false;
+    }
+
+    void SetTimelineTime(double seconds) { nativeTime = seconds; }
+
     bool Seek(double seconds) {
-        if (!engine || !std::isfinite(seconds)) return false;
+        if (!std::isfinite(seconds)) return false;
+        if (native.Ready()) {
+            nativeTime = seconds;
+            return native.Seek(seconds);
+        }
+        if (!engine) return false;
         const auto frames = pcm.size() / format.nBlockAlign;
         firstFrame = static_cast<uint64_t>(std::clamp(seconds * format.nSamplesPerSec, 0.0, double(frames)));
         if (voice) voice->DestroyVoice();
@@ -116,6 +142,7 @@ public:
     }
 
     bool Playing(bool play) {
+        if (native.Ready()) return native.Playing(play, nativeTime);
         if (!voice) return false;
         if (running == play) return true;
         if (FAILED(play ? voice->Start() : voice->Stop())) return false;
@@ -124,18 +151,25 @@ public:
     }
 
     double Position() const {
+        if (native.Ready()) return native.Position();
         XAUDIO2_VOICE_STATE state{};
         voice->GetState(&state);
         return double(firstFrame + state.SamplesPlayed) / format.nSamplesPerSec;
     }
 
     bool HasBuffer() const {
+        if (native.Ready()) return false;
         XAUDIO2_VOICE_STATE state{};
         voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
         return state.BuffersQueued != 0;
     }
 
     void Volume(float value) {
+        if (native.Ready()) {
+            if (gain != value) native.Volume(value);
+            gain = value;
+            return;
+        }
         if (!voice || gain == value) return;
         gain = value;
         voice->SetVolume(gain);

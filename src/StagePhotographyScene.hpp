@@ -27,6 +27,7 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
     if (activeName != L"Photography" && !activeName.starts_with(L"env_3d_")) return input;
 
     int environment = 0;
+    bool multipleEnvironments = false;
     const int count = il.ReadValue<int>(il.mSceneCount, nullptr);
     for (int i = 0; i < count; ++i) {
         void* args[]{&i};
@@ -38,11 +39,12 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
             input.ownerScene = scene;
         } else if (name.starts_with(L"env_3d_")) {
             if (scene == active) input.backgroundScene = scene;
-            environment = environment ? -1 : scene;
+            if (environment) multipleEnvironments = true;
+            else environment = scene;
         }
     }
     if (!input.ownerScene) return {};
-    if (active == input.ownerScene && environment > 0) input.backgroundScene = environment;
+    if (active == input.ownerScene && !multipleEnvironments) input.backgroundScene = environment;
     input.photography = true;
     input.session = static_cast<uint32_t>(input.ownerScene);
     if (!findActor) return input;
