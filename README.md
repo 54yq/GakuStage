@@ -11,6 +11,8 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 3. 将 GakuStage-v1.3.7-minimal.zip 解压到同一目录并覆盖同名文件。极简包包含插件、面板、外部舞台示例和本次更新所需的资源补丁。[GakuStage v1.3.7](https://github.com/54yq/GakuStage/releases/tag/v1.3.7)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
+如需载入额外人物，可同时安装 [GakuActors](https://github.com/54yq/GakuActors)。在摄影模式中通过 GakuActors 载入人物后，可在 GakuStage 的「绑定摄影角色」中将其分配到演出角色位。
+
 从旧布局升级的用户请先按下方说明迁移。全量资源提供演出时间轴、配置和封面。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
 
 ```text
