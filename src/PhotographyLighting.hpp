@@ -121,8 +121,10 @@ public:
         return HasTargets();
     }
 
+    enum class Scope { Imported, OriginalEnvironment, OriginalActors };
+
     bool Bind(UnityIl2CppBridge& il, int scene, bool meni, GakuLogService* log,
-              bool originalBackground = false, int additionalScene = 0) {
+              Scope scope = Scope::Imported, int additionalScene = 0) {
         Reset(il);
         auto* behaviour = il.FindClass("UnityEngine", "Behaviour");
         if (!behaviour) return false;
@@ -142,12 +144,13 @@ public:
                                 std::pair{"Campus.Live.Equipment.Environment", "LiveLightComponent"},
                                 std::pair{"VLB", "VolumetricLightBeamSD"}}) {
             const bool volume = std::string_view(name.second) == "Volume";
+            if (scope == Scope::OriginalActors && !volume) continue;
             scanned |= VisitSceneComponents(il, il.FindClass(name.first, name.second), scene, [&](void* component, void* go) {
-                if (originalBackground && volume) {
+                if (scope != Scope::Imported && volume) {
                     if (!il.mObjectGetName) return;
                     const auto objectName = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, go));
-                    // ToonLight volumes belong to the outgoing photo venue. Its unrelated camera effects are separate.
-                    if (objectName != L"Global Light Probe" && !objectName.starts_with(L"ToonLight_")) return;
+                    if (scope == Scope::OriginalActors ? !objectName.starts_with(L"ToonLight_") :
+                        objectName != L"Global Light Probe") return;
                 }
                 if (!seen.insert(component).second) return;
                 if (void* handle = il.gcNew(component, false))
@@ -157,7 +160,8 @@ public:
         if (meni) BindMeniMaterials(il, scene);
         if (log && log->write) {
             const auto message = "[GakuStage] Photography lighting scan: scene=" + std::to_string(scene) +
-                (originalBackground ? " source=original" : " source=imported") + " components=" + std::to_string(entries.size()) + " meniMaterials=" + std::to_string(textures.size());
+                (scope == Scope::OriginalActors ? " source=original-actors" :
+                    scope == Scope::OriginalEnvironment ? " source=original" : " source=imported") + " components=" + std::to_string(entries.size()) + " meniMaterials=" + std::to_string(textures.size());
             log->write(log->context, scanned ? GAKU_LOG_INFO : GAKU_LOG_WARNING, message.c_str());
         }
         return scanned || !textures.empty();

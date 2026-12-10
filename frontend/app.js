@@ -128,8 +128,10 @@ function applyMountStatus(snapshot) {
 }
 
 async function settledStatus(snapshot) {
-  const deadline = Date.now() + 15000
+  let deadline = Date.now() + 15000
   while (snapshot.mountStatus === 2 && Date.now() < deadline) {
+    if (snapshot.downloadPercent >= 0) deadline = Date.now() + 15000
+    if (snapshot.downloadPercent >= 0 || lastStatus?.downloadPercent >= 0) applyMountStatus(snapshot)
     await new Promise(resolve => window.setTimeout(resolve, 300))
     snapshot = await requestStage('stage.status')
   }
@@ -148,6 +150,12 @@ export async function changeStage(method, params = {}, beforeMount) {
   if (lastStatus) applyMountStatus(lastStatus)
   renderStages()
   try {
+    if (method === 'stage.mountNative') {
+      await Promise.race([
+        new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        new Promise(resolve => window.setTimeout(resolve, 50)),
+      ])
+    }
     if (beforeMount) await beforeMount()
     const result = await settledStatus(await requestStage(method, params))
     applyMountStatus(result)
@@ -267,7 +275,7 @@ function renderStages() {
     todBadge.textContent = item.timeOfDay || '舞台'
     const stateBadge = document.createElement('span')
     stateBadge.className = isMounted ? 'mini-tag mounted' : prepared ? 'mini-tag ready' : 'mini-tag'
-    stateBadge.textContent = item.referenceOnly ? '待核对版本' : isMounted ? '已接入' : prepared ? '已就绪' : '需下载'
+    stateBadge.textContent = item.referenceOnly ? '待核对版本' : isMounted ? '已接入' : prepared ? '已就绪' : !available ? (availabilityError ? '状态未确认' : '读取中') : '需下载'
     badges.append(todBadge, stateBadge)
 
     const fg = document.createElement('div')
@@ -322,7 +330,7 @@ function renderStages() {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = isMounted ? 'btn btn-mount mounted' : 'btn btn-mount'
-    button.textContent = isPending ? (isMounted ? '正在卸载…' : '接入当前摄影')
+    button.textContent = isPending ? (isMounted ? '正在卸载…' : '正在检查资源…')
       : isMounted ? '卸载并还原原背景'
       : progress
       ? (progress.total ? `正在准备 ${progress.done}/${progress.total}` : '正在准备…')
@@ -448,17 +456,21 @@ function loadAvailability() {
   if (!webview || availabilityRequest) return
   availabilityError = false
   availabilityRequest = (async () => {
-    for (let attempt = 0; attempt < 3; ++attempt) {
+    const timeouts = [1200, 2500, 5000]
+    for (const [attempt, timeout] of timeouts.entries()) {
       try {
-        const result = await requestStage('stage.native.available', {}, 1200)
-        if (!Array.isArray(result.ids)) throw new Error('Stage DLL 返回的舞台状态无效。')
+        const result = await requestStage('stage.native.available', {}, timeout)
+        if (!Array.isArray(result.ids)) throw new Error('无法读取已安装舞台')
         available = new Set(result.ids)
+        libraryFeedback('')
         return
       } catch (error) {
-        if (attempt === 2) {
+        if (attempt === timeouts.length - 1) {
           availabilityError = true
-          libraryFeedback(error.message + '。可以点击重新读取。')
+          libraryFeedback(error.message.replace(/[。.!！]+$/, '') + '。可以点击重新读取。')
+          return
         }
+        await new Promise(resolve => window.setTimeout(resolve, 250))
       }
     }
   })().finally(() => {

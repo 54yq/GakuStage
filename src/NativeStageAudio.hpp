@@ -3,7 +3,7 @@
 #include "RoarAudio.hpp"
 #include "StagePaths.hpp"
 #include "../include/GkJsonLite.hpp"
-#include "NativeAudioDownload.hpp"
+#include "NativeOctoDownload.hpp"
 
 namespace GakuStage {
 class NativeStageAudio {
@@ -20,10 +20,12 @@ class NativeStageAudio {
     }
 
 public:
-    static NativeAudioDownload::Ticket Download(NativeAudioDownload& downloader,
+    static NativeOctoDownload::Ticket Download(UnityIl2CppBridge& il,
         const std::filesystem::path& plugins, const std::string& stage, std::string_view version) {
-        return downloader.Start(plugins.parent_path().parent_path() / L"octo" / L"v1" / L"400",
-                                Recipe(plugins, stage, version));
+        const auto resource = Recipe(plugins, stage, version).StringPath("resource", "");
+        if (!resource.starts_with("sud_music_live_") ||
+            resource.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return {};
+        return NativeOctoDownload::Start(il, {resource + ".bundle"}, true);
     }
 
     static bool HasSource(const std::filesystem::path& plugins, const std::string& stage, std::string_view version) {

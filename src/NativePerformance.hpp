@@ -2764,29 +2764,28 @@ public:
 
     size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }
 
-    void TickActorVisibility(UnityIl2CppBridge& il, bool photography) {
-        const bool hideUnbound = photography && ActorsActive();
+    void TickActorVisibility(UnityIl2CppBridge& il, bool enabled) {
+        const bool hideUnbound = enabled && ActorsActive();
         const auto cast = bindingValid ? bound : std::array<int, nativeActorSlots>{};
         const auto isBound = [&](int actor) {
             return std::find(cast.begin(), cast.end(), actor) != cast.end();
         };
-        std::erase_if(hiddenActorRenderers, [&](const HiddenActorRenderer& entry) {
-            auto* renderer = il.gcTarget(entry.handle);
-            if (renderer && hideUnbound && !isBound(entry.actor) &&
-                std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == entry.actor; })) {
-                bool hidden = !entry.original;
-                void* args[]{&hidden};
-                il.InvokeSetter(entry.setter, renderer, args);
-                return false;
-            }
-            if (renderer) {
-                bool original = entry.original;
-                void* args[]{&original};
-                il.InvokeSetter(entry.setter, renderer, args);
-            }
-            il.gcFree(entry.handle);
-            return true;
-        });
+        const auto restore = [&](bool keepUnbound) {
+            std::erase_if(hiddenActorRenderers, [&](const HiddenActorRenderer& entry) {
+                auto* renderer = il.gcTarget(entry.handle);
+                if (renderer && keepUnbound && !isBound(entry.actor) &&
+                    std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == entry.actor; }))
+                    return false;
+                if (renderer) {
+                    bool original = entry.original;
+                    void* args[]{&original};
+                    il.InvokeSetter(entry.setter, renderer, args);
+                }
+                il.gcFree(entry.handle);
+                return true;
+            });
+        };
+        restore(hideUnbound);
         if (!hideUnbound) {
             nextActorVisibilityScan = 0;
             return;
@@ -2795,26 +2794,61 @@ public:
         if (cast == visibilityCast && now < nextActorVisibilityScan) return;
         visibilityCast = cast;
         nextActorVisibilityScan = now + 150;
-        if (!il.cRenderer) return;
+        if (!il.cRenderer) {
+            restore(false);
+            return;
+        }
         auto* component = il.FindClass("UnityEngine", "Component");
+        auto* object = il.FindClass("UnityEngine", "GameObject");
+        auto* active = object ? il.classGetMethod(object, "get_activeInHierarchy", 0) : nullptr;
         auto* find = il.FindMethodWithParams(component, "GetComponentsInChildren", 2, "System.Type", "Boolean");
         auto* rendererType = il.typeGetObject(il.classGetType(il.cRenderer));
-        if (!find || !rendererType) return;
-
-        // Match Motion's renderer mask: prefer forceRenderingOff and support
-        // games exposing only Renderer.enabled. Leave the actor hierarchy active.
         auto* getForce = il.classGetMethod(il.cRenderer, "get_forceRenderingOff", 0);
         auto* setForce = il.classGetMethod(il.cRenderer, "set_forceRenderingOff", 1);
         const bool hasForce = getForce && setForce;
         auto* getter = hasForce ? getForce : il.mRendererGetEnabled;
         auto* setter = hasForce ? setForce : il.mRendererSetEnabled;
-        if (!getter || !setter) return;
-        bool includeInactive = true;
-        void* findArgs[]{rendererType, &includeInactive};
+        if (!active || !find || !rendererType || !getter || !setter || !il.mRendererGetEnabled) {
+            restore(false);
+            return;
+        }
+        const auto findRenderers = [&](const Actor& actor, bool includeInactive) {
+            auto* root = actor.root ? il.gcTarget(actor.root) : nullptr;
+            void* args[]{rendererType, &includeInactive};
+            return root ? il.Invoke(find, root, args) : nullptr;
+        };
+        const bool visibleCast = std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) {
+            if (!isBound(actor.id)) return false;
+            auto* array = findRenderers(actor, false);
+            auto* pin = array ? il.gcNew(array, true) : nullptr;
+            if (!pin) return false;
+            auto** items = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+            bool visible = false;
+            for (uintptr_t i = 0, count = il.arrayLength(array); i < count && !visible; ++i) {
+                auto* renderer = items[i];
+                if (!renderer || !il.ReadBool(il.mRendererGetEnabled, renderer) ||
+                    (getForce && il.ReadBool(getForce, renderer))) continue;
+                auto* owner = il.Invoke(il.mComponentGetGo, renderer);
+                visible = owner && il.ReadBool(active, owner);
+            }
+            il.gcFree(pin);
+            return visible;
+        });
+        if (!visibleCast) {
+            restore(false);
+            return;
+        }
+        for (const auto& entry : hiddenActorRenderers) {
+            if (auto* renderer = il.gcTarget(entry.handle)) {
+                bool hidden = !entry.original;
+                void* args[]{&hidden};
+                il.InvokeSetter(entry.setter, renderer, args);
+            }
+        }
+        // Prefer the renderer mask so the actor hierarchy and animation remain active.
         for (const auto& actor : actors) {
-            if (isBound(actor.id) || !actor.root) continue;
-            auto* root = il.gcTarget(actor.root);
-            auto* array = root ? il.Invoke(find, root, findArgs) : nullptr;
+            if (isBound(actor.id)) continue;
+            auto* array = findRenderers(actor, true);
             auto* pin = array ? il.gcNew(array, true) : nullptr;
             if (!pin) continue;
             auto** renderers = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
@@ -3322,6 +3356,19 @@ public:
         return true;
     }
 
+    bool DiscoverFocusVolumes(UnityIl2CppBridge& il) {
+        const auto now = GetTickCount64();
+        if (!focusVolumeClass || now < nextFocusVolumeProbe) return false;
+        nextFocusVolumeProbe = now + 500;
+        Visit(il, focusVolumeClass, focusVolumeScene, [&](void* component, void*) {
+            focusVolume.Add(il, component);
+        }, true);
+        Visit(il, focusVolume.ControllerClass(), focusVolumeScene, [&](void* controller, void*) {
+            focusVolume.AddControllerVolumes(il, controller);
+        }, true);
+        return true;
+    }
+
     void ReleaseCamera(UnityIl2CppBridge& il) {
         ReleaseNativeHeightBinding(il);
         nativeHeightSource = "none";
@@ -3339,8 +3386,11 @@ public:
         }
         observingWrites = false;
         cameraBridge = nullptr;
-        focusVolume.RestoreStageDepth(il);
         focusVolume.Restore(il);
+        // The photography camera can see the imported timeline's volume layer too.
+        // Only the Stage output should get the imported depth of field.
+        if (DiscoverFocusVolumes(il) || stageOutput.Visible())
+            focusVolume.SuppressStageDepth(il);
         letterbox.Clear(il);
         presentationFit.Clear(il);
         textureLetterbox = false;
@@ -4681,15 +4731,7 @@ public:
             auto* controls = needsOverlay ? PhotographyControlsGroup(il, ownerScene) : nullptr;
             letterbox.Update(il, controls, needsOverlay, barHeight);
             usePresetDepth = useLiveDepth;
-            if (focusVolumeClass && GetTickCount64() >= nextFocusVolumeProbe) {
-                nextFocusVolumeProbe = GetTickCount64() + 500;
-                Visit(il, focusVolumeClass, focusVolumeScene, [&](void* component, void*) {
-                    focusVolume.Add(il, component);
-                }, true);
-                Visit(il, focusVolume.ControllerClass(), focusVolumeScene, [&](void* controller, void*) {
-                    focusVolume.AddControllerVolumes(il, controller);
-                }, true);
-            }
+            DiscoverFocusVolumes(il);
             lightingProbe.SetBokehBudget(useLiveDepth && budgetBokeh && firstSongBokeh &&
                 cameraShot >= 0 && shots[cameraShot].start >= 50. && shots[cameraShot].start < 55.);
             UpdateDepth(il, il.ReadValue<int>(faceProbeFrame, nullptr, -1), false);

@@ -9,23 +9,31 @@ def main():
     parser.add_argument("dll", type=Path)
     parser.add_argument("ui", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--asset", action="append", type=Path, default=[],
+                        help="Include a file in GakuStage/Assets, replacing any old copy.")
     args = parser.parse_args()
+    replacements = {f"GakuStage/Assets/{path.name}": path for path in args.asset}
+    if len(replacements) != len(args.asset):
+        parser.error("asset filenames must be unique")
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
     locations = {"GakuStage.Assets/": "GakuStage/Assets/",
                  "GakuStage.ExternalStage/": "GakuStage/ExternalStage/",
                  "GakuStage.UI/": "GakuStage/UI/"}
     with ZipFile(args.previous) as previous, ZipFile(args.output, "w", ZIP_DEFLATED, compresslevel=4) as out:
         for name in previous.namelist():
-            if name in {"GakuStage.dll", "GakuStage.NativeAudio.json", "GakuStage.AudioCache.example.json"} or name.startswith("GakuStage.UI/assets/"):
+            target = name if name.startswith("GakuStage/") else next(
+                (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
+            if (not target or target in replacements
+                    or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
+                    or target.startswith("GakuStage/UI/assets/")):
                 continue
-            if name.startswith("GakuStage.UI/") and (args.ui / name.removeprefix("GakuStage.UI/")).is_file():
+            if target.startswith("GakuStage/UI/") and (args.ui / target.removeprefix("GakuStage/UI/")).is_file():
                 continue
-            for old, new in locations.items():
-                if name.startswith(old):
-                    out.writestr(new + name.removeprefix(old), previous.read(name))
-                    break
+            out.writestr(target, previous.read(name))
         out.write(args.dll, "GakuStage.dll")
         out.write(index, "GakuStage/NativeAudio.json")
+        for target, path in replacements.items():
+            out.write(path, target)
         for path in sorted(args.ui.rglob("*")):
             if path.is_file():
                 out.write(path, "GakuStage/UI/" + path.relative_to(args.ui).as_posix())

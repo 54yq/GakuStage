@@ -1,6 +1,15 @@
 #pragma once
 
+#include "../include/GkJsonLite.hpp"
+#include <windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <vector>
 #include <future>
 #include <map>
 #include <memory>
@@ -27,7 +36,7 @@ class NativeAudioDownload {
         return true;
     }
 
-    static bool Fetch(const std::filesystem::path& target, std::string object, unsigned size, std::string md5) {
+    static bool Fetch(const std::filesystem::path& target, std::string object, unsigned size, std::string md5, const std::shared_ptr<std::atomic_uint>& bytes) {
         HttpHandle session(WinHttpOpen(L"GakuStage/1.2.4", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0), WinHttpCloseHandle);
         if (!session || !WinHttpSetTimeouts(session.get(), 4000, 5000, 5000, 5000)) return false;
@@ -55,6 +64,7 @@ class NativeAudioDownload {
             if (!WinHttpReadData(request.get(), data.data() + used, std::min<DWORD>(65536, size - used), &read) ||
                 !read) return false;
             used += read;
+            if (bytes) bytes->store(used, std::memory_order_relaxed);
         }
         unsigned char extra = 0;
         DWORD read = 0;
@@ -86,14 +96,18 @@ public:
         const auto* locations = recipe.Find("locations");
         if (!locations || !locations->IsArray() || locations->arrayItems.empty()) return {};
         const auto& entry = locations->arrayItems.front();
-        const auto relative = entry.StringPath("path", "");
+        return StartObject(folder, entry.StringPath("path", ""), entry.StringPath("object", ""),
+                           entry.IntPath("size", 0));
+    }
+
+    Ticket StartObject(const std::filesystem::path& folder, const std::string& relative,
+                       const std::string& object, int size,
+                       std::shared_ptr<std::atomic_uint> bytes = {}) {
         if (relative.empty() || relative.front() == '/' ||
             relative.find_first_not_of("0123456789abcdefABCDEF/") != std::string::npos) return {};
         const auto location = std::filesystem::path(relative);
         const auto md5 = location.filename().string();
-        const auto object = entry.StringPath("object", "");
-        const int size = entry.IntPath("size", 0);
-        if (size <= 0 || size > 64 * 1024 * 1024 || md5.size() != 32 ||
+        if (size <= 0 || size > 256 * 1024 * 1024 || md5.size() != 32 ||
             md5.find_first_not_of("0123456789abcdef") != std::string::npos || object.empty() || object.size() > 256 ||
             object.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-") != std::string::npos)
             return {};
@@ -102,8 +116,8 @@ public:
         if (const auto found = jobs.find(target); found != jobs.end()) return found->second;
         if (jobs.size() >= 8) return {};
         try {
-            auto request = std::async(std::launch::async, [target, object, size, md5] {
-                try { return Fetch(target, object, static_cast<unsigned>(size), md5); }
+            auto request = std::async(std::launch::async, [target, object, size, md5, bytes] {
+                try { return Fetch(target, object, static_cast<unsigned>(size), md5, bytes); }
                 catch (...) { return false; }
             }).share();
             jobs.emplace(target, request);

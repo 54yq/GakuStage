@@ -18,8 +18,11 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <optional>
+#include <ranges>
 #include <unordered_set>
 #include <vector>
+#include "NativeOctoDownload.hpp"
 
 namespace GakuStage {
 
@@ -277,7 +280,7 @@ struct UnityIl2CppBridge {
 };
 
 struct LiveBundleMountRunner {
-    enum class Step { Idle, OpeningBundle, LoadingScene, Active, UnloadingScene, Failed };
+    enum class Step { Idle, Downloading, OpeningBundle, LoadingScene, Active, UnloadingScene, Failed };
     Step step = Step::Idle;
     void* opHandle = nullptr;
     void* bundleHandle = nullptr;
@@ -290,6 +293,7 @@ struct LiveBundleMountRunner {
     bool usedFallbackOffset = false;
     std::vector<void*> hiddenRendererHandles;
     std::vector<void*> stageRendererHandles;
+    std::vector<void*> endPausedParticles;
     struct ShotVisibility { void* handle; void* setter; bool restore; };
     std::vector<ShotVisibility> shotHiddenRenderers;
     std::unordered_set<void*> shotHiddenObjects;
@@ -304,6 +308,25 @@ struct LiveBundleMountRunner {
     bool pendingOctoCache = false;
     struct CachedBundle { std::string path; bool masked; };
     std::unordered_map<std::string, CachedBundle> cachedBundles;
+    struct MissingBundle {
+        std::string name, relative, hash;
+        unsigned size;
+        bool masked;
+    };
+    std::filesystem::path gameOctoCache;
+    std::vector<MissingBundle> missingBundles;
+    NativeOctoDownload::Ticket downloadTicket;
+    size_t downloadIndex = 0;
+    uint64_t downloadTotal = 0;
+    uint64_t downloadCompleted = 0;
+    uint64_t downloadInFlight = 0;
+
+    int DownloadPercent() const {
+        if (step != Step::Downloading || wantUnmount || !pendingBundlePath.empty() || !downloadTotal)
+            return -1;
+        return static_cast<int>(100 * (downloadCompleted + downloadInFlight) / downloadTotal);
+    }
+
     void* cachedMemoryHandle = nullptr;
     bool openingCachedBundle = false;
     std::vector<std::string> dependencies;
@@ -761,7 +784,23 @@ struct LiveBundleMountRunner {
         return true;
     }
 
-    void ReadOctoCacheIndex(const std::filesystem::path& bundlePath) {
+    std::filesystem::path FindOctoFile(const std::string& relative, uintmax_t size,
+                                       const std::string& hash, bool masked) const {
+        const auto path = gameOctoCache / relative;
+        if (VerifyOctoFile(path, size, hash, masked)) return path;
+        const auto flat = gameOctoCache / (L"A" + path.filename().wstring());
+        if (VerifyOctoFile(flat, size, hash, masked)) return flat;
+        return {};
+    }
+
+    void ReadOctoCacheIndex(UnityIl2CppBridge& il, const std::filesystem::path& bundlePath) {
+        std::unordered_set<std::wstring> needed;
+        for (size_t i = 0; i < dependencies.size(); ++i) {
+            const auto& dependency = dependencies[i];
+            if (i + 1 < dependencies.size() && FindLoadedBundle(il, dependency)) continue;
+            const std::filesystem::path file(std::u8string(dependency.begin(), dependency.end()));
+            needed.insert(file.filename().wstring());
+        }
         auto index = bundlePath;
         index += L".octo.tsv";
         std::ifstream input(index);
@@ -770,7 +809,7 @@ struct LiveBundleMountRunner {
         const auto plugins = assets.filename() == L"Assets" && dataRoot.filename() == L"GakuStage"
             ? dataRoot.parent_path() : dataRoot;
         const auto gameRoot = plugins.parent_path().parent_path();
-        const auto cache = gameRoot / L"octo" / L"v1" / L"400";
+        gameOctoCache = gameRoot / L"octo" / L"v1" / L"400";
         for (std::string line; std::getline(input, line);) {
             std::string name, relative, hash, extra;
             uintmax_t size = 0;
@@ -786,10 +825,21 @@ struct LiveBundleMountRunner {
             const auto filename = std::filesystem::path(name);
             if (filename != filename.filename() || filename.extension() != L".bundle") continue;
             if (local && (relative.size() != 32 || relative.find('/') != std::string::npos)) continue;
-            const auto candidate = (local ? bundlePath.parent_path() / L"OctoRaw" / L"raw" : cache) / relative;
-            if (!VerifyOctoFile(candidate, size, hash, masked)) continue;
-            const auto path = candidate.u8string();
-            cachedBundles.emplace(name, CachedBundle{std::string(path.begin(), path.end()), masked});
+            if (!needed.contains(filename.wstring()) || cachedBundles.contains(name)) continue;
+            const auto candidate = local ? assets / L"OctoRaw" / L"raw" / relative
+                : FindOctoFile(relative, size, hash, masked);
+            if (local ? VerifyOctoFile(candidate, size, hash, masked) : !candidate.empty()) {
+                const auto path = candidate.u8string();
+                cachedBundles.emplace(name, CachedBundle{std::string(path.begin(), path.end()), masked});
+                continue;
+            }
+            std::error_code ec;
+            if (local || std::filesystem::is_regular_file(assets / filename, ec) ||
+                size == 0 || size > INT32_MAX ||
+                std::ranges::any_of(missingBundles, [&](const auto& item) { return item.name == name; }))
+                continue;
+            missingBundles.push_back({name, relative, hash, static_cast<unsigned>(size), masked});
+            downloadTotal += size;
         }
     }
 
@@ -867,7 +917,55 @@ struct LiveBundleMountRunner {
                                        sizeof(memory)) ? memory.PrivateUsage : 0;
     }
 
+    void PauseEndParticles(UnityIl2CppBridge& il) {
+        if (!mountedSceneHandle || !il.mFindObjectsOfType || !endPausedParticles.empty()) return;
+        auto* klass = il.FindClass("UnityEngine", "ParticleSystem");
+        if (!klass) return;
+        auto* pause = il.FindMethodWithParams(klass, "Pause", 1, "System.Boolean");
+        auto* playing = il.classGetMethod(klass, "get_isPlaying", 0);
+        auto* type = il.typeGetObject(il.classGetType(klass));
+        if (!pause || !playing || !type) return;
+        bool includeInactive = false;
+        void* args[]{type, &includeInactive};
+        auto* array = il.Invoke(il.mFindObjectsOfType, nullptr, args);
+        auto* pin = array ? il.gcNew(array, true) : nullptr;
+        if (!pin) return;
+        auto** particles = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+        bool includeChildren = false;
+        void* pauseArgs[]{&includeChildren};
+        for (size_t i = 0, count = il.arrayLength(array); i < count; ++i) {
+            auto* particle = particles[i];
+            auto* go = particle ? il.Invoke(il.mComponentGetGo, particle) : nullptr;
+            if (!go || il.ReadSceneHandle(go) != mountedSceneHandle || !il.ReadBool(playing, particle)) continue;
+            auto* handle = il.gcNew(particle, false);
+            if (!handle) continue;
+            if (il.InvokeSetter(pause, particle, pauseArgs)) endPausedParticles.push_back(handle);
+            else il.gcFree(handle);
+        }
+        il.gcFree(pin);
+    }
+
+    void ResumeEndParticles(UnityIl2CppBridge& il) {
+        if (endPausedParticles.empty()) return;
+        auto* klass = il.FindClass("UnityEngine", "ParticleSystem");
+        auto* play = il.FindMethodWithParams(klass, "Play", 1, "System.Boolean");
+        bool includeChildren = false;
+        void* args[]{&includeChildren};
+        for (auto* handle : endPausedParticles) {
+            auto* particle = il.gcTarget(handle);
+            if (play && particle) il.InvokeSetter(play, particle, args);
+            il.gcFree(handle);
+        }
+        endPausedParticles.clear();
+    }
+
+    void ReleaseEndParticles(UnityIl2CppBridge& il) {
+        for (auto* handle : endPausedParticles) il.gcFree(handle);
+        endPausedParticles.clear();
+    }
+
     void ReleaseBundle(UnityIl2CppBridge& il, GakuLogService* log) {
+        ReleaseEndParticles(il);
         const bool unloadAssets = !detachAssetsOnExit;
         const bool measure = log && log->write && (bundleHandle || !dependencyHandles.empty());
         const auto before = measure ? ProcessPrivateBytes() : 0;
@@ -882,6 +980,12 @@ struct LiveBundleMountRunner {
         }
         dependencies.clear();
         cachedBundles.clear();
+        missingBundles.clear();
+        downloadTicket = {};
+        downloadIndex = 0;
+        downloadTotal = 0;
+        downloadCompleted = 0;
+        downloadInFlight = 0;
         openingCachedBundle = false;
         nextDependency = 0;
         sceneName.clear();
@@ -985,6 +1089,44 @@ struct LiveBundleMountRunner {
             wantUnmount = false;
         }
 
+        if (step == Step::Downloading) {
+            auto& item = missingBundles[downloadIndex];
+            if (!downloadTicket) {
+                downloadTicket = NativeOctoDownload::Start(il, {item.name}, true);
+                if (downloadTicket)
+                    report(GAKU_LOG_INFO, ("[GakuStage] Game Octo downloading: " + item.name).c_str());
+            }
+            const auto outcome = NativeOctoDownload::Poll(il, downloadTicket);
+            if (!outcome) {
+                downloadInFlight = std::min<uint64_t>(item.size, NativeOctoDownload::DownloadedBytes(il, downloadTicket));
+                return 2;
+            }
+            const auto target = outcome.value_or(false) ? FindOctoFile(item.relative, item.size, item.hash, item.masked)
+                : std::filesystem::path{};
+            if (target.empty()) {
+                report(GAKU_LOG_WARNING, ("[GakuStage] Game Octo download unavailable or cache verification failed: " +
+                    item.name).c_str());
+                ReleaseBundle(il, log);
+                step = Step::Failed;
+                return -1;
+            }
+            const auto utf8 = target.u8string();
+            cachedBundles.insert_or_assign(item.name, CachedBundle{std::string(utf8.begin(), utf8.end()), item.masked});
+            downloadCompleted += item.size;
+            downloadInFlight = 0;
+            downloadTicket = {};
+            if (++downloadIndex < missingBundles.size()) return 2;
+            if (OpenNextBundle(il)) {
+                step = Step::OpeningBundle;
+                return 2;
+            }
+            report(GAKU_LOG_WARNING, ("[GakuStage] Bundle open could not start after download: " +
+                dependencies[nextDependency - 1]).c_str());
+            ReleaseBundle(il, log);
+            step = Step::Failed;
+            return -1;
+        }
+
         if (step == Step::Idle && !pendingBundlePath.empty()) {
             auto path = std::move(pendingBundlePath);
             pendingBundlePath.clear();
@@ -1006,10 +1148,21 @@ struct LiveBundleMountRunner {
             }
             dependencies.push_back(path);
             if (pendingOctoCache) {
-                ReadOctoCacheIndex(bundlePath);
+                ReadOctoCacheIndex(il, bundlePath);
                 if (!cachedBundles.empty())
                     report(GAKU_LOG_INFO, ("[GakuStage] Independently verified Octo bundles=" +
                         std::to_string(cachedBundles.size())).c_str());
+            }
+            if (!missingBundles.empty()) {
+                std::erase_if(missingBundles, [&](const auto& item) {
+                    if (!cachedBundles.contains(item.name)) return false;
+                    downloadTotal -= item.size;
+                    return true;
+                });
+            }
+            if (!missingBundles.empty()) {
+                step = Step::Downloading;
+                return 2;
             }
             if (OpenNextBundle(il)) {
                 step = Step::OpeningBundle;

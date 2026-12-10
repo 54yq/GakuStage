@@ -127,14 +127,17 @@ export function initSubtitleStyle(button, request) {
   dialog.setAttribute('aria-labelledby', 'stage-subtitle-dialog-title')
   dialog.innerHTML = `
     <div class="card-head">
-      <h2 id="stage-subtitle-dialog-title">设置歌词字体样式</h2>
+      <h2 id="stage-subtitle-dialog-title">设置歌词</h2>
       <button class="btn btn-outline btn-sm" type="button" data-close>关闭</button>
     </div>
     <form class="stage-subtitle-form">
-      <label class="switch-row muted">
-        <span class="switch"><input type="checkbox" name="chineseEnabled"><span class="switch-track"></span></span>
-        叠加中文译文
-      </label>
+      <div class="stage-subtitle-toggles">
+        <label class="switch-row muted">
+          <span class="switch"><input type="checkbox" name="chineseEnabled"><span class="switch-track"></span></span>
+          叠加中文译文
+        </label>
+        <button class="btn btn-outline btn-sm" type="button" data-keep-overlay aria-pressed="false">常驻叠加歌词</button>
+      </div>
     </form>
     <div class="stage-subtitle-actions">
       <span role="status"></span>
@@ -149,11 +152,13 @@ export function initSubtitleStyle(button, request) {
   const reset = dialog.querySelector('[data-reset]')
   const restoreDefaults = dialog.querySelector('[data-defaults]')
   const chineseEnabled = form.elements.chineseEnabled
+  const keepOverlay = form.querySelector('[data-keep-overlay]')
   const original = makeLine(form, '原文', defaults, '恢复原文初版样式')
   const chinese = makeLine(form, '中文译文', { ...defaults, y: 6, characterSpacing: 2 }, '恢复译文初版样式')
 
   function load(style) {
     chineseEnabled.checked = style.chineseEnabled ?? true
+    keepOverlay.setAttribute('aria-pressed', String(style.keepOverlay === true))
     original.load(style.original)
     chinese.load(style.chinese)
     chinese.group.disabled = !chineseEnabled.checked
@@ -170,7 +175,10 @@ export function initSubtitleStyle(button, request) {
   let timer
   let previewed = false
   const read = () => JSON.stringify({
-    chineseEnabled: chineseEnabled.checked, original: original.read(), chinese: chinese.read(),
+    chineseEnabled: chineseEnabled.checked,
+    keepOverlay: keepOverlay.getAttribute('aria-pressed') === 'true',
+    original: original.read(),
+    chinese: chinese.read(),
   })
   const queue = (method, params) => {
     const next = pending.then(() => request(method, params))
@@ -212,6 +220,30 @@ export function initSubtitleStyle(button, request) {
     }
   })
   chineseEnabled.addEventListener('change', () => { chinese.group.disabled = !chineseEnabled.checked })
+  keepOverlay.addEventListener('click', async () => {
+    const enabled = keepOverlay.getAttribute('aria-pressed') !== 'true'
+    const current = generation
+    const previous = savedStyle.keepOverlay === true
+    const nextStyle = { ...savedStyle, keepOverlay: enabled }
+    keepOverlay.setAttribute('aria-pressed', String(enabled))
+    clearTimeout(timer)
+    wait(true)
+    try {
+      await queue('stage.subtitleStyle.save', { style: JSON.stringify(nextStyle) })
+      savedStyle = nextStyle
+      if (dialog.open && current === generation) {
+        if (previewed) await queue('stage.subtitleStyle.preview', { style: read() })
+        status.textContent = enabled ? '已开启常驻叠加歌词。' : '已关闭常驻叠加歌词。'
+      }
+    } catch (error) {
+      if (dialog.open && current === generation) {
+        keepOverlay.setAttribute('aria-pressed', String(savedStyle === nextStyle ? enabled : previous))
+        status.textContent = error.message
+      }
+    } finally {
+      if (dialog.open && current === generation) wait(false)
+    }
+  })
   form.addEventListener('input', preview)
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close())
   original.preset.addEventListener('click', () => {
@@ -230,7 +262,7 @@ export function initSubtitleStyle(button, request) {
     status.textContent = '已恢复到上次保存的样式。'
   })
   restoreDefaults.addEventListener('click', () => {
-    load({})
+    load({ keepOverlay: keepOverlay.getAttribute('aria-pressed') === 'true' })
     preview()
     status.textContent = '正在预览初版样式。'
   })

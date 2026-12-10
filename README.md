@@ -7,11 +7,11 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 ## 下载与安装
 
 1. 安装 Windows x64 版 GakuLoader，再完全退出游戏。GakuLoader 负责发现并加载 GakuStage。[下载 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)
-2. 下载 `GakuStage-v1.2.5-minimal.zip`，先解压到游戏的 `GakuLoader/plugins/`。极简包包含插件、控制面板、基础索引及外部舞台示例《Meni Shuki Rush》。[GakuStage 1.2.5 下载](https://github.com/54yq/GakuStage/releases/tag/v1.2.5)
-3. 如需内置 Live 演出，下载 1.2.5 全量资源包的 `.001` 和 `.002`，放在同一目录，用 7-Zip 打开 `.001`，解压到同一个 `GakuLoader/plugins/` 并覆盖同名文件。[GakuStage 1.2.5 全量资源下载](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.5)
+2. 如需内置 Live，先下载全量资源的 .001 和 .002，放在同一目录，用 7-Zip 打开 .001 并解压到游戏的 GakuLoader/plugins/。已安装这套全量资源的用户可以直接升级极简包。[全量资源与适用版本](https://github.com/54yq/GakuStage-Assets/releases/tag/v1.2.5)
+3. 将 GakuStage-v1.3.5-minimal.zip 解压到同一目录并覆盖同名文件。极简包包含插件、面板、外部舞台示例和本次更新所需的资源补丁。[GakuStage v1.3.5](https://github.com/54yq/GakuStage/releases/tag/v1.3.5)
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
-旧版用户请先按下方的「从旧布局升级」清理，再依次安装极简包和全量资源。全量资源包含演出时间轴、配置和封面，部分原生舞台依赖仍由游戏的 Octo 缓存提供。
+从旧布局升级的用户请先按下方说明迁移。全量资源提供演出时间轴、配置和封面。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
 
 ```text
 GakuLoader/

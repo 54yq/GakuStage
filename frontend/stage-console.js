@@ -244,6 +244,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     row.append(switches)
     const followLayout = makeSwitch(switches, `performance-layout-${slot}`, '跟随原演出站位',
       checked => send({ followLayout: checked }))
+    const hideUnbound = makeSwitch(switches, `performance-hide-unbound-${slot}`, '隐藏未接管角色',
+      enabled => void command('stage.performance.set', { target: 'hideUnboundActors', enabled }))
+    hideUnbound.checked = true
     const digitalEffect = slot === 1 ? makeSwitch(switches, 'performance-virtual-actor-effect', '数码特效',
       checked => void command('stage.performance.set', { target: 'virtualActorEffect', slot, enabled: checked })) : null
     if (digitalEffect) digitalEffect.closest('label').hidden = true
@@ -279,7 +282,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     })
     placement.append(fields)
     box.append(placement)
-    placements.push({ placement, follow: followLayout, digitalEffect, reason, inputs })
+    placements.push({ follow: followLayout, hideUnbound, reset, fields, digitalEffect, reason, inputs })
     accCast.body.append(box)
     return box
   })
@@ -516,7 +519,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   camTop.className = 'toolbar-row'
   const presetCamera = makeSwitch(camTop, 'performance-camera', '使用场景预设镜头',
     enabled => void command('stage.performance.set', { target: 'camera', enabled }))
-  presetCamera.title = '预设镜头可以独立使用。未选人时仍会按原镜头轨取景。'
+  presetCamera.title = '开启时让 Stage 接管镜头。若镜头已交给 Motion，再开启即可取回。'
 
   accCamera.body.append(camTop)
 
@@ -572,11 +575,16 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   conflictLabel.textContent = '光影冲突处理'
   const conflictGrid = document.createElement('div')
   conflictGrid.className = 'grid-2'
-  const preservePhotography = makeSwitch(conflictGrid, 'preserve-photography', '屏蔽导入舞台自带的灯效',
+  conflictBox.append(conflictLabel)
+  const preservePhotography = makeSwitch(conflictBox, 'preserve-photography', '屏蔽导入舞台自带的灯效',
     checked => settings('preservePhotography', checked))
-  const suppressOriginalEnv = makeSwitch(conflictGrid, 'suppress-original-environment', '屏蔽原摄影场景的外部光',
+  const suppressOriginalEnv = makeSwitch(conflictGrid, 'suppress-original-environment', '屏蔽原摄影场景的外部光（对场景）',
     checked => settings('suppressOriginalEnvironment', checked))
-  conflictBox.append(conflictLabel, conflictGrid)
+  const suppressOriginalActorLighting = makeSwitch(conflictGrid, 'suppress-original-actor-lighting',
+    '屏蔽原摄影场景的外部光（对人物）', checked => settings('suppressOriginalActorLighting', checked))
+  suppressOriginalEnv.checked = true
+  suppressOriginalActorLighting.checked = true
+  conflictBox.append(conflictGrid)
 
   const lightChipBox = document.createElement('div')
   lightChipBox.className = 'sub-box'
@@ -729,8 +737,21 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   }
   byId('dock-toggle')?.addEventListener('click', toggleDock)
 
+  const download = byId('stage-download')
+  download?.addEventListener('cancel', event => event.preventDefault())
+
   function render(next, catalogItem, busy, versions = []) {
     snapshot = next
+    const downloadPercent = next.downloadPercent
+    if (download && Number.isInteger(downloadPercent) && downloadPercent >= 0) {
+      const meter = byId('stage-download-progress')
+      if (downloadPercent === 0) meter.removeAttribute('value')
+      else meter.value = downloadPercent
+      byId('stage-download-percent').textContent = downloadPercent > 0 ? `${downloadPercent}%` : ''
+      if (!download.open) download.showModal()
+    } else if (download?.open) {
+      download.close()
+    }
     changing = busy || next.mountStatus === 2
     const mounted = next.mountStatus === 1
     const native = mounted && next.sourceKind === 1
@@ -858,11 +879,18 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       }
       select.value = data?.selected ?? 'auto'
     })
-    placements.forEach(({ placement, follow: followLayout, digitalEffect, reason, inputs }, slot) => {
+    placements.forEach(({ follow: followLayout, hideUnbound, reset, fields, digitalEffect, reason, inputs }, slot) => {
       const info = next.performancePlacements?.[slot]
-      placement.hidden = !currentCast[slot]
-      placement.disabled = changing || !info?.ready
-      followLayout.disabled = !info?.hasLayout
+      const selected = Boolean(currentCast[slot])
+      const editPlacement = selected && !changing && Boolean(info?.ready)
+      fields.hidden = !selected
+      reason.hidden = !selected
+      reset.hidden = !selected
+      reset.disabled = !editPlacement
+      followLayout.closest('label').hidden = !selected
+      followLayout.disabled = !editPlacement || !info?.hasLayout
+      hideUnbound.disabled = changing
+      hideUnbound.checked = next.hideUnboundActors !== false
       followLayout.checked = Boolean(info?.hasLayout && info.followLayout)
       if (digitalEffect) {
         digitalEffect.closest('label').hidden = !next.virtualActorEffectAvailable
@@ -874,6 +902,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         catalogItem?.musicTitle === 'Roar' && slot === 1 && followLayout.checked
           ? '《Roar》的角色位 2 开场在舞台下方，会随原站位轴出现。' : ''
       for (const [key, input] of inputs) {
+        input.disabled = !editPlacement
         if (document.activeElement !== input) input.value = String(Number((info?.[key] ?? 0).toFixed(2)))
       }
     })
@@ -937,7 +966,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (fpsCam) fpsCam.textContent = formatFps(next.cameraFrameRate)
     if (fpsLiveLabel) fpsLiveLabel.textContent = next.liveFrameRateRendered ? 'Live 出画' : 'Live 更新'
     if (fpsLive) fpsLive.textContent = formatFps(next.liveFrameRate)
-    play.textContent = next.playing ? '⏸ 暂停舞台' : '▶ 播放舞台'
+    play.textContent = next.playing ? '⏸ 暂停舞台' :
+      next.finalFrameHeld ? '▶ 从头播放' : '▶ 播放舞台'
 
     // Lighting & Tracks
     let enabledTracksCount = 0
@@ -973,7 +1003,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     preservePhotography.disabled = changing || !mounted || !next.photographyLightingReady
     preservePhotography.checked = mounted && Boolean(next.preservePhotography)
     suppressOriginalEnv.disabled = changing || !mounted || !next.originalEnvironmentLightingReady
-    suppressOriginalEnv.checked = mounted && Boolean(next.suppressOriginalEnvironment)
+    suppressOriginalEnv.checked = next.suppressOriginalEnvironment ?? true
+    suppressOriginalActorLighting.disabled = changing || !mounted || !next.originalActorLightingReady
+    suppressOriginalActorLighting.checked = next.suppressOriginalActorLighting ?? true
 
     // Subtitles & Volume
     const subRow = byId('transport-subtitles-row')
