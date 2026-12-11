@@ -29,11 +29,11 @@ GakuLoader/
         └── SubtitleStyle.json
 ```
 
-### 从 1.2 或 1.3 升级
+### 从 1.2、1.3 升级至 1.4
 
 1. 完全退出游戏。先下载新版极简插件包和所需的新版资源包。
 2. 下载 [GakuStage-CleanLegacy.exe](https://github.com/54yq/GakuStage/releases/download/v1.4.0/GakuStage-CleanLegacy.exe)，放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
-3. 用新版包重新安装。1.4.0 随附的工具会将 1.2 平铺布局和 1.3 子目录布局中的插件、标准资源及插件缓存移到 `GakuLoader/GakuStage-UpgradeBackup/`。工具保留现有外部舞台、配置和游戏原生 Octo 缓存，并将旧布局的外部舞台及字幕设置迁移到现行目录。
+3. 用新版包重新安装。1.4.0 随附的工具会将 1.2 平铺布局和 1.3 子目录布局中的插件、标准资源及插件缓存移到 `GakuLoader/GakuStage-UpgradeBackup/`。工具保留现有外部舞台、配置和游戏原生 Octo 缓存，并将旧布局的外部舞台及字幕设置迁移到现行目录。旧版无用资源可以正常删除。
 
 自由视角需要提供对应接口的 GakuActors。GakuBurstBridge 提供服装与发束物理联动。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。
 
