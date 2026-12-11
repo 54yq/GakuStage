@@ -40,12 +40,14 @@ private:
     double last = -1;
     double duration = 0;
     std::vector<void*> monitorPlayers;
-    void *monitorGetFrame{}, *monitorGetPrepared{};
+    void *monitorGetFrame{}, *monitorGetPrepared{}, *monitorObjectAlive{};
     bool monitorPlaying{};
 
     void BindMonitorVideo(UnityIl2CppBridge& il, void* directorType, int32_t scene) {
         auto* player = il.FindClass("UnityEngine.Video", "VideoPlayer");
         if (!player || !play || !pause || !setInitialTime || !setUpdateMode || !getTime) return;
+        auto* object = il.FindClass("UnityEngine", "Object");
+        monitorObjectAlive = object ? il.classGetMethod(object, "op_Implicit", 1) : nullptr;
         auto* getClip = il.classGetMethod(player, "get_clip", 0);
         auto* timeline = il.FindClass("UnityEngine.Timeline", "TimelineAsset");
         auto* director = il.gcTarget(handles[6]);
@@ -328,10 +330,12 @@ public:
     bool MonitorPlaying() const { return monitorPlaying; }
     int64_t MonitorVideoFrame(UnityIl2CppBridge& il) const {
         int64_t frame = -1;
-        if (!monitorGetFrame || !monitorGetPrepared) return frame;
+        if (!monitorGetFrame || !monitorGetPrepared || !monitorObjectAlive) return frame;
         for (auto* handle : monitorPlayers) {
             auto* player = il.gcTarget(handle);
-            if (player && il.ReadBool(monitorGetPrepared, player))
+            void* args[]{player};
+            if (player && il.ReadValue<bool>(monitorObjectAlive, nullptr, false, args) &&
+                il.ReadBool(monitorGetPrepared, player))
                 frame = std::max(frame, il.ReadValue<int64_t>(monitorGetFrame, player, -1));
         }
         return frame;

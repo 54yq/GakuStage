@@ -94,17 +94,20 @@ internal static class CleanLegacyStage
         return candidate;
     }
 
-    private static void AddRemoval(List<Change> plan, string path, bool directory)
+    private static void AddBackup(List<Change> plan, string source, string destination, bool directory)
     {
-        CheckNoLink(path);
-        if (directory ? Directory.Exists(path) : File.Exists(path))
+        CheckNoLink(source);
+        if (directory ? Directory.Exists(source) : File.Exists(source))
         {
-            CheckTree(path);
-            plan.Add(new Change(path, null, directory));
+            CheckTree(source);
+            if (directory && AppDomain.CurrentDomain.BaseDirectory.StartsWith(
+                source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("请先把清理工具移到游戏根目录，再运行：" + source);
+            plan.Add(new Change(source, destination, directory));
         }
     }
 
-    private static List<Change> CreatePlan(string game)
+    private static List<Change> CreatePlan(string game, out string backup)
     {
         string loader = Path.Combine(game, "GakuLoader");
         string plugins = Path.Combine(loader, "plugins");
@@ -113,6 +116,11 @@ internal static class CleanLegacyStage
         string stage = Path.Combine(plugins, "GakuStage");
         string external = Path.Combine(stage, "ExternalStage");
         var plan = new List<Change>();
+        string backupRoot = Path.Combine(loader, "GakuStage-UpgradeBackup");
+        CheckNoLink(backupRoot);
+        backup = AvailableDestination(Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss")));
+        string backupPlugins = Path.Combine(backup, "plugins");
+        string backupStage = Path.Combine(backupPlugins, "GakuStage");
 
         CheckNoLink(configRoot);
         CheckNoLink(config);
@@ -143,16 +151,20 @@ internal static class CleanLegacyStage
             plan.Add(new Change(oldExternal, null, false));
         }
 
+        // The flat 1.2 layout and the organized 1.3 layout can coexist.
         foreach (string dir in new[] { "GakuStage.Assets", "GakuStage.UI" })
-            AddRemoval(plan, Path.Combine(plugins, dir), true);
+            AddBackup(plan, Path.Combine(plugins, dir), Path.Combine(backupPlugins, dir), true);
         foreach (string file in new[] { "GakuStage.NativeAudio.json", "GakuStage.AudioRecipes.json", "GakuStage.AudioCache.example.json" })
-            AddRemoval(plan, Path.Combine(plugins, file), false);
+            AddBackup(plan, Path.Combine(plugins, file), Path.Combine(backupPlugins, file), false);
 
-        // The same DLL filename is used by the old and organized installations.
-        if (!File.Exists(Path.Combine(stage, "NativeAudio.json")) && !File.Exists(Path.Combine(stage, "UI", "index.html")))
-            AddRemoval(plan, Path.Combine(plugins, "GakuStage.dll"), false);
-        foreach (string backup in Directory.EnumerateFiles(plugins, "GakuStage.dll.pre-*.loaded-backup"))
-            AddRemoval(plan, backup, false);
+        foreach (string dir in new[] { "Assets", "UI", "OctoCache", "OctoStaging" })
+            AddBackup(plan, Path.Combine(stage, dir), Path.Combine(backupStage, dir), true);
+        foreach (string file in new[] { "NativeAudio.json", "AudioRecipes.json", "StageOctoObjects.tsv" })
+            AddBackup(plan, Path.Combine(stage, file), Path.Combine(backupStage, file), false);
+
+        AddBackup(plan, Path.Combine(plugins, "GakuStage.dll"), Path.Combine(backupPlugins, "GakuStage.dll"), false);
+        foreach (string oldDll in Directory.EnumerateFiles(plugins, "GakuStage.dll.pre-*.loaded-backup"))
+            AddBackup(plan, oldDll, Path.Combine(backupPlugins, Path.GetFileName(oldDll)), false);
         return plan;
     }
 
@@ -164,15 +176,13 @@ internal static class CleanLegacyStage
             if (item.Destination != null)
             {
                 string destinationParent = Path.GetDirectoryName(item.Destination);
-                CheckNoLink(Path.GetDirectoryName(destinationParent));
-                CheckNoLink(destinationParent);
+                for (DirectoryInfo parent = new DirectoryInfo(destinationParent); parent != null; parent = parent.Parent)
+                    CheckNoLink(parent.FullName);
                 Directory.CreateDirectory(destinationParent);
                 if (item.Directory) Directory.Move(item.Source, item.Destination);
                 else File.Move(item.Source, item.Destination);
             }
-            else if (item.Directory) Directory.Delete(item.Source, true);
-            else if (Directory.Exists(item.Source)) Directory.Delete(item.Source, false);
-            else File.Delete(item.Source);
+            else Directory.Delete(item.Source, false);
             Console.WriteLine("已处理  " + item.Source);
         }
     }
@@ -183,7 +193,8 @@ internal static class CleanLegacyStage
             throw new ArgumentException("用法：GakuStage-CleanLegacy.exe [--list]");
         string game = FindGame();
         Console.WriteLine("游戏目录  " + game);
-        List<Change> plan = CreatePlan(game);
+        string backup;
+        List<Change> plan = CreatePlan(game, out backup);
         if (plan.Count == 0)
         {
             Console.WriteLine("没有找到需要清理的旧版 GakuStage 文件。");
@@ -191,11 +202,15 @@ internal static class CleanLegacyStage
         }
         foreach (Change item in plan)
             Console.WriteLine(item.Destination == null
-                ? "删除  " + item.Source
-                : "迁移  " + item.Source + Environment.NewLine + "  到  " + item.Destination);
+                ? "清理空目录  " + item.Source
+                : (item.Destination.StartsWith(backup + Path.DirectorySeparatorChar,
+                       StringComparison.OrdinalIgnoreCase) ? "移出并备份  " : "迁移  ") +
+                    item.Source + Environment.NewLine + "  到  " + item.Destination);
         if (args.Length == 1) return 0;
         EnsureGameStopped(game);
-        Console.WriteLine("GakuStage.Assets 和 GakuStage.UI 内的旧包内容会被删除。如曾手动存入自己的文件，请先移出。");
+        Console.WriteLine("请在安装新版之前运行。将移出 1.2 与 1.3 的旧插件及资源。");
+        Console.WriteLine("游戏原生 Octo、现有 ExternalStage 和 Configs 不在卸载范围内。");
+        Console.WriteLine("旧插件和资源备份至  " + backup);
         Console.Write("确认后输入 DELETE 并按 Enter：");
         if (Console.ReadLine() != "DELETE")
         {

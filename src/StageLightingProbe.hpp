@@ -29,12 +29,17 @@ public:
         bool found{};
     };
     using SpotLights = std::array<SpotLight, 5>;
+    struct ActorPose {
+        int id{};
+        std::array<float,3> root{NAN,NAN,NAN}, hips{NAN,NAN,NAN}, head{NAN,NAN,NAN};
+    };
     struct Clock {
         double stage{-1.}, light{-1.}, equipment{-1.};
         bool playing{};
         float expectedIntensity{NAN};
         Light afterTimeline;
         SpotLights spotsAfterTimeline;
+        ActorPose actorAfterTimeline;
     };
 private:
     struct ActorLight {
@@ -88,6 +93,9 @@ private:
         std::array<float, 4> postColorFilter{NAN, NAN, NAN, NAN};
         const char* beforeSource{"unavailable"};
         const char* afterSource{"unavailable"};
+        double renderTime{-1.}, cameraTime{-1.};
+        std::array<float, 3> cameraPosition{NAN, NAN, NAN};
+        ActorPose actorAtRender;
     };
     using Update = void(*)(void*,void*,void*,int32_t,const void*);
     inline static Update original{};
@@ -1589,6 +1597,15 @@ public:
         return true;
     }
 
+    void RecordCameraTiming(double renderTime, double cameraTime, const std::array<float, 3>& position,
+                            const ActorPose& actor) {
+        auto& current = samples.back();
+        current.renderTime = renderTime;
+        current.cameraTime = cameraTime;
+        current.cameraPosition = position;
+        current.actorAtRender = actor;
+    }
+
     void Corrected(const Light& after) {
         if (Recording() && !samples.empty() && samples.back().frame == currentFrame)
             samples.back().afterCorrection = after;
@@ -1652,8 +1669,18 @@ public:
         for (size_t i=offset; i<end; ++i) {
             if (i != offset) out += ',';
             const auto& row = samples[i];
+            const auto actorJson = [](const ActorPose& actor) {
+                return actor.id == 0 ? std::string("null") :
+                    R"({"id":)" + std::to_string(actor.id) + R"(,"root":)" + Array(actor.root) +
+                    R"(,"hips":)" + Array(actor.hips) + R"(,"head":)" + Array(actor.head) + "}";
+            };
             out += R"({"frame":)" + std::to_string(row.frame) + R"(,"shot":)" + std::to_string(row.shot) +
                 R"(,"playing":)" + (row.clock.playing ? "true" : "false") +
+                R"(,"renderTime":)" + Number(row.renderTime) + R"(,"cameraTime":)" + Number(row.cameraTime) +
+                R"(,"cameraPosition":[)" + Number(row.cameraPosition[0]) + "," + Number(row.cameraPosition[1]) +
+                "," + Number(row.cameraPosition[2]) + "]" +
+                R"(,"actorAfterTimeline":)" + actorJson(row.clock.actorAfterTimeline) +
+                R"(,"actorAtRender":)" + actorJson(row.actorAtRender) +
                 R"(,"stageTime":)" + Number(row.clock.stage) + R"(,"lightTime":)" + Number(row.clock.light) +
                 R"(,"equipmentTime":)" + Number(row.clock.equipment) + R"(,"expectedIntensity":)" + Number(row.clock.expectedIntensity) +
                 R"(,"lightAfterTimeline":)" + LightJson(row.clock.afterTimeline) +

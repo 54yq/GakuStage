@@ -2081,6 +2081,20 @@ class NativePerformance {
         return true;
     }
 
+    StageLightingProbe::ActorPose ReadActorProbePose(UnityIl2CppBridge& il) const {
+        if (!bound[0]) return {};
+        const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
+            return value.id == bound[0];
+        });
+        if (actor == actors.end()) return {};
+        const auto at = [&](void* handle) {
+            auto* transform = handle ? il.gcTarget(handle) : nullptr;
+            return transform ? il.ReadValue<Vec>(getPosition, transform, {NAN,NAN,NAN})
+                             : Vec{NAN,NAN,NAN};
+        };
+        return {actor->id, at(actor->root), at(actor->seatPelvis), at(actor->head)};
+    }
+
     static void CameraWritten(void* context, uint32_t kind, void* rendered) {
         auto& self = *static_cast<NativePerformance*>(context);
         if (GetCurrentThreadId() != self.cameraThread.load(std::memory_order_acquire) || self.writingCamera ||
@@ -2089,6 +2103,8 @@ class NativePerformance {
         auto* camera = il.gcTarget(self.cameraHandle);
         auto* transform = il.gcTarget(self.cameraTransform);
         if (kind != 2 || rendered != camera || !self.stageOutput.OriginalSuspended(il)) return;
+        const double renderTime = self.lightingProbe.RecordingStage()
+            ? std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() : -1.;
         const int frame = il.ReadValue<int>(self.faceProbeFrame, nullptr, -1);
         if (frame >= 0 && frame != self.lastStageRenderFrame) {
             self.lastStageRenderFrame = frame;
@@ -2110,6 +2126,9 @@ class NativePerformance {
         if (capturedLighting) self.lightingProbe.Corrected(self.directional.Observe(il));
         self.ReadLightShaft(il);
         const auto position = il.ReadValue<Vec>(self.getPosition, transform, {NAN,NAN,NAN});
+        if (capturedLighting)
+            self.lightingProbe.RecordCameraTiming(renderTime, self.cameraPoseSampleTime, position,
+                                                 self.ReadActorProbePose(il));
         const auto rotation = il.ReadValue<Quat>(self.getRotation, transform);
         const auto fov = il.ReadValue<float>(self.getFov, camera);
         float dot = 0.f;
@@ -2736,7 +2755,7 @@ public:
     std::string LightingProbeReport(size_t offset, size_t limit) const { return lightingProbe.Report(offset, limit); }
     void TickLightingProbe(UnityIl2CppBridge& il, double stage, double light, double equipment, bool playing) {
         if (lightingProbe.Recording())
-            lightingProbeClock = {stage, light, equipment, playing, directional.Expected(), directional.Observe(il), lightingProbe.ReadSpotlights(il)};
+            lightingProbeClock = {stage, light, equipment, playing, directional.Expected(), directional.Observe(il), lightingProbe.ReadSpotlights(il), ReadActorProbePose(il)};
     }
     void ReadLightShaft(UnityIl2CppBridge& il) {
         auto* shaft = lightShaft ? il.gcTarget(lightShaft) : nullptr;

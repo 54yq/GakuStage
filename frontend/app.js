@@ -34,7 +34,7 @@ export function requestStage(method, params = {}, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       pending.delete(id)
-      reject(new Error('Stage 响应超时。'))
+      reject(Object.assign(new Error('Stage 响应超时。'), { code: 'stage_response_timeout' }))
     }, timeoutMs)
     pending.set(id, { resolve, reject, timer })
     webview.postMessage({ v: 1, id, type: 'request', method, params })
@@ -60,47 +60,114 @@ function libraryFeedback(message) {
 const cacheRepair = document.getElementById('stage-cache-repair')
 const cacheNotification = document.getElementById('stage-cache-report')
 const cacheSummary = document.getElementById('stage-cache-summary')
+const cacheActivity = document.getElementById('stage-cache-activity')
 const cacheProgress = document.getElementById('stage-cache-progress')
 const cachePercent = document.getElementById('stage-cache-percent')
 const cacheLog = document.getElementById('stage-cache-details')
 let cacheRepairRun = null
+let mountNoticePhase = ''
+let transfer = null
 
 document.getElementById('stage-cache-close').addEventListener('click', () => {
   cacheNotification.hidden = true
 })
 
-function renderCacheReport(status) {
-  const completed = status.repaired + status.failed.length
-  const repairing = status.phase === 'repair'
-  const total = repairing ? status.missing.length : status.total
-  const done = repairing ? completed : status.checked
-  const percent = total > 0 ? Math.min(100, Math.floor(done / total * 100)) : null
+function renderCacheNotice(summary, percent, activity = '', log = '', showProgress = true) {
+  if (cacheSummary.textContent !== summary) cacheSummary.textContent = summary
+  if (cacheActivity.textContent !== activity) cacheActivity.textContent = activity
+  cacheActivity.hidden = !activity
+  cacheProgress.parentElement.hidden = !showProgress
   if (percent === null) cacheProgress.removeAttribute('value')
   else cacheProgress.value = percent
   cachePercent.textContent = percent === null ? '' : percent + '%'
 
-  let summary
-  if (status.error) summary = status.error
-  else if (status.working)
-    summary = (repairing ? '正在补齐 ' : '正在检查 ') + done + (total ? '/' + total : '') + ' 项'
-  else if (!status.missing.length) summary = '已检查 ' + status.checked + ' 项，游戏缓存完整。'
-  else summary = '已补齐 ' + status.repaired + ' 项，失败 ' + status.failed.length + ' 项。'
-  if (cacheSummary.textContent !== summary) cacheSummary.textContent = summary
-
-  const lines = ['检查游戏 Octo 缓存']
-  const failed = new Set(status.failed)
-  status.missing.forEach((name, index) => {
-    const step = index < completed ? (failed.has(name) ? '补齐失败' : '已补齐')
-      : repairing && status.working && index === completed ? '正在补齐'
-        : '缺失或校验失败'
-    lines.push(step + '  ' + name)
-  })
-  const log = lines.join('\n')
+  cacheLog.hidden = !log
   if (cacheLog.textContent !== log) {
     const atEnd = cacheLog.scrollTop + cacheLog.clientHeight >= cacheLog.scrollHeight - 4
     cacheLog.textContent = log
     if (atEnd) cacheLog.scrollTop = cacheLog.scrollHeight
   }
+}
+
+function transferProgress(status, total, completed) {
+  const { activity, current, receivedBytes = 0, currentSize = 0 } = status
+  if (activity === 'importing') {
+    transfer = null
+    return { percent: null, detail: '下载已校验，正在写入 Octo：' + current }
+  }
+  if (activity !== 'downloading' || !currentSize) {
+    transfer = null
+    return { percent: null, detail: '' }
+  }
+  const now = Date.now()
+  if (transfer?.name !== current || transfer.bytes !== receivedBytes)
+    transfer = { name: current, bytes: receivedBytes, changedAt: now }
+  if (!receivedBytes) return { percent: null, detail: '正在等待下载服务器：' + current }
+  const unit = currentSize >= 1048576 ? 1048576 : 1024
+  const bytes = `${(receivedBytes / unit).toFixed(2)} / ${(currentSize / unit).toFixed(2)} ${unit === 1024 ? 'KB' : 'MB'}`
+  if (now - transfer.changedAt > 4000)
+    return { percent: null, detail: '等待继续接收：' + current + '（' + bytes + '）' }
+  const fraction = Math.min(1, receivedBytes / currentSize)
+  return { percent: total ? Math.min(99, Math.floor((completed + fraction) * 100 / total)) : null,
+    detail: '正在下载：' + current + '（' + bytes + '）' }
+}
+
+function cacheFileList(names, status = {}) {
+  const completed = (status.repaired ?? 0) + (status.failed?.length ?? 0)
+  const failed = new Set(status.failed)
+  return names.map((name, index) => {
+    const step = failed.has(name) ? '补齐失败' : index < completed ? '已补齐'
+      : status.working && status.current === name ? '正在补齐' : '待补齐'
+    return step + '  ' + name
+  }).join('\n')
+}
+
+function renderCacheReport(status) {
+  if (status.error) {
+    renderCacheNotice(status.error, null, '', cacheFileList(status.missing, status), false)
+  } else if (!status.working) {
+    const summary = status.missing.length
+      ? `已补齐 ${status.repaired} 项，失败 ${status.failed.length} 项。`
+      : `已检查 ${status.checked} 项，游戏缓存完整。`
+    renderCacheNotice(summary, null, '', cacheFileList(status.missing, status), false)
+  } else if (status.phase === 'repair') {
+    const completed = status.repaired + status.failed.length
+    const progress = transferProgress(status, status.missing.length, completed)
+    renderCacheNotice('检查到文件缺失，正在下载文件', progress.percent, progress.detail,
+      cacheFileList(status.missing, status))
+  } else {
+    const detail = status.searching ? `正在搜索其他缓存目录，已扫描 ${status.scanned} 个条目`
+      : status.current ? '正在校验：' + status.current : '正在读取依赖清单'
+    renderCacheNotice(status.total ? `正在检查游戏缓存（${status.checked}/${status.total}）` : '正在检查游戏缓存',
+      null, detail, '', false)
+  }
+}
+
+function renderMountCacheNotice(snapshot) {
+  if (snapshot.downloadPercent < 0) {
+    if (mountNoticePhase) {
+      mountNoticePhase = 'loading'
+      renderCacheNotice('正在重新检查并载入舞台', null, '', cacheLog.textContent, false)
+    }
+    return
+  }
+  const status = snapshot.mountOctoRepair
+  const downloading = status?.phase === 'repair'
+  const phase = downloading ? 'downloading' : 'checking'
+  if (mountNoticePhase !== phase) cacheNotification.hidden = false
+  mountNoticePhase = phase
+  const message = '舞台资源加载失败，正在尝试修复'
+  if (!downloading) {
+    const checked = status?.total ? `（${status.checked}/${status.total}）` : ''
+    const detail = status?.searching ? `已扫描 ${status.scanned} 个缓存目录条目`
+      : status?.current ? '正在校验：' + status.current : '正在读取全部舞台的缓存清单'
+    renderCacheNotice(message, null, '检查全部舞台缓存' + checked + ' · ' + detail, '', false)
+    return
+  }
+  const completed = status.repaired + status.failed.length
+  const progress = transferProgress(status, status.missing.length, completed)
+  const detail = progress.detail || `发现 ${status.missing.length} 份缺件，正在准备下载`
+  renderCacheNotice(message, progress.percent, detail, cacheFileList(status.missing, status))
 }
 
 function checkAndRepairGameCache() {
@@ -177,10 +244,8 @@ function updateTopStatus(snapshot, item) {
   const navBadge = document.getElementById('nav-console-badge')
   const verEl = document.getElementById('stage-version')
   if (verEl && snapshot?.pluginVersion) {
-    if (!verEl.textContent) {
-      const checkBtn = document.getElementById('stage-check-update')
-      if (checkBtn) checkBtn.hidden = false
-    }
+    const checkBtn = document.getElementById('stage-check-update')
+    if (checkBtn) checkBtn.hidden = false
     verEl.textContent = `v${snapshot.pluginVersion}`
     if (latestReleaseInfo) syncUpdateBadge(snapshot.pluginVersion)
   }
@@ -217,21 +282,34 @@ function applyMountStatus(snapshot) {
   if (previous !== activeStageId || (activeStageId && vocalChanged)) renderStages()
 }
 
-async function settledStatus(snapshot) {
-  let deadline = Date.now() + 15000
-  while (snapshot.mountStatus === 2 && Date.now() < deadline) {
-    if (snapshot.downloadPercent >= 0) deadline = Date.now() + 15000
-    if (snapshot.downloadPercent >= 0 || lastStatus?.downloadPercent >= 0) applyMountStatus(snapshot)
+async function settledStatus(snapshot, showCacheNotice) {
+  let timeouts = 0
+  while (snapshot.mountStatus === 2) {
+    if (!showCacheNotice || snapshot.checkingOctoCache || snapshot.downloadPercent >= 0 ||
+        lastStatus?.checkingOctoCache || lastStatus?.downloadPercent >= 0) {
+      if (showCacheNotice && !timeouts) renderMountCacheNotice(snapshot)
+      applyMountStatus(snapshot)
+    } else if (!timeouts && mountNoticePhase) {
+      renderMountCacheNotice(snapshot)
+    }
     await new Promise(resolve => window.setTimeout(resolve, 300))
-    snapshot = await requestStage('stage.status')
+    try {
+      snapshot = await requestStage('stage.status')
+      timeouts = 0
+    } catch (error) {
+      if (error.code !== 'stage_response_timeout') throw error
+      if (++timeouts >= 3) throw new Error('无法读取舞台接入状态。')
+      if (showCacheNotice && mountNoticePhase) renderCacheNotice(cacheSummary.textContent, null,
+        '游戏暂时未返回进度，正在等待状态更新。', cacheLog.textContent, false)
+    }
   }
-  if (snapshot.mountStatus === 2) throw new Error('舞台切换尚未完成，请稍后重试。')
   return snapshot
 }
 
 export async function changeStage(method, params = {}, beforeMount) {
   if (busy) return false
   const unloading = method === 'stage.unmount'
+  const showCacheNotice = method === 'stage.mountNative'
   busy = true
   ++generation
   pendingStageId = params.id ?? (unloading ? activeStageId : '')
@@ -240,27 +318,46 @@ export async function changeStage(method, params = {}, beforeMount) {
   if (lastStatus) applyMountStatus(lastStatus)
   renderStages()
   try {
-    if (method === 'stage.mountNative') {
+    if (showCacheNotice) {
+      if (cacheRepairRun) await cacheRepairRun
+      cacheRepair.disabled = true
+      mountNoticePhase = ''
+      transfer = null
       await Promise.race([
         new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
         new Promise(resolve => window.setTimeout(resolve, 50)),
       ])
     }
     if (beforeMount) await beforeMount()
-    const result = await settledStatus(await requestStage(method, params))
+    const result = await settledStatus(await requestStage(method, params), showCacheNotice)
     applyMountStatus(result)
     if (result.mountStatus !== (unloading ? 0 : 1)) {
       throw new Error(unloading ? '卸载未完成，详细原因见 GakuLoader 日志。'
         : '舞台未能显示，详细原因见 GakuLoader 日志。')
     }
-    if (!unloading) showStagePage('console')
+    if (showCacheNotice && mountNoticePhase) {
+      const status = result.mountOctoRepair
+      if (status?.error || status?.failed.length) {
+        const summary = status.error || `舞台已接入，另有 ${status.failed.length} 项缓存补齐失败。`
+        renderCacheNotice(summary, null, '', cacheFileList(status.missing, status), false)
+      } else {
+        cacheNotification.hidden = true
+      }
+    }
+    showStagePage(unloading ? 'library' : 'console')
     return true
   } catch (error) {
-    libraryFeedback(error.message)
-    stageConsole.feedback(error.message)
+    if (showCacheNotice) {
+      cacheNotification.hidden = false
+      renderCacheNotice(error.message, null, '', cacheLog.textContent, false)
+    } else {
+      libraryFeedback(error.message)
+      stageConsole.feedback(error.message)
+    }
     return false
   } finally {
     busy = false
+    if (showCacheNotice) cacheRepair.disabled = Boolean(cacheRepairRun)
     pendingStageId = ''
     if (lastStatus) applyMountStatus(lastStatus)
     renderStages()
@@ -420,7 +517,7 @@ function renderStages() {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = isMounted ? 'btn btn-mount mounted' : 'btn btn-mount'
-    button.textContent = isPending ? (isMounted ? '正在卸载…' : '正在检查资源…')
+    button.textContent = isPending ? (isMounted ? '正在卸载…' : '正在接入…')
       : isMounted ? '卸载并还原原背景'
       : progress
       ? (progress.total ? `正在准备 ${progress.done}/${progress.total}` : '正在准备…')
@@ -457,16 +554,26 @@ function renderStages() {
   list.scrollTop = scroll
 }
 
+const stagePageKey = 'gakustage.activePage'
+
 export function showStagePage(page) {
-  for (const tab of document.querySelectorAll('[data-page]')) {
+  const tabs = Array.from(document.querySelectorAll('[data-page]'))
+  if (!tabs.some(tab => tab.dataset.page === page)) return
+  for (const tab of tabs) {
     const selected = tab.dataset.page === page
     tab.classList.toggle('active', selected)
     if (selected) tab.setAttribute('aria-current', 'page')
     else tab.removeAttribute('aria-current')
     document.getElementById(`${tab.dataset.page}-page`).hidden = !selected
   }
+  try { window.sessionStorage.setItem(stagePageKey, page) } catch {}
   window.scrollTo({ top: 0, behavior: 'instant' })
 }
+
+try {
+  const previousPage = window.sessionStorage.getItem(stagePageKey)
+  if (previousPage) showStagePage(previousPage)
+} catch {}
 
 document.querySelectorAll('[data-page]').forEach(tab => {
   tab.addEventListener('click', () => showStagePage(tab.dataset.page))

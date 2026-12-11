@@ -42,7 +42,7 @@
           <div>
             <h1>
               GakuStage
-              <span id="stage-version" class="version"></span>
+              <span id="stage-version" class="version" aria-live="polite">加载中</span>
               <button id="stage-check-update" class="version-check-btn" type="button" title="检查 GitHub 最新版本" hidden>检查更新</button>
               <a class="version-check-btn" href="https://github.com/54yq/GakuStage" target="_blank" rel="noopener noreferrer" style="text-decoration:none;white-space:nowrap">前往仓库</a>
               <a id="stage-update-badge" class="version-update" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener noreferrer" hidden></a>
@@ -214,6 +214,7 @@
         <button id="stage-cache-close" class="btn btn-outline btn-sm" type="button" aria-label="关闭游戏缓存通知" title="关闭">×</button>
       </div>
       <p id="stage-cache-summary" role="status"></p>
+      <p id="stage-cache-activity" hidden></p>
       <div class="stage-download-meter">
         <progress id="stage-cache-progress" max="100" aria-labelledby="stage-cache-summary"></progress>
         <span id="stage-cache-percent" aria-hidden="true"></span>
@@ -222,12 +223,5 @@
     </aside>
 
     <script type="module" src="./stage-app.tsx"></script>
-    <dialog id="stage-download" class="stage-download" aria-labelledby="stage-download-title">
-      <h2 id="stage-download-title">正在下载舞台资源</h2>
-      <div class="stage-download-meter">
-        <progress id="stage-download-progress" max="100" value="0" aria-labelledby="stage-download-title"></progress>
-        <span id="stage-download-percent" aria-hidden="true">0%</span>
-      </div>
-    </dialog>
   </body>
 </html>

@@ -101,20 +101,9 @@ html, body, * {
 .subtitle, .muted { margin: 2px 0 0; color: var(--stage-muted); font-size: 12px; }
 
 .status-cluster, .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.stage-download {
-  width: min(380px, calc(100% - 32px));
-  padding: 22px 24px;
-  color: var(--stage-text);
-  background: var(--stage-elevated);
-  border: 1px solid var(--stage-border-strong);
-  border-radius: 14px;
-  box-shadow: 0 18px 60px #0008;
-}
-.stage-download::backdrop { background: #090b12a8; }
-.stage-download h2 { margin: 0 0 14px; font-size: 16px; }
 .stage-download-meter { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
-.stage-download progress { flex: 1; min-width: 0; height: 10px; accent-color: var(--stage-primary-strong); }
-.stage-download span { min-width: 4ch; text-align: right; }
+.stage-download-meter progress { flex: 1; min-width: 0; height: 10px; accent-color: var(--stage-primary-strong); }
+.stage-download-meter span:not(:empty) { min-width: 4ch; text-align: right; }
 #camera-toggle { flex-shrink: 0; white-space: nowrap; }
 
 .active-pill {
@@ -689,6 +678,7 @@ select.styled-select-native {
 }
 .stage-cache-notification h2 { margin: 0; font-size: 14px; }
 .stage-cache-notification p { margin: 6px 0; }
+#stage-cache-activity { color: var(--stage-muted); font-size: 12px; overflow-wrap: anywhere; }
 .stage-cache-notification pre {
   margin: 8px 0 0;
   max-height: min(130px, 25vh);

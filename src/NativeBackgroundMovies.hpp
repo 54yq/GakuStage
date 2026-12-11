@@ -74,7 +74,7 @@ private:
     void *timeToFrame{}, *clampFrame{}, *setAlpha{}, *isClipActive{}, *moviePathField{}, *setPath{};
     void *setFile{}, *stopDecoder{}, *getStatus{}, *setMovieInfo{}, *noneToken{};
     void *invalidateGraphic{}, *getAlpha{};
-    bool frameDouble{}, enabled{}, wasPlaying{};
+    bool frameDouble{}, enabled{}, wasPlaying{}, nativeTimelineDriver{};
     int selected = -1, expected = -1;
     int drawnPlayer = -1;
     size_t preparedCount{};
@@ -109,7 +109,12 @@ private:
         int32_t replaceSource = 0;
         void* fileArgs[]{nullptr, path, &replaceSource};
         void* infoArgs[]{token ? il.objectUnbox(token) : nullptr};
-        return path && infoArgs[0] && il.ReadValue<bool>(setFile, cri, false, fileArgs) &&
+        if (!path || !infoArgs[0]) return false;
+        if (nativeTimelineDriver) {
+            // The current SetMovieInfo establishes the native Timeline movie source.
+            return il.InvokeSetter(setMovieInfo, movie, infoArgs);
+        }
+        return il.ReadValue<bool>(setFile, cri, false, fileArgs) &&
                il.InvokeSetter(setMovieInfo, movie, infoArgs);
     }
 
@@ -133,7 +138,8 @@ public:
                 player.decoderStatus = il.ReadValue<int>(getStatus, cri, -1);
                 player.movieInfoReady = TimeToFrame(il, movie, 1.) > 0;
                 player.frame = il.ReadValue<int>(displayedFrame, cri, -1);
-                if (player.movieInfoReady && player.decoderStatus == 9 && player.frame == 0) {
+                if (player.movieInfoReady && (nativeTimelineDriver ||
+                    (player.decoderStatus == 9 && player.frame == 0))) {
                     player.prepared = true;
                     continue;
                 }
@@ -141,7 +147,8 @@ public:
                     il.InvokeSetter(stopDecoder, cri, nullptr);
                     player.prepareStarted = now;
                 } else if ((player.decoderStatus == 0 || player.decoderStatus == 6) &&
-                    player.prepareAttempts < 2 && now - player.prepareStarted >= 750) {
+                    player.prepareAttempts < 2 && (nativeTimelineDriver && !player.prepareRequested ||
+                    now - player.prepareStarted >= 750)) {
                     player.prepareRequested = true;
                     ++player.prepareAttempts;
                     player.prepareStarted = now;
@@ -191,7 +198,7 @@ public:
         players.clear();
         cues.clear();
         selected = expected = drawnPlayer = -1;
-        verified = enabled = false;
+        verified = enabled = nativeTimelineDriver = false;
         visibility = {};
         cadence = {};
         wasPlaying = false;
@@ -257,13 +264,19 @@ public:
         getAlpha = il.classGetMethod(rendererClass, "GetAlpha", 0);
         auto* keepTransparent = il.classGetMethod(rendererClass, "set_cullTransparentMesh", 1);
         isClipActive = il.classGetMethod(movieClass, "get_IsTimelineClipActive", 0);
+        // Current Campus players start their decoder from the native Timeline mixer.
+        // Older players expose clip and visibility flags and use Stage's preroll.
+        nativeTimelineDriver = !isClipActive && !nativeDisplayVisible &&
+            il.classGetMethod(movieClass, "GetSnapshot", 0) &&
+            il.classGetMethod(movieClass, "UpdateTimelineFrame", 0);
         timeToFrame = il.FindMethodWithParams(movieClass, "TimeToFrame", 1, "Double");
         frameDouble = timeToFrame != nullptr;
         if (!timeToFrame) timeToFrame = il.FindMethodWithParams(movieClass, "TimeToFrame", 1, "Single");
         clampFrame = il.FindMethodWithParams(movieClass, "ClampFrame", 1, "Int32");
         if (!nameField || !targetField || !descendants || !getPlayer || !setFile || !getStatus ||
             !setMovieInfo || !noneToken || !frameAvailable || !displayedFrame ||
-            !nativeDisplayVisible || !getRenderer || !setAlpha || !isClipActive || !timeToFrame ||
+            (!nativeTimelineDriver && (!nativeDisplayVisible || !isClipActive)) ||
+            !getRenderer || !setAlpha || !timeToFrame ||
             !moviePathField || !setPath || !keepTransparent)
             return false;
 
@@ -413,7 +426,9 @@ public:
         for (size_t i = 0; i < players.size(); ++i) {
             auto& player = players[i];
             auto* movie = il.gcTarget(player.movie);
-            player.nativeClipActive = movie && il.ReadBool(isClipActive, movie);
+            player.nativeClipActive = movie && (nativeTimelineDriver
+                ? static_cast<int>(i) == selected
+                : il.ReadBool(isClipActive, movie));
             auto* cri = player.nativeClipActive ? il.Invoke(getPlayer, movie) : nullptr;
             player.decoderStatus = cri ? il.ReadValue<int>(getStatus, cri, -1) : -1;
             player.frame = -1;
@@ -471,7 +486,8 @@ public:
                 void* args[]{&opacity};
                 if (!il.InvokeSetter(setAlpha, renderer, args)) clean = false;
             }
-            player.visible = show && il.ReadBool(nativeDisplayVisible, il.gcTarget(player.movie));
+            player.visible = show && (nativeTimelineDriver ||
+                il.ReadBool(nativeDisplayVisible, il.gcTarget(player.movie)));
             if (player.visible && drawnPlayer != selected) {
                 // Refresh the newly decoded texture without recycling the output camera or its canvas.
                 if (invalidateGraphic) il.Invoke(invalidateGraphic, il.gcTarget(player.graphic));

@@ -762,21 +762,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   }
   byId('dock-toggle')?.addEventListener('click', toggleDock)
 
-  const download = byId('stage-download')
-  download?.addEventListener('cancel', event => event.preventDefault())
-
   function render(next, catalogItem, busy, versions = []) {
     snapshot = next
-    const downloadPercent = next.downloadPercent
-    if (download && Number.isInteger(downloadPercent) && downloadPercent >= 0) {
-      const meter = byId('stage-download-progress')
-      if (downloadPercent === 0) meter.removeAttribute('value')
-      else meter.value = downloadPercent
-      byId('stage-download-percent').textContent = downloadPercent > 0 ? `${downloadPercent}%` : ''
-      if (!download.open) download.showModal()
-    } else if (download?.open) {
-      download.close()
-    }
     changing = busy || next.mountStatus === 2
     const mounted = next.mountStatus === 1
     const native = mounted && next.sourceKind === 1
