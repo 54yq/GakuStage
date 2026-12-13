@@ -9,6 +9,7 @@
 #include "ExternalAnimatorGraph.hpp"
 #include "ExternalCostumeShadow.hpp"
 #include "StageOutputCamera.hpp"
+#include "StageFreeCamera.hpp"
 #include "StageHeadHold.hpp"
 #include "StageSceneDriver.hpp"
 #include "StageFaceOwnership.hpp"
@@ -149,6 +150,8 @@ struct Show {
     std::unique_ptr<Tracks> tracks;
     RoarAudio audio;
     StageOutputCamera output;
+    StageFreeCamera* cameraAuthority{};
+    void SetCameraAuthority(StageFreeCamera* authority) { cameraAuthority = authority; }
     uint64_t actorWrites{};
     StageActorRuntime runtime;
     void Reapply(IL& il,void* controller,float time){
@@ -312,6 +315,7 @@ struct Show {
         }
         Free(il,view.transform); Free(il,view.camera);
         output.Clear(il);
+        if (cameraAuthority) cameraAuthority->ReleaseOutput();
     }
     void ReleasePose(IL& il) {
         costumeShadow.Apply(il,false);
@@ -576,9 +580,18 @@ struct Show {
         if(!tracks->camera.Sample(seconds,f)) return;
         if(!view.camera){
             auto* source=il.Invoke(il.mCameraMain,nullptr);
+            if(cameraAuthority){
+                const auto authState=cameraAuthority->AcquireOutput(source,GetTickCount64());
+                if(authState==StageFreeCamera::OutputAcquire::Pending) return;
+                if(authState==StageFreeCamera::OutputAcquire::Failed){
+                    issue="未能取得舞台相机控制权";
+                    return;
+                }
+            }
             if(!source || !output.Create(il,source) || !output.SyncTargets(il) || !output.Show(il)){
                 issue=output.Failure()?output.Failure():"未能启动独立出画相机";
                 output.Clear(il);
+                if(cameraAuthority) cameraAuthority->ReleaseOutput();
                 return;
             }
             auto* cam=output.Output(il);

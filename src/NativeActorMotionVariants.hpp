@@ -61,8 +61,8 @@ public:
     }
 
     void Clear(UnityIl2CppBridge& il) {
-        Select(il, 0, {});
-        Select(il, 1, {});
+        for (size_t slot = 0; slot < nativeActorSlots; ++slot)
+            Select(il, slot, {});
         for (const auto& row : variants)
             for (auto* handle : {row.asset, row.original, row.motion})
                 if (handle) il.gcFree(handle);

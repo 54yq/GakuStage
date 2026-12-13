@@ -108,6 +108,8 @@ struct StageRuntimeState {
     bool requirePhotographyInput = false;
     std::atomic<bool> ownsPhotographyBackground{false};
     ULONGLONG motionHandoffStarted = 0;
+    int32_t motionHandoffOwnerScene = 0;
+    int32_t motionHandoffBackgroundScene = 0;
     ULONGLONG backgroundMissingSince = 0;
     uint64_t externalOwnerSession = 0;
     int32_t externalOwnerScene = 0;
@@ -735,6 +737,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.performanceCast = {};
     st.performancePlacements = {};
     st.performanceCamera = false;
+    st.ReleaseMotionCamera();
     st.performanceError = nullptr;
     st.roarFailed = false;
     st.roarEndHeld = false;
@@ -748,6 +751,8 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = true;
     st.motionHandoffStarted = 0;
+    st.motionHandoffOwnerScene = 0;
+    st.motionHandoffBackgroundScene = 0;
     st.backgroundMissingSince = 0;
     st.externalOwnerSession = 0;
     st.externalOwnerScene = 0;
@@ -810,6 +815,7 @@ static bool MountResolvedExternalBundle(const char* bundlePath, const std::strin
     st.performanceCast = {};
     st.performancePlacements = {};
     st.performanceCamera = false;
+    st.ReleaseMotionCamera();
     st.performanceError = nullptr;
     st.roarFailed = false;
     st.roarEndHeld = false;
@@ -834,6 +840,8 @@ static bool MountResolvedExternalBundle(const char* bundlePath, const std::strin
     st.durationSeconds = std::max(meniGeometry ? meni::duration : 0.f,st.show.tracks?st.show.tracks->duration:0.f);
     st.runner.expectedBackground = 0;
     st.motionHandoffStarted = 0;
+    st.motionHandoffOwnerScene = 0;
+    st.motionHandoffBackgroundScene = 0;
     st.backgroundMissingSince = 0;
     st.externalOwnerSession = 0;
     st.externalOwnerScene = 0;
@@ -872,6 +880,7 @@ static bool UnmountStageImpl() {
     st.performanceCast = {};
     st.performancePlacements = {};
     st.performanceCamera = false;
+    st.ReleaseMotionCamera();
     st.performanceError = nullptr;
     st.roarFailed = false;
     st.roarEndHeld = false;
@@ -881,6 +890,8 @@ static bool UnmountStageImpl() {
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = false;
     st.motionHandoffStarted = 0;
+    st.motionHandoffOwnerScene = 0;
+    st.motionHandoffBackgroundScene = 0;
     st.backgroundMissingSince = 0;
     st.useMeniGeometry = false;
     st.meniPlaying = false;
@@ -2544,6 +2555,16 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
     if (host) {
         State().host = *host;
         State().freeCamera.Init(*host);
+        State().roarPerformance.SetCameraAuthority(&State().freeCamera);
+        State().show.SetCameraAuthority(&State().freeCamera);
+        State().freeCamera.SetOutputReleaseHandler(+[](void* context, uint32_t) {
+            auto& st = *static_cast<StageRuntimeState*>(context);
+            if (!st.freeCamera.ActorsOwn()) st.performanceCamera = false;
+            if (st.il2cpp.ready) {
+                st.roarPerformance.ReleaseCamera(st.il2cpp);
+                if (st.show.view.camera || st.show.output.Visible()) st.show.ReleaseCamera(st.il2cpp);
+            }
+        }, &State());
         State().packages.Init(State().pluginsDir, *host);
     }
     if (host && host->queryService) {
@@ -2719,7 +2740,7 @@ static void StageTick(void*, float deltaTime) {
     const auto motion = input.photography ? ReadMotionPhotography(st.host, input.ownerScene) : GakuStageMotionInput{};
     if(st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && input.primaryActor && motion.primaryActor) input.primaryActor=motion.primaryActor;
     st.motionOwnsActorPose = motion.hasMotion &&
-        (motion.playing || motion.playbackSeconds > 0.f || motion.trackCamera);
+        (motion.playing || motion.playbackSeconds > 0.f);
     struct StageMountContext {
         meni::GeometryRuntime& runtime;
         const StagePhotographyInput& input;
@@ -2728,9 +2749,18 @@ static void StageTick(void*, float deltaTime) {
     } mountContext{st.meniGeometry, input, st, st.hasLogService ? &st.logService : nullptr};
     const bool venueTransition = st.runner.venue.AllowsVacancy(input.ownerScene);
     const bool opening = !st.runner.pendingBundlePath.empty() && !st.externalOwnerScene && !venueTransition;
+    if (st.motionHandoffStarted && !st.motionHandoffBackgroundScene && input.backgroundScene)
+        st.motionHandoffBackgroundScene = input.backgroundScene;
+    const bool handoffSceneChanged = st.motionHandoffStarted &&
+        (st.motionHandoffOwnerScene != input.ownerScene ||
+            (st.motionHandoffBackgroundScene && st.motionHandoffBackgroundScene != input.backgroundScene));
     bool handoffExpired = false;
-    if (opening && input.photography) {
-        if (!st.motionHandoffStarted) st.motionHandoffStarted = now;
+    if (opening && input.photography && !handoffSceneChanged) {
+        if (!st.motionHandoffStarted) {
+            st.motionHandoffStarted = now;
+            st.motionHandoffOwnerScene = input.ownerScene;
+            st.motionHandoffBackgroundScene = input.backgroundScene;
+        }
         const auto elapsed = now - st.motionHandoffStarted;
         // Advertise ownership first so Motion can restore its background on its next tick.
         if (elapsed < 100) return;
@@ -2740,18 +2770,20 @@ static void StageTick(void*, float deltaTime) {
         }
     }
     st.motionHandoffStarted = 0;
+    st.motionHandoffOwnerScene = 0;
+    st.motionHandoffBackgroundScene = 0;
     const bool samePhotographyOwner = input.photography && st.externalOwnerScene &&
         st.externalOwnerScene == input.ownerScene && st.externalOwnerSession == input.session;
-    if (st.requirePhotographyInput && samePhotographyOwner && !input.backgroundScene && !venueTransition) {
+    if (st.requirePhotographyInput && samePhotographyOwner && !input.backgroundScene && !venueTransition && !handoffSceneChanged) {
         if (!st.backgroundMissingSince) st.backgroundMissingSince = now;
         if (now - st.backgroundMissingSince < 400) return;
     }
     st.backgroundMissingSince = 0;
-    if (st.requirePhotographyInput || handoffExpired) {
+    if (st.requirePhotographyInput || handoffExpired || handoffSceneChanged) {
         const bool admitted = input.photography && (input.backgroundScene || venueTransition);
         const bool ownerChanged = st.externalOwnerScene &&
             (st.externalOwnerScene != input.ownerScene || st.externalOwnerSession != input.session || (!venueTransition && st.runner.expectedBackground != input.backgroundScene));
-        if (!admitted || ownerChanged || handoffExpired) {
+        if (!admitted || ownerChanged || handoffExpired || handoffSceneChanged) {
             const bool leavingPhotography = st.externalOwnerScene != 0;
             st.runner.RequestUnmount(leavingPhotography);
             st.roarRunner.RequestUnmount(leavingPhotography);
@@ -2771,6 +2803,7 @@ static void StageTick(void*, float deltaTime) {
             if (mountContext.log && mountContext.log->write)
                 mountContext.log->write(mountContext.log->context, leavingPhotography ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
                     handoffExpired ? "[GakuStage] Motion did not release the photography background; mount cancelled." :
+                    handoffSceneChanged ? "[GakuStage] Photography changed while waiting for Motion; cancelled the Stage mount." :
                     leavingPhotography ? "[GakuStage] Photography ended; retiring Stage before native scene loading." :
                     "[GakuStage] Internal stage requires an active photography session.");
         } else {
@@ -3037,6 +3070,7 @@ static void StageTick(void*, float deltaTime) {
                 }
                 state.roarPerformance.BindVirtualActorShader(il, dependencies);
                 state.performanceCamera = state.roarPerformance.CameraReady();
+                state.requestMotionCamera = state.performanceCamera;
                 state.actorPropsEnabled = state.actorSweatEnabled = allActorSlotsEnabled;
                 state.subtitlesEnabled = true;
                 state.subtitleOverlayEnabled = state.keepSubtitleOverlay;
@@ -3308,8 +3342,13 @@ static void StageTick(void*, float deltaTime) {
                 }
                 const bool waitingForMotion = st.WantsPresetCamera() && input.photography &&
                     st.motionCameraHandoff.isReleased && !st.motionCameraHandoff.isReleased();
+                if (!waitingForMotion && !motion.trackCamera && st.motionCameraHandoff.request) {
+                    st.motionCameraHandoff = {};
+                    st.motionCameraDeadline = 0;
+                }
                 if (waitingForMotion && now >= st.motionCameraDeadline) {
                     st.performanceCamera = false;
+                    st.ReleaseMotionCamera();
                     st.performanceError = "Motion 未能释放相机。请再次点击使用场景预设镜头。";
                 }
                 if (!st.roarPerformance.TickCamera(st.il2cpp, st.host,
@@ -3497,7 +3536,6 @@ static void StageTick(void*, float deltaTime) {
 
 static void StageShutdown(void*) {
     if (State().il2cpp.ready) State().antialiasing.Release(State().il2cpp);
-    State().freeCamera.Shutdown();
     State().cacheRepair.Wait();
     State().timelineMemory.reset();
     State().roarRunner.timelineMemory.reset();
@@ -3525,6 +3563,7 @@ static void StageShutdown(void*) {
         State().roarLighting.Reset(State().il2cpp);
         State().stageLighting.Reset(State().il2cpp);
     }
+    State().freeCamera.Shutdown();
     UnmountStageImpl();
 }
 

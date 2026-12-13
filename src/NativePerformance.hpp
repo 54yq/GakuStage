@@ -34,6 +34,8 @@
 #include "StageActorLightLookAt.hpp"
 #include "StageCameraSpotlights.hpp"
 #include "StageOutputCamera.hpp"
+#include "StageFreeCamera.hpp"
+#include "../include/GakuRenderCoordination.h"
 #include "StageLensProjection.hpp"
 #include "StageLetterbox.hpp"
 #include "StagePresentationFit.hpp"
@@ -99,6 +101,9 @@ class NativePerformance {
     inline static CameraRenderFn originalCameraRender{};
     GakuHookService cameraHooks{};
     void* cameraRenderTarget{};
+    GakuRenderCoordinationServiceV1 renderCoord{};
+    bool renderCoordRegistered{};
+    StageFreeCamera* cameraAuthority{};
     struct CameraPose { Vec position; Quat rotation; float fov; };
     Shot venueCameraMotion{};
     bool venueCameraMotionReady{};
@@ -2515,7 +2520,31 @@ class NativePerformance {
         if (originalCameraRender) originalCameraRender(context, camera, method);
     }
 
+    static void GAKU_CALL OnBeginCameraPre(void* userData, void* camera, uint32_t) {
+        auto* owner = static_cast<NativePerformance*>(userData);
+        if (owner && renderOwner.load(std::memory_order_acquire) == owner) CameraWritten(owner, 2, camera);
+    }
+
+public:
     bool ConnectCameraRender(UnityIl2CppBridge& il, const GakuHostApi& host) {
+        if (renderCoordRegistered || cameraRenderTarget) return true;
+        GakuRenderCoordinationServiceV1 coord{};
+        if (host.queryService && host.queryService(host.hostContext, GAKU_SERVICE_RENDER_COORDINATION,
+                GAKU_RENDER_COORDINATION_VERSION, sizeof(coord), &coord) == GAKU_OK &&
+            coord.abiVersion == GAKU_RENDER_COORDINATION_VERSION && coord.structSize >= sizeof(coord) &&
+            coord.registerObserver && coord.unregisterObserver &&
+            (!coord.getCapabilities || (coord.getCapabilities(coord.context) & GAKU_RENDER_COORD_CAP_CAMERA_EVENTS))) {
+            GakuRenderCoordinationCallbacksV1 cb{
+                GAKU_RENDER_COORDINATION_VERSION, sizeof(cb), "gakustage", this, &OnBeginCameraPre
+            };
+            renderOwner.store(this, std::memory_order_release);
+            if (coord.registerObserver(coord.context, &cb) == GAKU_OK) {
+                renderCoord = coord;
+                renderCoordRegistered = true;
+                return true;
+            }
+            renderOwner.store(nullptr, std::memory_order_release);
+        }
         auto* manager = il.FindClass("UnityEngine.Rendering", "RenderPipelineManager");
         auto* method = il.FindMethodWithParams(manager, "BeginCameraRendering", 2, "ScriptableRenderContext", "Camera");
         if (!method) {
@@ -2532,6 +2561,7 @@ class NativePerformance {
         return true;
     }
 
+private:
     StageLightingProbe::ActorPose ReadActorProbePose(UnityIl2CppBridge& il) const {
         if (!bound[0]) return {};
         const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
@@ -3207,6 +3237,7 @@ public:
         lastActorSample.reset();
     }
 
+    void SetCameraAuthority(StageFreeCamera* authority) { cameraAuthority = authority; }
     bool ActorSlotReady(size_t slot) const { return actorDirector && slot < tracks.size() && tracks[slot]; }
     bool ActorReady() const { return actorDirector && std::any_of(tracks.begin(), tracks.end(), [](auto* track) { return track != nullptr; }); }
     bool CameraReady() const { return cameraBound; }
@@ -3926,6 +3957,12 @@ public:
         lightingProbe.Stop();
         cameraThread.store(0, std::memory_order_release);
         currentCameraValid = false;
+        if (renderCoordRegistered) {
+            renderOwner.store(nullptr, std::memory_order_release);
+            if (renderCoord.unregisterObserver) renderCoord.unregisterObserver(renderCoord.context);
+            renderCoord = {};
+            renderCoordRegistered = false;
+        }
         if (cameraRenderTarget) {
             renderOwner.store(nullptr, std::memory_order_release);
             cameraHooks.release(cameraHooks.context, cameraRenderTarget);
@@ -3970,6 +4007,7 @@ public:
         presetLensSource = "idle";
         presetDisplayAspect = 0.f;
         stageOutput.Clear(il);
+        if (cameraAuthority) cameraAuthority->ReleaseOutput();
         if (actorOcclusionSetter) RestoreActorOcclusion(il);
         focusConfirmed = false;
         focusStatus = "idle";
@@ -5192,7 +5230,17 @@ public:
         }
         auto* camera = stageOutput.Output(il);
         if (!camera) {
-            if (!stageOutput.Create(il, il.Invoke(il.mCameraMain, nullptr))) {
+            auto* sourceCamera = il.Invoke(il.mCameraMain, nullptr);
+            if (cameraAuthority) {
+                const auto authState = cameraAuthority->AcquireOutput(sourceCamera, GetTickCount64());
+                if (authState == StageFreeCamera::OutputAcquire::Pending) return true;
+                if (authState == StageFreeCamera::OutputAcquire::Failed) {
+                    cameraFailure = "未能取得舞台相机控制权，已交还摄影相机。";
+                    ReleaseCamera(il);
+                    return false;
+                }
+            }
+            if (!stageOutput.Create(il, sourceCamera)) {
                 cameraFailure = stageOutput.Failure();
                 ReleaseCamera(il);
                 return false;
