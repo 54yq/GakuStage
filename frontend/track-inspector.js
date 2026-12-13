@@ -1,3 +1,4 @@
+import { loadTrackCatalog } from './track-catalog.js'
 const categories = {
   direct: '有专属控制', group: '随组控制', readonly: '随原轴运行或仅供查看',
   empty: '没有可控内容', unavailable: '尚未接入',
@@ -99,6 +100,12 @@ export function createTrackInspector({ seek, settings, setSweat }) {
   function jumpToControl(id) {
     const control = document.getElementById(id)
     if (!control) return
+    const section = control.closest('.accordion')
+    if (section && !section.classList.contains('open')) {
+      section.querySelector('.acc-header').click()
+      // Resolve the destination before centering a control in a collapsed section.
+      section.querySelector('.acc-reveal').getAnimations().forEach(animation => animation.finish())
+    }
     control.scrollIntoView?.({ block: 'center' })
     control.focus()
   }
@@ -266,7 +273,11 @@ export function createTrackInspector({ seek, settings, setSweat }) {
   slider.addEventListener('input', () => { preview = slider.valueAsNumber; updateStatus() })
   slider.addEventListener('change', () => { const time = slider.valueAsNumber; preview = undefined; seek(time) })
 
+  let loading
   function open(id) {
+    loading?.abort()
+    loading = new AbortController()
+    const { signal } = loading
     rows = []
     selected = undefined
     preview = undefined
@@ -276,10 +287,9 @@ export function createTrackInspector({ seek, settings, setSweat }) {
     detail.hidden = true
     if (!id) return
     coverage.textContent = '正在读取原生轨道'
-    fetch('./' + encodeURIComponent(id) + '.tracks.json')
-      .then(r => r.ok ? r.json() : Promise.reject(new Error('没有随面板发布轨道清单')))
+    loadTrackCatalog(id, signal)
       .then(catalog => {
-        if (stageId !== id) return
+        if (signal.aborted || stageId !== id) return
         if (catalog.stage !== id || catalog.version !== 1 || !Array.isArray(catalog.tracks))
           throw new Error('轨道清单与当前舞台不匹配')
         rows = catalog.tracks.map(row => isGobo02(row) ? { ...row, status: 'direct' } : row)
@@ -287,7 +297,7 @@ export function createTrackInspector({ seek, settings, setSweat }) {
         for (const group of new Set(rows.map(row => row.path[0]))) selectOption(directory, group, group)
         renderList()
       })
-      .catch(error => { if (stageId === id) coverage.textContent = error.message })
+      .catch(error => { if (!signal.aborted && stageId === id) coverage.textContent = error.message })
   }
 
   return {

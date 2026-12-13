@@ -29,6 +29,10 @@ class NativeStageProbes {
         if (!resolve || !field || !readField || !object) return false;
         cachedPointerField = field(object, "m_CachedPtr");
         getInstanceId = il.classGetMethod(object, "GetInstanceID", 0);
+        readActive = reinterpret_cast<decltype(readActive)>(
+            resolve("UnityEngine.SceneManagement.SceneManager::GetActiveScene_Injected"));
+        writeActive = reinterpret_cast<decltype(writeActive)>(
+            resolve("UnityEngine.SceneManagement.SceneManager::SetActiveScene_Injected"));
         getProbes = reinterpret_cast<decltype(getProbes)>(
             resolve("UnityEngine.LightmapSettings::get_lightProbes_Injected"));
         setProbes = reinterpret_cast<decltype(setProbes)>(
@@ -67,12 +71,90 @@ class NativeStageProbes {
         photographyProbes = nullptr;
     }
 
+    // Unity resolves RenderSettings (including the baked sky reflection)
+    // from the active scene, independently of the camera and volume stack.
+    void (*readActive)(int32_t*){};
+    bool (*writeActive)(const int32_t*){};
+    int32_t previousActive{}, activeVenue{};
+
+    void RestoreEnvironment() {
+        if (!previousActive) return;
+        int32_t current{};
+        readActive(&current);
+        if (current == activeVenue) writeActive(&previousActive);
+        previousActive = activeVenue = 0;
+    }
+
+    using RenderFn = void (*)(void*, void*, void*, void*);
+    inline static RenderFn renderOriginal{};
+    inline static std::atomic<NativeStageProbes*> renderOwner{};
+    GakuHookService hooks{};
+    void* renderAddress{};
+    DWORD thread{};
+    int32_t venue{}, backgroundScene{}, ownerScene{};
+    uint64_t renders{};
+    bool attemptedHook{}, detached{};
+
+    // Keep game updates and all photography tools in the photography scene.
+    // URP reads the active scene's ambient and specular environment before
+    // rendering individual cameras, so a camera callback would be too late.
+    static void Render(void* pipeline, void* context, void* cameras, void* method) {
+        auto* self = renderOwner.load(std::memory_order_acquire);
+        if (!self || GetCurrentThreadId() != self->thread || !self->venue || self->activeVenue) {
+            renderOriginal(pipeline, context, cameras, method);
+            return;
+        }
+        self->SelectEnvironment(self->venue, self->backgroundScene, self->ownerScene);
+        struct Restore {
+            NativeStageProbes* lighting;
+            ~Restore() { lighting->RestoreEnvironment(); }
+        } restore{self};
+        if (self->activeVenue) ++self->renders;
+        renderOriginal(pipeline, context, cameras, method);
+    }
+
 public:
+    uint64_t VenueRenders() const { return renders; }
+    void Configure(UnityIl2CppBridge& il, const GakuHostApi& host, int32_t scene, int32_t background, int32_t owner) {
+        if (venue != scene) renders = 0;
+        venue = scene;
+        backgroundScene = background;
+        ownerScene = owner;
+        if (!scene || attemptedHook || !readActive || !writeActive) return;
+        attemptedHook = true;
+        auto* klass = il.FindClass("UnityEngine.Rendering.Universal", "UniversalRenderPipeline");
+        auto* method = il.FindMethodWithParams(klass, "Render", 2, "ScriptableRenderContext", "List");
+        auto* address = method ? *static_cast<void**>(method) : nullptr;
+        if (!address || !host.queryService || host.queryService(host.hostContext, GAKU_SERVICE_HOOKS,
+            1, sizeof(hooks), &hooks) != GAKU_OK || !hooks.acquire || !hooks.release) return;
+        if (hooks.acquire(hooks.context, address, reinterpret_cast<void*>(&Render),
+            reinterpret_cast<void**>(&renderOriginal)) != GAKU_OK) return;
+        thread = GetCurrentThreadId();
+        renderAddress = address;
+        renderOwner.store(this, std::memory_order_release);
+    }
+
+    void SelectEnvironment(int32_t scene, int32_t background, int32_t owner) {
+        if (activeVenue && activeVenue != scene) RestoreEnvironment();
+        if (!scene || !background || !owner || activeVenue || !readActive || !writeActive) return;
+        int32_t current{};
+        readActive(&current);
+        if (current != background && current != owner) return;
+        if (writeActive(&scene)) {
+            previousActive = current;
+            activeVenue = scene;
+        }
+    }
     const char* Status() const { return status; }
     int Count() const { return count; }
 
     void Shutdown(UnityIl2CppBridge& il) {
         Clear(il);
+        if (renderAddress) {
+            renderOwner.store(nullptr, std::memory_order_release);
+            hooks.release(hooks.context, renderAddress);
+            renderAddress = nullptr;
+        }
         ReleasePhotographyProbes(il);
         restoreAfterUnload = 0;
     }
@@ -92,8 +174,11 @@ public:
     }
 
     void Clear(UnityIl2CppBridge& il) {
+        venue = 0; renders = 0;
+        RestoreEnvironment();
         const auto scene = std::exchange(attemptedScene, 0);
-        if (!applied) return;
+        if (!applied && !detached) return;
+        detached = false;
         if (CurrentProbes(il) == applied) {
             if (auto* original = CachedPointer(il.gcTarget(photographyProbes))) {
                 setProbes(original);
@@ -129,10 +214,13 @@ public:
         auto* photography = restoreAfterUnload == originalScene && photographyProbes ?
             il.gcTarget(photographyProbes) : Unwrap(il, getSceneProbes(&originalScene));
         auto* original = CachedPointer(photography);
-        if (!native || !original || native == original) {
+        // Some external scenes have no baked data. In that case the
+        // photography probes must not remain the global fallback.
+        if (!original) {
             status = "scene_probes_unavailable";
             return;
         }
+        if (native == original) native = nullptr;
         auto* retained = il.gcNew(photography, false);
         if (!retained) {
             status = "photography_probes_unavailable";
@@ -140,20 +228,32 @@ public:
         }
         ReleasePhotographyProbes(il);
         photographyProbes = retained;
-        setProbes(native);
-        tetrahedralize();
+        if (native) {
+            setProbes(native);
+            tetrahedralize();
+            count = getCount ? getCount() : -1;
+        }
+        if (!native || count == 0) {
+            native = nullptr;
+            auto* settings = il.FindClass("UnityEngine", "LightmapSettings");
+            auto* setter = settings ? il.classGetMethod(settings, "set_lightProbes", 1) : nullptr;
+            void* args[]{nullptr};
+            if (setter) il.Invoke(setter, nullptr, args);
+            count = 0;
+        }
         restoreAfterUnload = 0;
-        count = getCount ? getCount() : -1;
         if (CurrentProbes(il) != native) {
             setProbes(original);
             tetrahedralize();
             status = "write_failed";
+            count = getCount ? getCount() : -1;
             ReleasePhotographyProbes(il);
             return;
         }
         applied = native;
         photographyScene = originalScene;
-        status = "active";
+        detached = !native;
+        status = detached ? "isolated_without_probes" : "active";
     }
 };
 

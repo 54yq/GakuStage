@@ -87,7 +87,7 @@ class StageOutputCamera {
             if (!handle) { success = false; break; }
             photoCanvases.push_back(handle);
             void* replacement[]{camera};
-            if (!il.InvokeSetter(canvasSetCamera, object, replacement)) { success = false; break; }
+            if (!il.InvokeSetter(canvasSetCamera, object, replacement) || il.Invoke(canvasGetCamera, object) != camera) { success = false; break; }
         }
         il.gcFree(pin);
         return success;
@@ -247,6 +247,7 @@ public:
     }
 
     bool ApplyNativeOcclusionTest(UnityIl2CppBridge& il, bool requested) {
+        if (!requested && !testOriginalOcclusion.has_value()) return false;
         auto* camera = Output(il);
         if (!Visible() || !Exists(il, camera) || !il.mCameraGetOcclusion || !il.mCameraSetOcclusion)
             return false;
@@ -275,33 +276,36 @@ public:
         }
         if (!il.InvokeSetter(setEnabled, camera, enable) || !il.InvokeSetter(setActive, il.gcTarget(root), enable))
             return false;
+        // Keep a live event camera throughout the swap. The caller rolls
+        // back partially transferred canvases via Clear on any failure.
+        if (!il.ReadBool(getEnabled, camera) || !TransferPhotoCanvases(il, original, camera)) return false;
         sourceSuspended = il.InvokeSetter(setEnabled, original, disable);
-        return OriginalSuspended(il) && il.ReadBool(getEnabled, camera) && TransferPhotoCanvases(il, original, camera);
+        return OriginalSuspended(il);
     }
 
     void Clear(UnityIl2CppBridge& il) {
         testOriginalOcclusion.reset();
         auto* gameObject = root ? il.gcTarget(root) : nullptr;
-        if (Exists(il, gameObject)) {
-            bool off = false;
-            void* inactive[]{&off};
-            il.InvokeSetter(setActive, gameObject, inactive);
-        }
         auto* original = Source(il);
         auto* camera = Output(il);
+        if (sourceSuspended && Exists(il, original)) {
+            bool on = true;
+            void* enabled[]{&on};
+            il.InvokeSetter(setEnabled, original, enabled);
+        }
         for (auto* handle : photoCanvases) {
             auto* canvas = il.gcTarget(handle);
-            if (Exists(il, canvas) && il.Invoke(canvasGetCamera, canvas) == camera) {
+            if (camera && Exists(il, canvas) && il.Invoke(canvasGetCamera, canvas) == camera) {
                 void* args[]{Exists(il, original) ? original : nullptr};
                 il.InvokeSetter(canvasSetCamera, canvas, args);
             }
             il.gcFree(handle);
         }
         photoCanvases.clear();
-        if (sourceSuspended && Exists(il, original)) {
-            bool on = true;
-            void* enabled[]{&on};
-            il.InvokeSetter(setEnabled, original, enabled);
+        if (Exists(il, gameObject)) {
+            bool off = false;
+            void* inactive[]{&off};
+            il.InvokeSetter(setActive, gameObject, inactive);
         }
         if (auto* originalBrain = sourceBrain ? il.gcTarget(sourceBrain) : nullptr;
             sourceBrainSuspended && Exists(il, originalBrain)) {

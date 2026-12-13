@@ -6,19 +6,34 @@
 namespace GakuStage {
 class NativeBackgroundMovies {
 public:
+    // A decoded frame can advance steadily behind the transport. Keep strict
+    // admission separate from continuity within an already visible shot.
+    static bool FrameStale(int expected, int frame, int& lastDisplayed, bool wrongShot,
+                           bool continuous, double fps) {
+        if (!continuous) lastDisplayed = -1;
+        if (wrongShot) { lastDisplayed = -1; return true; }
+        if (frame >= 0) lastDisplayed = frame;
+        if (expected < 0 || lastDisplayed < 0) return true;
+        const int lag = expected - lastDisplayed;
+        // About 1/6 s at 30/60 fps. Never extend the lead allowance.
+        const int budget = fps > 0 ? static_cast<int>(std::clamp(fps / 6. + .5, 3., 10.)) : 5;
+        return lag > budget || lag < -2;
+    }
     struct Player {
         std::string name;
         std::filesystem::path cacheFile;
         double sourceFramesPerSecond{};
         int sourceFrameCount{};
         void *movie{}, *graphic{}, *renderer{};
-        bool visible{}, nativeClipActive{}, fileBound{};
+        void *output{}, *originalMaterial{};
+        bool textureBound{};
+        bool originallyEnabled{}, visible{}, nativeClipActive{}, fileBound{};
         int frame = -1;
         int decoderStatus = -1;
         bool prepareRequested{}, prepareFailed{}, movieInfoReady{}, prepared{};
         unsigned prepareAttempts{};
         ULONGLONG prepareStarted{};
-        int lastVerifiedFrame = -1;
+        int lastDisplayedFrame = -1;
     };
 
 private:
@@ -73,7 +88,8 @@ private:
     void *getPlayer{}, *frameAvailable{}, *displayedFrame{}, *nativeDisplayVisible{};
     void *timeToFrame{}, *clampFrame{}, *setAlpha{}, *isClipActive{}, *moviePathField{}, *setPath{};
     void *setFile{}, *stopDecoder{}, *getStatus{}, *setMovieInfo{}, *noneToken{};
-    void *invalidateGraphic{}, *getAlpha{};
+    void *invalidateGraphic{}, *getAlpha{}, *getGraphicEnabled{}, *setGraphicEnabled{};
+    void *cloneMaterial{}, *destroyMaterial{}, *movieMaterial{}, *graphicMaterial{}, *assignMaterial{}, *updateMaterial{};
     bool frameDouble{}, enabled{}, wasPlaying{}, nativeTimelineDriver{};
     int selected = -1, expected = -1;
     int drawnPlayer = -1;
@@ -82,6 +98,7 @@ private:
     bool preparationFailed{};
     bool verified{};
     bool displayAllowed{};
+    unsigned lateSamples{}, expiredSamples{};
     const char* status = "unavailable";
 
     static double Number(const GakuMotion::jsonlite::Value& row, const char* member, double fallback) {
@@ -181,6 +198,8 @@ public:
     void* ActiveGraphic(UnityIl2CppBridge& il) const {
         return displayAllowed && selected >= 0 ? il.gcTarget(players[selected].graphic) : nullptr;
     }
+    unsigned LateSamples() const { return lateSamples; }
+    unsigned ExpiredSamples() const { return expiredSamples; }
     bool DisplayAllowed() const { return displayAllowed; }
     bool Enabled() const { return enabled; }
     const char* Status() const { return status; }
@@ -188,10 +207,24 @@ public:
     void Clear(UnityIl2CppBridge& il) {
         for (auto& player : players) {
             if (enabled && player.renderer) {
+                if (auto* graphic = il.gcTarget(player.graphic)) {
+                    if (player.output && il.Invoke(graphicMaterial, graphic) == il.gcTarget(player.output)) {
+                        void* args[]{player.originalMaterial ? il.gcTarget(player.originalMaterial) : nullptr};
+                        il.InvokeSetter(assignMaterial, graphic, args);
+                    }
+                    void* restore[]{&player.originallyEnabled};
+                    il.InvokeSetter(setGraphicEnabled, graphic, restore);
+                }
                 float hidden = 0.f;
                 void* args[]{&hidden};
                 il.InvokeSetter(setAlpha, il.gcTarget(player.renderer), args);
             }
+            if (player.output) {
+                void* args[]{il.gcTarget(player.output)};
+                if (args[0]) il.Invoke(destroyMaterial, nullptr, args);
+                il.gcFree(player.output);
+            }
+            if (player.originalMaterial) il.gcFree(player.originalMaterial);
             for (auto* handle : {player.movie, player.graphic, player.renderer})
                 if (handle) il.gcFree(handle);
         }
@@ -199,6 +232,7 @@ public:
         cues.clear();
         selected = expected = drawnPlayer = -1;
         verified = enabled = nativeTimelineDriver = false;
+        lateSamples = expiredSamples = 0;
         visibility = {};
         cadence = {};
         wasPlaying = false;
@@ -258,6 +292,15 @@ public:
         frameAvailable = il.classGetMethod(cri, "get_isFrameAvailable", 0);
         displayedFrame = il.classGetMethod(cri, "GetDisplayedFrameNo", 0);
         nativeDisplayVisible = il.classGetMethod(movieClass, "IsTargetDisplayVisible", 0);
+        auto* unityObject = il.FindClass("UnityEngine", "Object");
+        cloneMaterial = il.FindMethodWithParams(unityObject, "Instantiate", 1, "UnityEngine.Object");
+        destroyMaterial = il.FindMethodWithParams(unityObject, "Destroy", 1, "UnityEngine.Object");
+        movieMaterial = il.classGetMethod(controller, "get_material", 0);
+        graphicMaterial = il.classGetMethod(rawClass, "get_material", 0);
+        assignMaterial = il.classGetMethod(rawClass, "set_material", 1);
+        updateMaterial = il.classGetMethod(cri, "UpdateMaterial", 1);
+        getGraphicEnabled = il.classGetMethod(rawClass, "get_enabled", 0);
+        setGraphicEnabled = il.classGetMethod(rawClass, "set_enabled", 1);
         invalidateGraphic = il.classGetMethod(rawClass, "SetAllDirty", 0);
         auto* getRenderer = il.classGetMethod(rawClass, "get_canvasRenderer", 0);
         setAlpha = il.FindMethodWithParams(rendererClass, "SetAlpha", 1, "Single");
@@ -276,7 +319,7 @@ public:
         if (!nameField || !targetField || !descendants || !getPlayer || !setFile || !getStatus ||
             !setMovieInfo || !noneToken || !frameAvailable || !displayedFrame ||
             (!nativeTimelineDriver && (!nativeDisplayVisible || !isClipActive)) ||
-            !getRenderer || !setAlpha || !timeToFrame ||
+            !getGraphicEnabled || !setGraphicEnabled || !getRenderer || !setAlpha || !timeToFrame ||
             !moviePathField || !setPath || !keepTransparent)
             return false;
 
@@ -384,6 +427,7 @@ public:
                 writeObject(object, moviePathField, cached);
                 found->fileBound = read(moviePathField, object) == cached;
                 found->movie = il.gcNew(object, false);
+                found->originallyEnabled = il.ReadBool(getGraphicEnabled, target);
                 found->graphic = il.gcNew(target, false);
                 found->renderer = il.gcNew(renderer, false);
             }
@@ -414,6 +458,7 @@ public:
             if (cut != currentCue->cuts.begin()) currentCut = *std::prev(cut);
             if (cut != currentCue->cuts.end()) nextCut = *cut;
         }
+        if (seeking) drawnPlayer = -1;
         const bool transportChanged = seeking || currentCue != visibility.cue || wasPlaying != playing;
         const auto now = GetTickCount64();
         if (currentCue != visibility.cue || !playing || seeking) cadence = {};
@@ -433,7 +478,6 @@ public:
             player.decoderStatus = cri ? il.ReadValue<int>(getStatus, cri, -1) : -1;
             player.frame = -1;
             if (static_cast<int>(i) != selected || !movie) continue;
-            if (transportChanged) player.lastVerifiedFrame = -1;
             const bool available = cri && il.ReadBool(frameAvailable, cri);
             const int currentFrame = cri && (available || playing)
                 ? il.ReadValue<int>(displayedFrame, cri, -1) : -1;
@@ -458,12 +502,17 @@ public:
                  (firstNextFrame >= 0 && player.frame >= firstNextFrame));
             verified = player.frame >= 0 && expected >= 0 &&
                 !wrongShot && std::abs(player.frame - expected) <= (playing ? 2 : 1);
-            if (verified) player.lastVerifiedFrame = player.frame;
-            stale = !verified && expected >= 0 && (wrongShot ||
-                (player.lastVerifiedFrame >= 0 && expected - player.lastVerifiedFrame > 5));
+            const bool continuous = !transportChanged && playing && visibility.admitted &&
+                currentCut == visibility.cut;
+            const bool expired = FrameStale(expected, player.frame, player.lastDisplayedFrame,
+                wrongShot, continuous, player.sourceFramesPerSecond);
+            stale = !verified && (wrongShot || (continuous && expired));
+            if (continuous && !verified && !expired && player.frame >= 0) ++lateSamples;
+            if (continuous && stale && !wrongShot) ++expiredSamples;
 
         }
         displayAllowed = visibility.Update(currentCue, playing, seeking, verified, currentCut, stale);
+        if (!displayAllowed) drawnPlayer = -1;
         status = selected < 0 ? "outside_clip" :
             displayAllowed && !verified ? "holding_display_between_frames" :
             !players[selected].nativeClipActive ? "native_clip_not_active" :
@@ -480,6 +529,39 @@ public:
         for (size_t i = 0; i < players.size(); ++i) {
             auto& player = players[i];
             const bool show = static_cast<int>(i) == selected && displayAllowed;
+            // A preroll texture can survive an alpha change when the native UI
+            // rebuilds its material. Only submit the selected RawImage to Canvas.
+            // Keep the object and its CRI controller alive for future seeks.
+            auto* graphic = il.gcTarget(player.graphic);
+            if (!graphic) { clean = false; player.visible = false; continue; }
+            if (il.ReadBool(getGraphicEnabled, graphic) != show) {
+                bool draw = show;
+                void* args[]{&draw};
+                if (!il.InvokeSetter(setGraphicEnabled, graphic, args) ||
+                    il.ReadBool(getGraphicEnabled, graphic) != show) clean = false;
+                if (show) drawnPlayer = -1;
+            }
+            // Native preroll can overwrite the shared UI material after the
+            // selected player has decoded its frame. Isolate only the output.
+            if (show && nativeTimelineDriver && updateMaterial && cloneMaterial && destroyMaterial &&
+                movieMaterial && graphicMaterial && assignMaterial) {
+                auto* movie = il.gcTarget(player.movie);
+                auto* cri = il.Invoke(getPlayer, movie);
+                auto* current = il.Invoke(graphicMaterial, graphic);
+                if (!player.output && cri) {
+                    void* source[]{il.Invoke(movieMaterial, movie)};
+                    if (!source[0]) source[0] = current;
+                    if (auto* mat = source[0] ? il.Invoke(cloneMaterial, nullptr, source) : nullptr) {
+                        player.output = il.gcNew(mat, false);
+                        if (current) player.originalMaterial = il.gcNew(current, false);
+                    }
+                }
+                void* args[]{player.output ? il.gcTarget(player.output) : nullptr};
+                if (cri && args[0] && il.ReadValue<bool>(updateMaterial, cri, false, args)) {
+                    player.textureBound = current == args[0] || il.InvokeSetter(assignMaterial, graphic, args);
+                    if (current != args[0]) drawnPlayer = -1;
+                }
+            }
             float opacity = show ? 1.f : 0.f;
             auto* renderer = il.gcTarget(player.renderer);
             if (!getAlpha || il.ReadValue<float>(getAlpha, renderer, -1.f) != opacity) {

@@ -10,6 +10,7 @@ struct StagePhotographyInput {
     bool photography{};
     float sourceSeconds{};
     void* primaryActor{};
+    int activeScene{};
 };
 
 inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mountedStage,
@@ -20,6 +21,9 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
     auto* activeMethod = manager ? il.classGetMethod(manager, "GetActiveScene", 0) : nullptr;
     const int active = activeMethod ? il.ReadValue<int>(activeMethod, nullptr) : 0;
     if (!active) return input;
+    input.activeScene=active;
+    // Free camera still needs the active scene when no unique Photography owner exists.
+    const auto activeOnly = input;
     auto sceneName = [&](int handle) {
         void* args[]{&handle};
         return LiveBundleMountRunner::ReadString(il.Invoke(il.mSceneGetName, nullptr, args));
@@ -38,7 +42,7 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
         if (!scene || scene == mountedStage || scene == mountedTimeline) continue;
         const auto name = sceneName(scene);
         if (name == L"Photography") {
-            if (input.ownerScene) return {};
+            if (input.ownerScene) return activeOnly;
             input.ownerScene = scene;
         } else if (name.starts_with(L"env_3d_")) {
             if (scene == active) input.backgroundScene = scene;
@@ -47,7 +51,7 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
             else environment = scene;
         }
     }
-    if (!input.ownerScene) return {};
+    if (!input.ownerScene) return activeOnly;
     // Motion may make an additive environment active during a handoff.
     // Keep the original environment while it is loaded in the same photography session.
     if (input.ownerScene == previousOwner && previousBackgroundLoaded)

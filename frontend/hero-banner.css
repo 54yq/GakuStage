@@ -1,0 +1,57 @@
+/* Layer the active jacket tint, full-width stage light and undistorted Live portrait. */
+.hero{background:#151e30}
+.heroAmbient,.hero .visual,.heroGlow{pointer-events:none}
+.heroAmbient{position:absolute;inset:0;z-index:-3;opacity:.14;overflow:hidden}
+.heroAmbient img{position:absolute;inset:-12%;width:124%;height:124%;object-fit:cover;filter:blur(48px) saturate(1.4)}
+.hero .visual{width:73%;background:none;display:block;overflow:hidden}
+.hero .visual:has(img):after{
+ width:min(100%,177.77778cqh);
+ backdrop-filter:blur(12px);
+ mask-image:linear-gradient(90deg,transparent,#000b 9%,#0008 18%,#0002 28%,transparent 37%)
+}
+.heroGlow{position:absolute;inset:0;mask-image:linear-gradient(90deg,transparent,#0002 14%,#0008 35%,#000c 53%,#000 77%)}
+.hero .heroGlow img{position:absolute;inset:-8%;width:116%;height:116%;object-fit:cover;mask-image:none;filter:blur(36px) saturate(1.14);opacity:.88}
+.hero .visual>img{
+ position:absolute;right:0;top:50%;transform:translateY(-50%);
+ width:min(100%,177.77778cqh);height:auto;aspect-ratio:16/9;object-fit:fill;
+ --blend:linear-gradient(90deg,transparent,#00000005 5%,#0000001a 10%,#00000042 16%,#00000083 22%,#000000c7 28%,#000000f2 35%,#000 41%);
+ mask-image:var(--blend);
+}
+/* Only blend the horizontal seams when a narrow banner leaves space above and below. */
+@container (aspect-ratio < 16/9){
+ .hero .visual>img{
+  mask-image:var(--blend),linear-gradient(180deg,transparent,#000 6% 94%,transparent);
+  mask-composite:intersect
+ }
+}
+.heroGlow .placeholder,.heroAmbient .placeholder{display:none}
+.hero:before{
+ background:linear-gradient(90deg,#1520354d,#17203157 28%,#131c304d 43%,#11172a14 60%,transparent 75%),
+  linear-gradient(0deg,#10142366,transparent 46%);
+}
+.hero .heroTitle{margin:10px 0 10px;max-width:88%}
+.hero .heroText .stageTitle{font-size:clamp(28px,3vw,32px);line-height:1.23;letter-spacing:-.018em;font-weight:650}
+.hero .heroText .detailCue{margin-left:12px;background:#18223470;border-color:#ffffff25;color:#c3d3e9}
+.hero .heroText .detailCue:hover{color:white;border-color:#adcfff80;background:#36547a}
+.hero .heroText .row{align-items:flex-end}
+.hero .heroText .mini{position:relative;inset:auto;min-height:30px;font-size:12px;gap:6px;padding:0 10px;background:#0c132575;border-color:#c6dbfe35}
+.hero .heroText .mini:hover{background:#345582}
+@media(max-width:830px){
+ .hero .heroText{width:76%;padding:22px}
+ .hero .heroText .row{gap:7px}
+ .hero .heroText .stageTitle{font-size:26px}
+ .hero .heroText .primary{gap:9px;padding-inline:12px}
+}
+@media(max-width:670px){
+ .hero .heroText{width:100%;padding:18px}
+ .hero .heroTitle{max-width:77%}
+ .hero .heroText .row{gap:8px}
+ .hero .heroText .mini{min-height:28px}
+ .hero:before{background:linear-gradient(90deg,#131b31e0,#131b3199 45%,#121c3126 85%),linear-gradient(0deg,#0c13258c,transparent 52%)}
+}
+@media(max-width:510px){
+ .hero .heroText{padding:15px}
+ .hero .heroText .stageTitle{font-size:23px}
+ .hero .heroText .row{gap:6px}
+ .hero .heroText .primary{padding-inline:8px;gap:4px}
+}

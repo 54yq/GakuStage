@@ -477,6 +477,14 @@ public:
     }
 
     float SuitcaseScale() const { return suitcaseScale; }
+    void* Watergun(UnityIl2CppBridge& il) const {
+        if (!sampledCount) return nullptr;
+        for (const auto& prop:props) if(prop.slot==0 && prop.visible)
+            for (const auto& t:prop.targets)
+                if(t.path=="Root_Watergun/Prop_Watergun" && t.propTransform && t.sampledClip!=SIZE_MAX)
+                    return il.gcTarget(t.propTransform);
+        return nullptr;
+    }
     unsigned Sampled() const { return sampledCount; }
     unsigned Failed() const { return failedCount + sourceCount - static_cast<unsigned>(props.size()); }
     const char* Status() const { return status; }

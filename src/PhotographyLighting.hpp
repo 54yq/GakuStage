@@ -5,6 +5,15 @@
 
 namespace GakuStage {
 class PhotographyLighting {
+    struct Tint { float r,g,b,a; };
+    struct Grade { void* handle; Tint original; };
+    std::vector<Grade> grades;
+    struct Overlay {void* ref; float cutoff;};
+    std::vector<Overlay> overlays;
+    void* cutoffSetter{};
+    bool overlayVisible=true;
+    void* setColor = nullptr;
+    int appliedColor = -1, appliedStrength = -1;
     struct Entry { void* handle; bool enabled; };
     struct TextureOverride { void* material; void* original; size_t property; };
     std::vector<Entry> entries;
@@ -44,6 +53,11 @@ private:
         auto* texture = il.FindClass("UnityEngine", "Texture2D");
         if (!material || !texture || !il.mObjectGetName) return;
         auto* getMaterials = il.classGetMethod(il.cRenderer, "get_sharedMaterials", 0);
+        auto* cutoffGetter=il.FindMethodWithParams(material,"GetFloat",1,"String");
+        cutoffSetter=il.FindMethodWithParams(material,"SetFloat",2,"String","Single");
+        auto* getColor = il.FindMethodWithParams(material, "GetColor", 1, "String");
+        auto* has = il.FindMethodWithParams(material, "HasProperty", 1, "String");
+        setColor = il.FindMethodWithParams(material, "SetColor", 2, "String", "Color");
         auto* getShader = il.classGetMethod(material, "get_shader", 0);
         auto* getTexture = il.FindMethodWithParams(material, "GetTexture", 1, "String");
         auto* white = il.classGetMethod(texture, "get_whiteTexture", 0);
@@ -68,9 +82,22 @@ private:
                 auto* shader = il.Invoke(getShader, value);
                 if (!shader) continue;
                 const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, shader));
+                if(name==L"GakuMotion/ExternalStageGroundOverlay" && cutoffGetter && cutoffSetter &&
+                    LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName,value))==L"material_08"){
+                    void* key[]{il.stringNew("_Cutoff")};
+                    float cutoff=il.ReadValue<float>(cutoffGetter,value,NAN,key);
+                    if(std::isfinite(cutoff)) if(auto* ref=il.gcNew(value,false)) overlays.push_back({ref,cutoff});
+                }
                 const size_t property = name == L"GakuMotion/ExternalStageStatic" ? 0 :
                                         name == L"GakuMotion/ExternalStageAdditive" ? 1 : 2;
                 if (property == 2 || !textureNames[property] || !neutralTextures[property]) continue;
+                if (getColor && has && setColor) {
+                    void* key[]{il.stringNew("_StageGrade")};
+                    if (key[0] && il.ReadValue<bool>(has, value, false, key)) {
+                        auto tint = il.ReadValue<Tint>(getColor, value, Tint{}, key);
+                        if (tint.a > 0) if (auto* ref = il.gcNew(value, false)) grades.push_back({ref, tint});
+                    }
+                }
                 void* args[]{il.gcTarget(textureNames[property])};
                 auto* original = il.Invoke(getTexture, value, args);
                 auto* originalHandle = original ? il.gcNew(original, false) : nullptr;
@@ -86,7 +113,41 @@ private:
     }
 
 public:
+    void OverlayVisible(UnityIl2CppBridge& il,bool visible){
+        if(visible==overlayVisible) return;
+        for(auto& o:overlays){
+            float value=visible?o.cutoff:2.f;
+            void* args[]{il.stringNew("_Cutoff"),&value};
+            il.InvokeSetter(cutoffSetter,il.gcTarget(o.ref),args);
+        }
+        overlayVisible=visible;
+    }
+    size_t GradeCount() const { return grades.size(); }
+    void ApplyGrade(UnityIl2CppBridge& il, int rgb, int strength) {
+        if (grades.empty() || (appliedColor == rgb && appliedStrength == strength)) return;
+        void* key = il.stringNew("_StageGrade");
+        if (!key) return;
+        for (const auto& entry : grades) {
+            auto* mat = il.gcTarget(entry.handle);
+            if (!mat) continue;
+            Tint tint = entry.original;
+            if (rgb >= 0) tint = {((rgb >> 16)&255)/255.f, ((rgb >> 8)&255)/255.f, (rgb&255)/255.f,
+                rgb == 0xffffff ? 0.f : std::clamp(tint.a * strength * .02f, 0.f, 1.f)};
+            void* args[]{key, &tint};
+            il.InvokeSetter(setColor, mat, args);
+        }
+        appliedColor = rgb;
+        appliedStrength = strength;
+    }
+
     void Reset(UnityIl2CppBridge& il) {
+        OverlayVisible(il,true);
+        for(auto& o:overlays) il.gcFree(o.ref);
+        overlays.clear();
+        if (appliedColor >= 0) ApplyGrade(il, -1, -1);
+        for (auto& entry : grades) il.gcFree(entry.handle);
+        grades.clear();
+        appliedColor = appliedStrength = -1;
         // This scene is being retired. Keep its lights off while Unity unloads it.
         for (const auto& entry : entries) il.gcFree(entry.handle);
         for (const auto& entry : textures) {
@@ -149,8 +210,9 @@ public:
                 if (scope != Scope::Imported && volume) {
                     if (!il.mObjectGetName) return;
                     const auto objectName = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, go));
-                    if (scope == Scope::OriginalActors ? !objectName.starts_with(L"ToonLight_") :
-                        objectName != L"Global Light Probe") return;
+                    // The two leases partition every original volume, including
+                    // unnamed or venue-specific post-processing profiles.
+                    if ((scope == Scope::OriginalActors) != objectName.starts_with(L"ToonLight_")) return;
                 }
                 if (!seen.insert(component).second) return;
                 if (void* handle = il.gcNew(component, false))

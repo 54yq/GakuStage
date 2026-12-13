@@ -31,10 +31,12 @@ class GeometryRuntime {
     void* setLocalRotation = nullptr;
     void* setShaderFloat = nullptr;
     Vector3 anchor{};
+    std::array<int,4> placement{};
     float appliedFrame = -1.f;
 
-    bool ShaderFrame(UnityIl2CppBridge& il, float frame) {
-        void* property = il.stringNew("_GakuExternalStageLightFrame");
+    bool grade = false, mask = false;
+    bool ShaderFrame(UnityIl2CppBridge& il, float frame, const char* name = "_GakuExternalStageLightFrame") {
+        void* property = il.stringNew(name);
         if (!property || !setShaderFloat) return false;
         void* args[]{property, &frame};
         void* exception = nullptr;
@@ -50,10 +52,20 @@ class GeometryRuntime {
     }
 
 public:
+    void Effects(UnityIl2CppBridge& il, bool enabled, bool crossing) {
+        if (grade != enabled && ShaderFrame(il, enabled ? 1.f : 0.f, "_GakuExternalStageGradeEnabled")) grade = enabled;
+        if (mask != crossing && ShaderFrame(il, crossing ? 1.f : 0.f, "_GakuExternalStageForegroundMask")) mask = crossing;
+    }
+    void Place(const std::array<int,4>& values) {
+        if (values == placement) return;
+        placement = values;
+        appliedFrame = -1;
+    }
+    Vector3 Anchor() const { return anchor; }
     bool Bound() const { return transforms[0] != nullptr; }
 
     void Reset(UnityIl2CppBridge& il) {
-        if (Bound()) ShaderFrame(il, 0.f);
+        if (Bound()) { Effects(il, false, false); ShaderFrame(il, 0.f); }
         for (void*& handle : transforms) {
             if (handle) il.gcFree(handle);
             handle = nullptr;
@@ -131,7 +143,14 @@ public:
         const float time = std::isfinite(motion.sourceSeconds) ? motion.sourceSeconds : 0.f;
         const float frame = std::clamp(time, 0.f, duration) * 30.f;
         if (frame == appliedFrame) return true;
-        bool ok = ShaderFrame(il, frame) && Write(il, setWorldPosition, 0, StagePosition(anchor, frame));
+        const float yaw = placement[3] * .01745329252f;
+        const auto p = StagePosition({}, frame);
+        const float c = std::cos(yaw), s = std::sin(yaw);
+        const Vector3 position{anchor.x + placement[0]*.01f + c*p.x + s*p.z,
+            anchor.y + placement[1]*.01f + p.y, anchor.z + placement[2]*.01f - s*p.x + c*p.z};
+        bool ok = ShaderFrame(il, frame) && Write(il, setWorldPosition, 0, position);
+        if (appliedFrame < 0) ok = Write(il, setWorldRotation, 0,
+            Quaternion{0, std::sin(yaw*.5f), 0, std::cos(yaw*.5f)}) && ok;
         const std::array<std::span<const source_vmd::BoneKey>, 2> doors{meniLeftDoor, meniRightDoor};
         for (size_t i = 0; i < doors.size(); ++i) {
             const auto q = source_vmd::Sample(doors[i], frame).rotation;

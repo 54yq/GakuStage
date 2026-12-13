@@ -166,7 +166,7 @@ public:
     void Shutdown(UnityIl2CppBridge& il) { ClearAll(il, true); }
 
     void Publish(UnityIl2CppBridge& il, size_t index, int actorId, void* controller, void* root,
-                 double seconds, const std::wstring& pluginsDir) {
+                 double seconds, const std::wstring& pluginsDir, bool externalPose = false, bool packageWind = false) {
         if (index >= slots.size()) return;
         auto& slot = slots[index];
         if (!actorId || !controller || !root) {
@@ -203,9 +203,9 @@ public:
         GbbFrame frame{};
         frame.size = sizeof(frame);
         frame.version = GBB_API_VERSION;
-        // Stage already supplies the pose through the native Timeline.
-        // Use the same Swing bridge without replacing that authored pose.
-        frame.flags = GBB_FRAME_FILTER_AUTHORED_SCENE_FORCES;
+        // Timeline owns native Live poses. External clips must also reach Swing's input stream.
+        frame.flags = externalPose ? (GBB_FRAME_INJECT | (packageWind ? 0u : GBB_FRAME_NO_SCENE_FORCES))
+                                   : GBB_FRAME_FILTER_AUTHORED_SCENE_FORCES;
         frame.actor = controller;
         frame.animator = animator;
         frame.clip_time = static_cast<float>(seconds);
@@ -272,6 +272,10 @@ public:
             }
         } else if (result == GBB_PENDING) slot.status = "native_swing_pending";
         else slot.status = "native_swing_rejected";
+    }
+
+    bool Incompatible(size_t index) const {
+        return index>=slots.size() || (slots[index].attempted && slots[index].publishResult==GBB_E_UNAVAILABLE);
     }
 
     const char* Status(size_t index) const {

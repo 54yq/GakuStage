@@ -1,0 +1,31 @@
+.extTimeline{min-width:0;display:grid;gap:9px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.extTimeline strong{color:var(--fg)}
+.extTimeline .chip[aria-pressed=true]{color:var(--accent);background:var(--highlight)}
+.extSheet{display:grid;grid-template-columns:min(31%,108px) minmax(0,1fr);background:var(--recess);border-radius:var(--r);overflow:hidden}
+.extScroll{overflow-x:auto}
+.extScale{position:relative}
+.extNames span:first-child{background:var(--stage-elevated)}
+.extNames span,.extLane,.extScale .extRuler{height:28px;border:0}
+.extNames span:nth-child(even),.extScale .extLane:nth-child(even){background-color:var(--stage-elevated)}
+.extNames span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:28px;padding:0 7px}
+.extScale .extRuler{display:flex;width:100%;padding:0;min-height:0;background:var(--stage-elevated);color:var(--muted);border-radius:0;gap:0;font-size:11px}
+.extRuler span{flex:1;text-align:left;padding-left:4px}
+.extLane{position:relative;background:linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/25% 100%}
+.extLane .extSegment{display:block;position:absolute;top:4px;height:19px;line-height:19px;min-height:0;min-width:4px;padding:0 4px;border:0;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--highlight);color:var(--accent);font-size:11px}
+.extLane button.extSegment{padding:0;background:var(--stage-primary-strong)}
+.extLane .now{background:var(--accent);color:var(--stage-bg)}
+.extLane .off{opacity:.4}
+.extLane button[aria-pressed=true],.extLane button:hover{outline:2px solid var(--fg);outline-offset:1px;z-index:1}
+.extScale i{position:absolute;top:0;bottom:0;width:1px;background:var(--fg);pointer-events:none;z-index:2}
+.extScale i:before{content:'';position:absolute;border:4px solid transparent;border-top-color:var(--fg);left:-4px}
+.extCueGroups{display:grid;gap:9px;min-width:0;border:0;padding:0;margin:0}
+#console-groups .externalBox .sub-label{margin:0}
+#console-groups .extTimeline .sub-label{font-size:13px}
+.extLane button.extSegment{touch-action:none;cursor:grab}
+.extLane button.extSegment:active{cursor:grabbing}
+.extLane button[aria-pressed=true]{box-shadow:inset 3px 0 var(--fg),inset -3px 0 var(--fg)}
+.extTimeline .extNames span{font-size:11px}
+.extTimeline small{background:none;padding:0}
+.extScale .extRuler{touch-action:none;cursor:ew-resize}.extScale .extRuler:disabled{cursor:default}
+.lightStrip{height:22px;position:relative;border-radius:var(--r)}.lightStrip i{position:absolute;height:100%;width:2px;background:var(--fg);box-shadow:0 0 0 1px var(--stage-bg)}
+.extDuration{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.externalBox .extDuration input[type=number]{width:105px}

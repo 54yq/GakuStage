@@ -162,6 +162,8 @@ inline std::string InspectNativeMonitor(UnityIl2CppBridge& il) {
     auto* imageClass = il.FindClass("Campus.Live.Monitor", "Monitor3DImage");
     auto* virtualClass = il.FindClass("Campus.Common", "CampusVirtualActorController");
     auto* getActor = virtualClass ? il.classGetMethod(virtualClass, "get_ActorController", 0) : nullptr;
+    auto* behaviour = il.FindClass("UnityEngine","Behaviour");
+    auto* getActive = behaviour ? il.classGetMethod(behaviour,"get_isActiveAndEnabled",0) : nullptr;
     bool includeImages = true;
     void* imageArgs[]{imageClass ? il.typeGetObject(il.classGetType(imageClass)) : nullptr, &includeImages};
     auto* images = imageArgs[0] ? il.Invoke(il.mFindObjectsOfType, nullptr, imageArgs) : nullptr;
@@ -174,6 +176,8 @@ inline std::string InspectNativeMonitor(UnityIl2CppBridge& il) {
             auto* virtualActor = reflect.Object(i, "virtualActorController");
             auto* actor = virtualActor && getActor ? il.Invoke(getActor, virtualActor) : nullptr;
             result += R"({"image":)" + quote(name(i)) + R"(,"virtualActor":)" + quote(name(virtualActor)) +
+                R"(,"camera":)" + quote(name(reflect.Object(i,"targetCamera"))) +
+                R"(,"active":)" + (getActive && il.ReadBool(getActive,i) ? "true" : "false") +
                 R"(,"actor":)" + quote(name(actor)) + R"(,"registered":)" +
                 (reflect.Object(i, "_canvasRenderTexture") ? "true" : "false") + '}';
         }

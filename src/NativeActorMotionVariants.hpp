@@ -77,6 +77,12 @@ public:
         return result;
     }
 
+    const FaceCurves* FaceFor(size_t slot, std::wstring_view character) const {
+        for (const auto& row : variants)
+            if (row.slot == slot && row.character == character && !row.weights.empty()) return &row.weights;
+        return nullptr;
+    }
+
     const FaceCurves* ActiveFace(size_t slot) const {
         for (const auto& variant : variants)
             if (variant.slot == slot && variant.applied && !variant.weights.empty()) return &variant.weights;

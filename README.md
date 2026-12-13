@@ -4,16 +4,20 @@
 
 GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞台。你可以用原 Live 的动作、站位、镜头和舞台轨道排演，也可以换人、切换音源或用自由视角重新取景。
 
+### 外部演出包（开发版）
+
+在摄影的「外部舞台」页导入解包目录中的 `stage.json`，点击「播放整套演出」。分轨动作、镜头与音频、场景自带的 Unity 时间轴以及独立 Stage 演出配置均有对应入口。详见[外部演出包目录、转换与清单示例](docs/外部演出包.md)。
+
 ## 下载与安装
 
 1. 安装 Windows x64 版 GakuLoader，再完全退出游戏。GakuLoader 负责发现并加载 GakuStage。[下载 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)
-2. 如需内置 Live，下载 1.4.0 全量资源的两个分卷，放在同一目录。用 7-Zip 打开 .001，将内容解压到游戏的 `GakuLoader/plugins/`。[全量 .001](https://github.com/54yq/GakuStage-Assets/releases/download/v1.4.0/GakuStage-v1.4.0-assets-full.7z.001) · [全量 .002](https://github.com/54yq/GakuStage-Assets/releases/download/v1.4.0/GakuStage-v1.4.0-assets-full.7z.002)
-3. 将 1.4.0 极简包解压到同一目录并覆盖同名文件。极简包包含插件、面板、外部舞台示例和资源清单。[极简包](https://github.com/54yq/GakuStage/releases/download/v1.4.0/GakuStage-v1.4.0-minimal.zip) · [1.4.0 发布说明](https://github.com/54yq/GakuStage/releases/tag/v1.4.0)
+2. 下载 [1.5.0 极简包](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-v1.5.0-minimal.zip)，解压到游戏的 `GakuLoader/plugins/`。从 1.4.0 升级时直接覆盖同名文件。无需另装 1.4.0 全量资源或 Python。
+3. 启动时插件自动检查旧资源。有可清理的副本时会显示数量和预计释放空间，确认后才会删除。自定义舞台、个人设置和游戏缓存会保留。
 4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
 
 如需载入额外人物，可同时安装 [GakuActors](https://github.com/54yq/GakuActors)。在摄影模式中通过 GakuActors 载入人物后，可在 GakuStage 的「绑定摄影角色」中将其分配到演出角色位。
 
-从 1.2 或 1.3 升级的用户请先按下方说明运行卸载工具。全量资源提供演出时间轴、配置和封面。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
+从 1.2 或 1.3 升级的用户请先按下方说明运行卸载工具。极简包包含资源库、封面、外部舞台示例和时间轴差分。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
 
 ```text
 GakuLoader/
@@ -29,13 +33,13 @@ GakuLoader/
         └── SubtitleStyle.json
 ```
 
-### 从 1.2、1.3 升级至 1.4
+### 从 1.2、1.3 升级至 1.5.0
 
-1. 完全退出游戏。先下载新版极简插件包和所需的新版资源包。
-2. 下载 [GakuStage-CleanLegacy.exe](https://github.com/54yq/GakuStage/releases/download/v1.4.0/GakuStage-CleanLegacy.exe)，放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
-3. 用新版包重新安装。1.4.0 随附的工具会将 1.2 平铺布局和 1.3 子目录布局中的插件、标准资源及插件缓存移到 `GakuLoader/GakuStage-UpgradeBackup/`。工具保留现有外部舞台、配置和游戏原生 Octo 缓存，并将旧布局的外部舞台及字幕设置迁移到现行目录。旧版无用资源可以正常删除。
+1. 完全退出游戏。先下载新版极简包。
+2. 下载 [GakuStage-CleanLegacy.exe](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-CleanLegacy.exe)，放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
+3. 用新版包重新安装。1.5.0 随附的工具会将 1.2 平铺布局和 1.3 子目录布局中的插件、标准资源及插件缓存移到 `GakuLoader/GakuStage-UpgradeBackup/`。工具保留现有外部舞台、配置和游戏原生 Octo 缓存，并将旧布局的外部舞台及字幕设置迁移到现行目录。确认新版本运行正常后，可自行删除备份中不再需要的旧版资源。
 
-自由视角需要提供对应接口的 GakuActors。GakuBurstBridge 提供服装与发束物理联动。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。
+自由视角可单独使用，需要支持相机控制接口的 GakuLoader。与新版 GakuActors 一起使用时，后开启的一方直接接管镜头。关闭自由视角后，Stage 会恢复此前启用的预设镜头。内置和外置舞台均由 Stage 按演出时间推进游戏原生发束和衣物物理，播放与姿势诊断均无需安装 GakuBurstBridge。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。
 
 ## 舞台控制台
 
@@ -43,7 +47,16 @@ GakuLoader/
 - **时间轴**支持播放、暂停、逐帧、拖动与循环。面板可显示双语歌词、镜头更新帧率及 Live 出画帧率。
 - **演出与站位**可绑定摄影人物、切换表情和口型来源、沿用原站位或调整位置与转向。角色位、道具与出汗等控制项按舞台资源显示。
 - **镜头**可使用原 Live 预设镜头及景深，支持镜头倍率、画幅黑边和原背景碰撞隔离。
+- 进入舞台后，Stage 自动隔离摄影场景的灯光、反射和后处理，按舞台切换烘焙光照探针。没有探针的舞台不继承摄影场景的探针。退出舞台后恢复摄影环境。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
+
+## v1.5.0 更新
+
+1.x 系列最终版。稳定版源码保留在 `main`，后续开发转入 [2.0 分支](https://github.com/54yq/GakuStage/tree/2.0)。
+
+- 按需读取压缩资源库，在内存中还原演出时间轴。首次使用缺少游戏缓存时需要联网。
+- 启动时检查重复配置、索引和可重建的旧资源，删除前再次核对文件。也可从面板手动检查。
+- 自由视角可独立使用，新增外部演出包入口，调整舞台控制台和歌词编辑界面。
 
 ## v1.4.0 更新
 
@@ -86,4 +99,4 @@ npm run build
 
 ## 致谢
 
-感谢 GakuLoader 及 GakuMotion 作者 [@crested-ezios](https://github.com/crested-ezios)，以及 [GakuActors](https://github.com/54yq/GakuActors)、[GakuBurstBridge](https://github.com/crested-ezios/GakuBurstBridge) 和 [GakuAutoTools](https://github.com/crested-ezios/GakuAutoTools) 的运行时支持。项目使用 UnityPy 处理离线资产，使用 Vite 与 React 构建界面。随源码分发的 GakuMotion 组件许可见 [GakuMotion-LICENSE.txt](include/GakuMotion-LICENSE.txt)。
+感谢 GakuLoader 及 GakuMotion 作者 [@crested-ezios](https://github.com/crested-ezios)，以及 [GakuActors](https://github.com/54yq/GakuActors)和 [GakuAutoTools](https://github.com/crested-ezios/GakuAutoTools) 的运行时支持。感谢 [GakuBurstBridge](https://github.com/crested-ezios/GakuBurstBridge) 对早期版本的支持。项目使用 UnityPy 处理离线资产，使用 Vite 与 React 构建界面。随源码分发的 GakuMotion 组件许可见 [GakuMotion-LICENSE.txt](include/GakuMotion-LICENSE.txt)。

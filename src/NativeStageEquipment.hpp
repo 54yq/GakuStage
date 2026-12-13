@@ -210,11 +210,7 @@ public:
             auto* klass = il.FindClass(ns, name);
             PhotographyLighting::VisitSceneComponents(il, klass, scene, [&](void* component, void*) {
                 add(component, klass, group);
-            });
-            if (environmentScene && environmentScene != scene && group == Projection)
-                PhotographyLighting::VisitSceneComponents(il, klass, environmentScene, [&](void* component, void*) {
-                    add(component, klass, group);
-                });
+            }, group == Projection ? environmentScene : 0);
         }
         auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
         auto fieldOf = reinterpret_cast<void*(*)(void*,const char*)>(GetProcAddress(assembly, "il2cpp_class_get_field_from_name"));
@@ -247,6 +243,11 @@ public:
             }
         for (size_t index = 0; index < gates.size(); ++index) {
             auto& gate = gates[index];
+            // The native timeline owns enabled fixtures. Resolve a handle only
+            // to enforce an override, evaluate range or undo previous suppression.
+            const bool mutedCart = campusCartLight == index && !campusCartLightEnabled;
+            const bool mutedGroup = !(enabled & (1u << gate.group));
+            if (!gate.suppressed && !gate.checkActorRange && !mutedCart && !mutedGroup) continue;
             auto* component = il.gcTarget(gate.handle);
             if (!component) continue;
             bool outOfRange = false;
@@ -260,8 +261,7 @@ public:
                 }
             }
             const bool mutedGobo = gate.checkActorRange && !gobo02TrackEnabled;
-            const bool mutedCart = campusCartLight == index && !campusCartLightEnabled;
-            const bool suppress = mutedCart || mutedGobo || outOfRange || !(enabled & (1u << gate.group));
+            const bool suppress = mutedCart || mutedGobo || outOfRange || mutedGroup;
             if (!suppress && !gate.suppressed) continue;
             if (!suppress) {
                 void* args[]{&gate.restore};

@@ -1,4 +1,6 @@
+import { PackageFiles, type Package } from './ExternalShow'
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { requestStage } from './app.js'
 
 interface ExternalStagePreset {
@@ -13,19 +15,21 @@ const STAGE_PRESETS: ReadonlyArray<ExternalStagePreset> = [
   {
     id: 'meni-shuki-rush',
     name: 'Meni Shuki Rush',
-    subtitle: '摄影独立场景（已编译内置）',
+    subtitle: '示例演出 · 独立时间轴',
     source: 'builtin',
     fileName: 'meni-shuki-rush-scene.bundle',
   },
 ]
 
 export function ExternalStagePage({
+  library,
   packages,
   command,
   status,
   activeStageId,
   switching,
 }: {
+  library: Package[]
   packages: string[] | null
   command: (action: string, fields?: { value?: string | boolean }) => Promise<boolean>
   status: number
@@ -41,8 +45,8 @@ export function ExternalStagePage({
     ...STAGE_PRESETS,
     ...(packages ?? []).map((fileName): ExternalStagePreset => ({
       id: fileName,
-      name: fileName.replace(/\.(bundle|unity3d)$/i, ''),
-      subtitle: '自定义导入舞台包',
+      name: library.find(p=>fileName===p.id+'/'+p.performance)?.name || fileName.replace(/\.(bundle|unity3d)$/i, ''),
+      subtitle: library.some(p=>fileName===p.id+'/'+p.performance)?'整套演出':'独立场景',
       source: 'imported',
       fileName,
     })),
@@ -86,14 +90,20 @@ export function ExternalStagePage({
     }
   }
 
+  const [pending, setPending] = React.useState('')
+  async function loadPreset(action: 'mount' | 'play', preset: ExternalStagePreset) {
+    setPending(action + preset.id)
+    try {
+      await command('externalStage.' + action, {value: action === 'mount' && preset.source === 'builtin' ? '' : preset.fileName})
+    } finally { setPending('') }
+  }
   const handleMountClick = (preset: ExternalStagePreset) => {
     const isCurrentMounted = loaded && activeStageId === preset.fileName
     if (isCurrentMounted) {
       void command('externalStage.enable', { value: false })
       return
     }
-    const targetFile = preset.source === 'builtin' ? '' : preset.id
-    void command('externalStage.mount', { value: targetFile })
+    void loadPreset('mount', preset)
   }
 
   const statusBadge = failed
@@ -106,63 +116,71 @@ export function ExternalStagePage({
 
   return (
     <div className="stage-stack" data-testid="external-stage-page">
+      {createPortal(packages == null ? '…' : presets.length, document.getElementById('nav-external-badge')!)}
+      {createPortal(
+        <>
+          <div className="chips">
+            <button className={`chip${filter === 'ALL' ? ' chosen' : ''}`} type="button" onClick={() => setFilter('ALL')}>
+              全部 <span className="count">{presets.length}</span>
+            </button>
+            <button className={`chip${filter === 'builtin' ? ' chosen' : ''}`} type="button" onClick={() => setFilter('builtin')}>
+              示例 <span className="count">{builtinCount}</span>
+            </button>
+            <button className={`chip${filter === 'imported' ? ' chosen' : ''}`} type="button" onClick={() => setFilter('imported')}>
+              已导入 <span className="count">{importedCount}</span>
+            </button>
+          </div>
+          <div className="libraryTools">
+            <div className="btn-row">
+              <button type="button" className="btn btn-outline btn-sm" onClick={()=>void command('externalStage.importBundle')}>刷新目录</button>
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                disabled={!packages}
+                onClick={() => void command('externalStage.openFolder')}
+              >
+                打开目录
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                disabled={!packages || importing}
+                onClick={() => void handleImport()}
+              >
+                {importing ? '导入中…' : '导入舞台包'}
+              </button>
+              <button
+                className="btn btn-danger btn-sm"
+                type="button"
+                disabled={!packages || !loaded || switching}
+                onClick={() => void command('externalStage.enable', { value: false })}
+              >
+                卸载舞台
+              </button>
+            </div>
+            <div className="search">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="搜索外部舞台"
+                placeholder="搜索外部舞台名称或文件名"
+              />
+            </div>
+          </div>
+        </>,
+        document.getElementById('external-tools')!
+      )}
+      {createPortal(
+        <h2 className="libraryHeading">外部舞台<span className="libraryCount">{packages == null ? '…' : filteredPresets.length}</span></h2>,
+        document.getElementById('external-heading')!
+      )}
       <div className="panel-card">
-        <div className="card-head">
-          <div>
-            <h2>外部舞台</h2>
-            <p className="muted">选择内置或已导入的外部舞台包接入当前摄影场景</p>
-          </div>
-          <div className="btn-row">
-            {statusBadge}
-            <button
-              className="btn btn-outline btn-sm"
-              type="button"
-              disabled={!packages}
-              onClick={() => void command('externalStage.openFolder')}
-            >
-              打开目录
-            </button>
-            <button
-              className="btn btn-outline btn-sm"
-              type="button"
-              disabled={!packages || importing}
-              onClick={() => void handleImport()}
-            >
-              {importing ? '导入中…' : '导入舞台包'}
-            </button>
-            <button
-              className="btn btn-danger btn-sm"
-              type="button"
-              disabled={!packages || !loaded || switching}
-              onClick={() => void command('externalStage.enable', { value: false })}
-            >
-              卸载并还原原背景
-            </button>
-          </div>
+        <div className="externalIntro">
+          {statusBadge}
+          <p className="muted">解包后选择 stage.json 导入整套演出，也可以只导入 Unity 场景。</p>
         </div>
-
-        <div className="row-between" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-          <div className="filter-bar" style={{ marginBottom: 0 }}>
-            <button className={`chip${filter === 'ALL' ? ' active' : ''}`} type="button" onClick={() => setFilter('ALL')}>
-              全部 {presets.length}
-            </button>
-            <button className={`chip${filter === 'builtin' ? ' active' : ''}`} type="button" onClick={() => setFilter('builtin')}>
-              内置 {builtinCount}
-            </button>
-            <button className={`chip${filter === 'imported' ? ' active' : ''}`} type="button" onClick={() => setFilter('imported')}>
-              已导入 {importedCount}
-            </button>
-          </div>
-          <div className="search-wrap">
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索外部舞台名称或文件名"
-            />
-          </div>
-        </div>
-
         {importNotice && <p className="notice" style={{ marginBottom: 12 }}>{importNotice}</p>}
         {failed && (
           <p role="alert" className="notice notice-danger" style={{ marginBottom: 12 }}>
@@ -170,55 +188,47 @@ export function ExternalStagePage({
           </p>
         )}
 
-        <div className="stage-grid">
+        {!filteredPresets.length && <div className="empty">没有匹配的外部舞台</div>}
+        <div className="externalTiles">
           {filteredPresets.map((preset) => {
             const isSelected = activeStageId === preset.fileName
             const isMounted = isSelected && loaded
             const isMounting = isSelected && loading
             const isBuiltin = preset.source === 'builtin'
-            const liveBg = isBuiltin
-              ? 'linear-gradient(125deg, #be185d 0%, #ec4899 50%, #fda4af 100%)'
-              : 'linear-gradient(125deg, #1e293b 0%, #475569 55%, #94a3b8 100%)'
-            const jacketBg = isBuiltin
-              ? 'linear-gradient(135deg, #db2777, #f472b6)'
-              : 'linear-gradient(135deg, #334155, #64748b)'
-
+            const playable = library.some(p=>isBuiltin ? p.id==='meni-shuki-rush' && p.performance==='Scenes/'+preset.fileName :
+              p.performance && preset.fileName===p.id+'/'+p.performance)
             return (
-              <article key={preset.id} className={`stage-item${isMounted ? ' active' : ''}`}>
-                <div className="cover-hero">
-                  <div className="cover-backdrop" style={{ background: liveBg }} />
-                  <div className="cover-scrim" />
-                  <div className="cover-badges">
-                    <span className="mini-tag">{isBuiltin ? '内置' : '已导入'}</span>
-                    <span className={`mini-tag${isMounted ? ' mounted' : ' ready'}`}>
-                      {isMounted ? '已接入' : '已就绪'}
-                    </span>
-                  </div>
-                  <div className="cover-fg">
-                    <div className={`jacket-thumb${isBuiltin ? '' : ' fallback'}`} style={{ background: jacketBg }}>
-                      {preset.name.slice(0, 6)}
-                    </div>
-                    <div className="cover-titles">
-                      <h3 className="stage-title">{preset.name}</h3>
-                      <p className="stage-sub">{preset.subtitle}</p>
-                    </div>
-                  </div>
+              <article key={preset.id} className={`externalTile${isMounted ? ' active' : ''}`}>
+                <div className={isBuiltin?'externalArt example':'externalArt'}>
+                  <svg width="68" height="68" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                    <path d="M4 24 32 10 60 24 32 38Z M4 33 32 47 60 33 M4 42 32 56 60 42"/>
+                  </svg>
+                  <span className="badge">{isBuiltin ? '示例' : '已导入'} · {isMounted?'已接入':isMounting?'接入中':'已就绪'}</span>
                 </div>
-                <div className="card-body">
-                  <p className="stage-id">{preset.fileName}</p>
+                <div className="externalInfo">
+                  <h3 className="stageTitle" title={preset.name}>{preset.name}</h3>
+                  <div className="meta">{preset.subtitle}</div>
+                  <code className="asset">{preset.fileName}</code>
+                </div>
+                <div className="externalActions">
+                  {playable && <button type="button" className={pending==='play'+preset.id?'btn mountBusy':'btn'} aria-busy={pending==='play'+preset.id} disabled={switching || loading}
+                    onClick={()=>void loadPreset('play',preset)}>{pending==='play'+preset.id?'载入中':'播放整套演出'}</button>}
                   <button
                     type="button"
-                    className={`btn btn-mount${isMounted ? ' mounted' : ''}`}
+                    aria-busy={pending==='mount'+preset.id}
+                    className={`btn ${isMounted ? 'btn-danger' : 'btn-outline'}${pending==='mount'+preset.id?' mountBusy':''}`}
                     disabled={!packages || switching || loading}
                     onClick={() => handleMountClick(preset)}
                   >
-                    {isMounted ? '卸载并还原原背景' : '接入当前摄影'}
+                    {pending==='mount'+preset.id?'载入中':isMounted ? '卸载舞台' : '仅载入场景'}
                   </button>
                 </div>
               </article>
             )
           })}
         </div>
+        <h3>演出文件 · {library.length} 包</h3>
+        {library.map(pack=><PackageFiles key={pack.id} pack={pack} open={()=>void command('externalStage.openFolder',{value:pack.id})}/>)}
       </div>
     </div>
   )

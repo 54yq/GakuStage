@@ -56,11 +56,14 @@ public:
         return il.ReadValue<float>(getWeight, face, NAN, args);
     }
 
-    bool ApplyFaceWeight(UnityIl2CppBridge& il, void* face, int index, float value) const {
+    bool ApplyFaceWeight(UnityIl2CppBridge& il, void* face, int index, float value, bool* changed = nullptr) const {
+        if (changed) *changed = false;
         const auto actual = ReadFaceWeight(il, face, index);
         if (std::abs(actual - value) <= 0.001f) return true;
         void* args[]{&index, &value};
-        return std::isfinite(actual) && il.InvokeSetter(setWeight, face, args);
+        const bool written = std::isfinite(actual) && il.InvokeSetter(setWeight, face, args);
+        if (changed) *changed = written;
+        return written;
     }
 
     std::vector<float> ReadFaceWeights(UnityIl2CppBridge& il, void* root) const {

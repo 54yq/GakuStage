@@ -1,0 +1,391 @@
+/* Keep the transport and lyrics usable within the Loader viewport. */
+main.wrap:has(#console-page:not([hidden])){padding-block:var(--page-head-gap) 24px}
+/* The shell and library retain the global palette. */
+#console-page{
+ --module-gap:14px;--recess:var(--bg);
+ --console-action:var(--stage-primary-strong);
+ --console-control:var(--panel);--console-hover:var(--field);--console-ink:#d6d8dd;
+ --stage-text:#f2f3f5;--stage-muted:#adb0b7;--stage-dim:#95989f;
+ --fg:var(--stage-text);--muted:var(--stage-muted);--accent:var(--console-ink);
+ --stage-primary:var(--console-ink);--stage-primary-bg:#ffffff0d;
+ --stage-success:var(--console-ink);--stage-success-bg:var(--console-control);
+ --line:#ffffff1c;--tint:var(--stage-primary-bg);--highlight:var(--console-hover);
+ --blue:var(--console-control);--blue-edge:inset 0 0 0 1px var(--line);
+ color:var(--fg)
+}
+#console-dock{
+ --cover-size:58px;
+ container-type:inline-size;display:block;margin-bottom:0;padding:12px 20px 16px;
+ border-radius:var(--page-head-radius);
+ background:var(--field);
+ background:color-mix(in srgb,var(--field) 65%,var(--panel));
+ border-color:var(--line)
+}
+/* Share the banner footprint while the transport fits on one row. */
+@media(min-width:700px){
+ #console-dock:has(#stage-transport:not([hidden])){
+  min-height:var(--page-head-height);display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto 1fr
+ }
+ #console-dock .player{display:flex;flex-direction:column;justify-content:space-evenly}
+}
+#console-dock + .playerDivider{
+ margin:var(--module-gap) 0;border:0;border-top:1px solid var(--stage-border-strong)
+}
+#console-dock[hidden] + .playerDivider{display:none}
+#console-groups .acc-header{
+ display:flex;align-items:center;min-height:42px;padding:0 16px;
+ background:var(--field);color:var(--fg);font-size:14px;font-weight:600
+}
+#console-dock .playerHead{
+ display:flex;align-items:center;gap:8px;min-height:28px;
+ font-size:15px;font-weight:700;color:var(--fg)
+}
+#player-heading{display:flex;align-items:center;gap:9px;font:inherit;margin:0;flex:none}
+#player-heading svg{width:21px;height:21px}
+#player-heading svg,#console-groups .acc-groupIcon{color:var(--accent)}
+#console-asset-id{display:block;min-width:0;font-size:12px;font-weight:400;margin:0;user-select:text}
+#console-dock .lyricBar{margin-left:auto;gap:6px;flex:none;font-weight:400}
+#console-dock .lyricBar:has(#dock-toggle[hidden]){display:none}
+#console-dock .lyricBar>*{height:28px;min-height:28px;margin:0}
+/* The two plain switches need more separation than the outlined buttons. */
+@container(min-width:466px){
+ #console-dock .lyricBar>.switch{margin-right:6px}
+ #console-dock .lyricBar>.switch:first-child{margin-right:10px}
+}
+#console-dock .player{position:relative;background:none;padding:0;margin-top:12px}
+
+/* Equal side tracks keep the lyric axis independent of song and FPS widths. */
+#console-dock .nowPlaying{
+ --side-track:clamp(228px,25%,248px);
+ display:grid;grid-template-columns:var(--side-track) minmax(0,1fr) var(--side-track);
+ align-items:center;gap:16px
+}
+#console-dock .songInfo{display:flex;align-items:center;gap:12px;min-width:0}
+#console-dock .jacket{width:var(--cover-size);height:var(--cover-size);flex:none}
+#console-dock .dockIdentity{flex:1;display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
+#console-dock .trackTitle{display:flex;min-width:0;align-items:center;gap:8px}
+#console-dock .trackTitle h2,#console-stage-source,#console-asset-id,
+#console-dock .lyricsarea div,#console-dock .dockVocal select{
+ min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+#console-dock .dockIdentity .trackMeta{margin:0;font-size:12px;min-height:30px}
+#console-dock #moduleSummary{margin-top:8px;color:var(--muted)}
+#console-dock #moduleSummary span:first-child{padding-left:0;border:0}
+#console-dock .timeline{margin:16px 0 8px;gap:10px}
+#console-dock .timeline #transport-position{flex:1;min-width:0;width:100%;margin:0}
+#console-dock #transport-position{height:18px}
+#console-dock .transportClock{
+ grid-area:1/1;justify-self:start;display:flex;align-items:center;gap:6px;
+ font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)
+}
+#console-dock .reading{
+ min-width:0;min-height:32px;padding:0;background:none;color:inherit;
+ font-size:inherit;font-variant-numeric:tabular-nums;display:flex;align-items:center
+}
+#console-dock #transport-time{color:#fff}
+#console-dock #duration{color:var(--muted)}
+#console-dock .transportClock span{opacity:.65}
+#console-dock .controls{grid-template-columns:1fr auto 1fr;align-items:center}
+#console-dock .transportKeys .round{min-height:36px;width:36px}
+#console-dock .lyricBar{
+ --tool-blue:#97bdff;
+ --tool-edge:color-mix(in srgb,var(--console-action) 38%,transparent)
+}
+#console-dock .lyricsToggle{
+ gap:6px;min-height:28px;padding:0 9px;border:1px solid var(--tool-edge);
+ font-size:12px;font-weight:400
+}
+#console-dock .lyricBar .styleButton{box-shadow:inset 0 0 0 1px var(--tool-edge)}
+#console-dock .lyricBar button{
+ background:color-mix(in srgb,var(--console-action) 14%,var(--panel));color:var(--tool-blue)
+}
+#console-dock .lyricBar button:hover{background:color-mix(in srgb,var(--console-action) 30%,var(--panel));color:white}
+#console-dock .lyricsToggle[aria-expanded=true] .showLyrics,
+#console-dock .lyricsToggle[aria-expanded=false] .hideLyrics{display:none}
+#console-dock .lyricSlot{min-width:0;height:var(--cover-size)}
+#console-dock .liveLyrics{
+ display:grid;grid-template-columns:minmax(0,1fr);align-items:center;
+ height:100%;padding:4px 8px;background:var(--panel);border:0;border-radius:var(--radius);box-shadow:inset 0 0 0 1px var(--stage-border)
+}
+#console-dock:has(#dock-toggle[hidden]) .liveLyrics,
+#console-dock .liveLyrics:has(#stage-subtitle-text[hidden]){visibility:hidden}
+#console-dock .lyricFrame{
+ display:grid;grid-area:1/1;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0
+}
+.lyricsPlaceholder{display:none;grid-area:1/1;justify-self:center;color:var(--muted);font-size:13px}
+.lyricsarea:has(>div:empty + div:empty) + .lyricsPlaceholder{display:block}
+#console-dock .lyricsarea{
+ grid-area:1/1;background:none;box-shadow:none;min-width:0;min-height:0;margin:0;padding:0;
+ grid-template-columns:minmax(0,1fr);font-size:14px;line-height:19px;gap:2px;text-align:center
+}
+#console-dock .lyricExit{pointer-events:none;user-select:none}
+#console-dock .lyricsarea>div:first-child{color:white}
+#console-dock .lyricsarea>div+div{color:rgba(255,255,255,.6)}
+#console-dock .dockVocal{--vocal-height:30px;display:flex;align-items:center;gap:6px;min-width:0}
+#console-dock .dockVocal>.switch{
+ flex:none;width:var(--vocal-height);height:var(--vocal-height);min-height:var(--vocal-height);
+ padding:0;font-size:13px;border:1px solid var(--line);border-radius:999px;background:transparent
+}
+#console-dock .dockVocal>.switch:has(:checked){background:var(--console-hover);border-color:var(--stage-border-strong)}
+#console-dock .transportKeys{margin:0;position:relative;gap:8px}
+#console-dock #transport-loop-row{display:grid;place-items:center;position:absolute;left:calc(100% + 8px)}
+#console-dock #transport-loop-row:has(:focus-visible){outline:2px solid var(--accent);border-radius:8px}
+#console-dock .volume{max-width:calc(100% - 40px)}
+#console-groups input[type=checkbox]{--w:31px;--h:18px}
+#console-dock :is(.dockVocal,.lyricBar)>.switch{position:relative;justify-content:center;gap:6px;color:var(--muted);cursor:pointer}
+#console-dock :is(.dockVocal,.lyricBar)>.switch input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:inherit}
+#console-dock :is(.dockVocal,.lyricBar)>.switch input::before{display:none}
+#console-dock :is(.dockVocal,.lyricBar)>.switch svg{color:inherit}
+#console-dock :is(.dockVocal,.lyricBar)>.switch:has(:checked){color:white}
+#console-dock :is(.dockVocal,.lyricBar)>.switch:has(:enabled:not(:checked)):hover{color:var(--console-ink)}
+#console-dock :is(.dockVocal,.lyricBar)>.switch:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+#console-dock :is(.dockVocal,.lyricBar)>.switch:has(:disabled){opacity:.5;cursor:not-allowed}
+#console-dock .lyricBar>.switch:has(:enabled:checked){color:var(--tool-blue)}
+#console-dock .lyricBar>.switch:has(:disabled){color:var(--muted)}
+#console-dock .volume input[type=range]{filter:saturate(.38)}
+#console-dock .dockVocal>label:first-child{position:relative;display:flex;align-items:center;flex:1;min-width:0;max-width:150px}
+#console-dock .dockVocal>label:first-child svg{position:absolute;left:8px;pointer-events:none;color:var(--muted)}
+#console-dock .dockVocal select{width:100%;height:var(--vocal-height);min-height:var(--vocal-height);padding-left:28px;font-size:12px}
+@supports (appearance:base-select){
+ #console-dock .dockVocal select{gap:3px;padding-inline:25px 8px}
+ #console-dock .dockVocal>label:first-child svg{left:6px}
+ #console-dock .dockVocal select:disabled::picker-icon{display:block}
+ #console-dock .dockVocal select>button{display:contents}
+ #console-dock .dockVocal selectedcontent{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+#console-dock .volume input[type=range]{min-width:0;flex:1}
+#console-dock :is(.dockVocal,.lyricBar)>.switch{white-space:nowrap}
+#console-dock .dockActions{display:flex;align-items:center;justify-content:end;gap:15px}
+@container(min-width:600px){
+ #console-dock .dockActions{gap:clamp(26px,3.2cqw,36px)}
+}
+#console-dock:has(#stage-transport[hidden]) .fps{display:none}
+#console-dock .fps{
+ display:flex;flex-wrap:nowrap;gap:15px;background:none;box-shadow:none;border:0;
+ padding:0;color:var(--muted);font-size:11px
+}
+#console-dock .fps span{display:grid;justify-items:center;gap:3px;border:0;padding:0;position:relative}
+#console-dock .fps span+span::before{content:"";position:absolute;inset:0 auto 0 -8px;border-left:1px solid var(--stage-border)}
+#console-dock .fps b{margin:0;font-weight:600;color:var(--console-ink);min-width:4.5em;text-align:center;font-variant-numeric:tabular-nums}
+#console-dock .volume .mono{flex:0 0 3.2em;text-align:right;font-family:inherit;font-size:12px;font-weight:600;color:var(--console-ink);font-variant-numeric:tabular-nums}
+#console-page .desk{margin-top:var(--module-gap)}
+#console-groups .acc-clip>.acc-body{gap:9px;padding:12px}
+#console-page .desk{background:none;border:0;box-shadow:none;overflow:visible}
+#console-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--module-gap)}
+#console-groups .acc-header{width:100%;gap:12px;border:0;border-radius:0;cursor:pointer}
+#console-groups .acc-header:hover{background:var(--stage-card-hover)}
+#console-groups .acc-left{display:flex;align-items:center;gap:9px;white-space:nowrap}
+#console-groups .acc-groupIcon{display:flex}
+#console-groups .acc-summary{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+#console-groups .acc-header[aria-expanded=true] .acc-summary{visibility:hidden}
+#console-groups .acc-header::after{content:"";width:7px;height:7px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin:0 3px}
+#console-groups .open>.acc-header::after{transform:translateY(2px) rotate(225deg)}
+#console-groups .accordion{
+ scroll-margin-top:120px;min-width:0;border-radius:var(--radius);
+ background:var(--panel);border:1px solid var(--line);box-shadow:var(--lift);overflow:hidden
+}
+#console-groups .acc-header:focus-visible{outline-offset:-3px}
+#console-groups .acc-reveal{display:grid;grid-template-rows:1fr;grid-template-columns:minmax(0,1fr)}
+#console-groups .acc-clip{min-height:0;overflow:clip}
+#console-groups .acc-reveal[inert]{grid-template-rows:0fr;opacity:0;visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+ #console-groups .acc-header::after{transition:transform 220ms ease}
+ #console-groups .acc-reveal{transition:grid-template-rows 300ms cubic-bezier(.32,0,.12,1),opacity 190ms ease,visibility 0s}
+ #console-groups .acc-reveal[inert]{transition-delay:0s,0s,300ms}
+}
+#console-groups :is(.sub-box,.performer-placement,.sub-details){padding:11px 12px}
+#console-groups .performer-placement{gap:7px;margin-top:8px}
+#console-groups .sub-label{margin-bottom:8px}
+
+/* Reserve the same lyric space when folded, including on narrow panels. */
+@container(max-width:599px){
+ #console-dock .nowPlaying{grid-template-columns:minmax(0,1fr) auto;row-gap:12px}
+ #console-dock .lyricSlot{grid-row:2;grid-column:1/-1}
+ #console-dock:has(#dock-toggle[hidden]) .lyricSlot{display:none}
+}
+@container(max-width:465px){
+ #console-dock .dockActions{flex-direction:column;align-items:end;gap:6px}
+ #console-dock .playerHead{flex-wrap:wrap}
+ #console-dock .lyricBar{flex-wrap:wrap;justify-content:end;flex:0 1 auto}
+ #console-dock .transportClock{font-size:12px;gap:3px}
+ #console-dock .controls{gap:4px}
+ #console-dock .transportKeys .icon{width:28px}
+ #console-dock #transport-loop-row span{padding:5px}
+ #console-dock .volume{gap:2px}
+}
+@container(max-width:409px){
+ #console-dock .lyricBar{flex:1 0 100%;justify-content:end}
+}
+@container(max-width:355px){
+ #console-dock .nowPlaying{grid-template-columns:minmax(0,1fr)}
+ #console-dock .dockActions{flex-direction:row;justify-content:space-between;align-items:center}
+ #console-dock .lyricSlot{grid-row:3}
+}
+@container(max-width:395px){
+ #console-dock .controls{grid-template-columns:1fr 1fr;gap:4px 12px}
+ #console-dock .transportKeys{grid-area:1/1/2/-1}
+ #console-dock .transportClock{grid-area:2/1}
+ #console-dock .volume{grid-area:2/2;max-width:none}
+}
+@container(max-width:325px){
+ #console-dock .lyricsToggle svg{display:none}
+ #console-dock .lyricBar>.switch{font-size:0;gap:0;width:28px}
+}
+#console-groups .performer-placement .positionHead{border:0;padding:0}
+@media(min-width:760px){
+ #stage-performance .acc-clip>.acc-body{grid-template-columns:auto minmax(0,1fr);align-items:center}
+ #stage-performance .acc-body>*{grid-column:1/-1}
+ #stage-performance .acc-body>.toolbar-row{grid-area:1/1}
+ #stage-performance .acc-body>.stage-preset-status-row{grid-area:1/2;justify-self:end}
+ #console-groups .performer-placement{gap:10px;padding:12px 16px;grid-template-columns:auto minmax(0,1fr);align-items:center}
+ #console-groups .performer-placement>.toolbar-row,
+ #console-groups .performer-placement>.grid-4{grid-column:1/-1}
+ #console-groups .performer-placement>.muted{grid-area:1/2;justify-self:end;text-align:right}
+ #console-groups .performer-placement>.muted:empty{display:none}
+ #console-groups .performer-placement>.grid-4{grid-template-columns:repeat(4,minmax(0,180px));justify-content:space-between;gap:14px}
+ #console-groups .externalBox .meni-position{grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2vw,24px)}
+ #console-groups .meni-position .placementStep{width:100%;max-width:174px}
+ #console-groups .performer-placement .positionHead{gap:16px}
+ #console-groups .performer-placement .field-stack{gap:6px}
+}
+#console-groups .placementStep:has(input:focus){box-shadow:0 0 0 1px #ffffff59}
+#console-groups .placementStep input:active{cursor:ew-resize}
+@media(min-width:760px){
+
+ #console-groups .acc-clip>.acc-body{gap:11px;padding:12px 16px}
+ #console-groups .performer-placement{margin-top:10px}
+ #stage-performance .sub-box select{height:34px}
+
+}
+/* Shared sections for cast and camera settings. */
+#console-page #stage-performance .sub-box:has(>.castBinding){
+ container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:11px;padding:0;background:none
+}
+#console-groups #stage-performance :is(.castBinding,.performer-placement,.sub-details),
+#console-groups #acc-camera .cameraSection{
+ min-width:0;margin:0;padding:14px 16px;border:0;border-radius:11px;background:#1f2836
+}
+#console-groups #acc-camera .cameraSection h3{margin:0 0 8px;font-size:14px;font-weight:600;line-height:20px;color:var(--fg)}
+#console-groups #acc-camera .cameraOptions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
+#console-groups #acc-camera .panoramaField{position:relative;width:56%}
+#console-groups #acc-camera .cameraPosition select{height:34px;width:100%}
+@media(max-width:620px){
+ #console-groups #acc-camera .cameraOptions{grid-template-columns:minmax(0,1fr)}
+ #console-groups #acc-camera .panoramaField{width:100%}
+}
+#stage-performance .castBinding{display:grid;grid-template-columns:minmax(0,56%) 1fr;align-items:end;gap:8px 26px}
+#stage-performance .castBinding .field-stack{min-width:0;gap:8px}
+#stage-performance .castBinding .switch-row{min-height:34px}
+#stage-performance .castFace{grid-column:1}
+#console-groups #stage-performance :is(.castBinding .field-stack,.positionHead h3,.sub-details summary){
+ color:var(--fg);font-size:14px;font-weight:600;line-height:20px
+}
+#stage-performance .castBinding select{font-size:13px;font-weight:400}
+#stage-performance .positionHead small{background:none;padding:0}
+#console-groups #stage-performance .sub-details .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
+#stage-performance .sub-details .grid-2>*{min-width:0}
+@media(max-width:620px){
+ #stage-performance .castBinding,#console-groups #stage-performance .sub-details .grid-2{grid-template-columns:minmax(0,1fr);gap:6px}
+}
+
+@media(max-width:759px){
+ #console-groups .performer-placement>.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#console-groups .performer-placement .placementStep{
+ height:34px;background:var(--field);border:1px solid var(--stage-border-strong);align-items:stretch
+}
+#console-groups .performer-placement .placementStep input[type=number]{
+ height:100%;min-height:0;border-radius:0;box-shadow:none;background:transparent!important;
+ font-family:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--fg)
+}
+#console-groups .performer-placement .placementStep button{
+ min-height:0;height:auto;flex:0 0 32px;padding:0;border:0;background:#ffffff06;color:var(--console-ink)
+}
+/* Keep the four axes between follow and reset when the cast panel has room. */
+@container(min-width:700px){
+ #console-groups .performer-placement{
+  grid-template-columns:max-content repeat(2,minmax(0,1fr)) max-content;
+  column-gap:16px;align-items:center
+ }
+ #console-groups .performer-placement>.toolbar-row{display:contents}
+ #console-groups .performer-placement .positionHead{grid-area:1/1/2/3;justify-content:start}
+ #console-groups .performer-placement>.muted{grid-area:1/3/2/5}
+ #console-groups .performer-placement-switches{
+  grid-area:2/1;flex-direction:column;align-items:start;justify-content:center;
+  min-height:34px;align-self:end
+ }
+ #console-groups .performer-placement>.grid-4{
+  grid-area:2/2/3/4;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px
+ }
+ #console-groups .performer-placement>.toolbar-row>button{grid-area:2/4;align-self:end;height:34px}
+}
+@container(min-width:700px) and (max-width:855px){
+ #console-groups .performer-placement .placementStep button{flex-basis:clamp(22px,calc(5cqw - 13px),30px)}
+}
+#console-groups .performer-placement .placementStep button:first-child{border-right:1px solid var(--stage-border)}
+#console-groups .performer-placement .placementStep button:last-child{border-left:1px solid var(--stage-border)}
+#console-groups .performer-placement .placementStep button:hover{background:var(--line);color:var(--accent)}
+
+#stage-performance .castHeading{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px 16px;flex-wrap:wrap}
+#stage-performance .castHeading label{font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
+#stage-performance .sub-details summary,#acc-camera .cameraPosition h3{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#stage-performance .sub-details summary .pill{font-weight:400}
+#acc-camera .cameraPosition h3 label{font:inherit;color:inherit}
+#acc-camera .cameraTime{position:absolute;right:30px;top:50%;transform:translateY(-50%);pointer-events:none}
+#stage-panorama:has(+.cameraTime:not([hidden])){padding-right:148px}
+#stage-panorama:has(+.cameraTime:not([hidden]))::picker-icon{position:absolute;right:12px}
+#console-dock.dock-disabled #console-thumb{display:grid;place-items:center;width:32px;height:32px}
+
+/* Shared controls inside the console. The waveform, artwork and stage colors are data. */
+#console-page :is(.btn,.seg-btn,.soft,.primary,.pill,.chip),
+#console-page #console-dock .transportKeys .icon{
+ background:var(--console-control);color:var(--console-ink);border-color:var(--line);
+ box-shadow:inset 0 0 0 1px var(--line);text-shadow:none
+}
+#console-page .pill{box-shadow:none;color:#bfc2c8}
+#console-page :is(.btn,.soft,.chip,.seg-btn:not(.active)):hover:enabled,
+#console-page #console-dock .transportKeys .icon:hover:enabled,
+#console-page .volume .icon:hover:enabled{background:var(--console-hover);color:white}
+#console-page #transport-play,#console-page #stage-performance .seg-btn.active{
+ background:var(--console-action);color:white;box-shadow:inset 0 0 0 1px #ffffff24
+}
+#console-page #transport-loop:checked+span{color:white;background:var(--tint)}
+#console-page #console-thumb.externalThumb{background:var(--console-control);color:var(--console-ink)}
+#console-page select,#console-page .performer-placement .placementStep{
+ background-color:var(--console-control);border-color:var(--stage-border-strong)
+}
+#console-page select:is(:hover:enabled,:focus-visible,:open){
+ background-color:var(--console-hover);border-color:#ffffff40
+}
+#console-page select:focus-visible{border-color:var(--console-ink)}
+#console-page select::picker(select){background:var(--panel);border-color:var(--stage-border-strong)}
+#console-page option:checked{background:var(--stage-card-hover);color:white}
+#console-page option[data-badge]::after{background:var(--tint);color:var(--console-ink)}
+#console-page #console-groups .toggle-chip,#console-page .track-query input[type=search]{
+ background:var(--console-control)
+}
+#console-page #console-groups .toggle-chip:hover:has(:enabled){background:var(--console-hover)}
+#console-page .toggle-chip:has(:checked),#console-page .track-list button[aria-pressed=true],
+#console-page .chip[aria-pressed=true]{
+ background:var(--stage-card-hover);color:var(--fg);box-shadow:inset 0 0 0 1px var(--stage-border-strong)
+}
+#console-page #console-groups .track-list button:not([aria-pressed=true]):hover,
+#console-page .track-detail button:hover{background:var(--console-hover)}
+#console-page .extLane button.extSegment{background:color-mix(in srgb,var(--stage-dim) 60%,var(--panel))}
+#console-page .extLane button.extSegment.now{background:var(--console-ink)}
+#console-page #external-cues [role=alert]{color:var(--fg)}
+#console-page input[type=checkbox]{
+ --edge-light:#ffffff24;--halo:transparent;background:var(--console-control);
+ box-shadow:inset 0 0 0 1px var(--edge-light),0 0 0 3px var(--halo)
+}
+#console-page input[type=checkbox]:not(:checked)::before{background:#c0c3ca}
+#console-page input[type=checkbox]:checked{background:var(--console-action)}
+#console-page input[type=checkbox]:hover:enabled{--halo:#ffffff10;--edge-light:#ffffff40}
+#console-page input[type=range]{
+ --fill-color:var(--muted);
+ --rail:linear-gradient(to right,var(--fill-color) var(--fill,0%),#ffffff26 var(--fill,0%));
+ --thumb:0 1px 4px #0006,0 0 0 3px #ffffff14
+}
+#console-page #transport-position{--fill-color:var(--console-action);--accent:var(--console-action)}
+#console-page input[type=range]:enabled:is(:hover,:focus-visible,:active){--thumb:0 1px 4px #0006,0 0 0 5px #ffffff20}

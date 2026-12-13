@@ -43,6 +43,13 @@ inline float LiveHorizontalMagnification(float focalLength, float sensorHeight, 
     return (2.f * focalLength / sensorHeight) / liveAspect;
 }
 
+// Unity exposes fieldOfView separately from a custom projection matrix.
+inline float ProjectionVerticalDegrees(const StageProjection& projection) {
+    if (!IsPerspectiveProjection(projection)) return 0.f;
+    const float degrees = 114.591559f * std::atan(1.f / projection[5]);
+    return degrees >= 1.f && degrees <= 179.f ? degrees : 0.f;
+}
+
 inline bool SetHorizontalFraming(StageProjection& projection, float horizontal, float outputAspect) {
     if (!IsPerspectiveProjection(projection) || !std::isfinite(horizontal) || !std::isfinite(outputAspect) ||
         horizontal <= 0.f || outputAspect <= 0.f) return false;

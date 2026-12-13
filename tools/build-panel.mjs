@@ -18,6 +18,7 @@ await build({
   build: { outDir, emptyOutDir: true, target: 'chrome110' },
 })
 const { copyFile, cp, readdir } = await import('node:fs/promises')
+await copyFile(path.join(stage, 'frontend/version.txt'), path.join(outDir, 'version.txt'))
 await copyFile(
   path.join(stage, 'frontend/native_live_stages.json'),
   path.join(outDir, 'native_live_stages.json'),
@@ -31,14 +32,54 @@ if (!process.argv.includes('--skip-covers')) await cp(path.join(stage, 'frontend
   if (error.code !== 'ENOENT') throw error
 })
 
+const { readFile, writeFile } = await import('node:fs/promises')
+const { gzipSync, gunzipSync } = await import('node:zlib')
+const { createHash } = await import('node:crypto')
+const tracks = new Map()
+const headerSize = 16384
+function addTrack(id, raw) {
+  const doc = JSON.parse(raw)
+  if (!/^env_3d_live_[a-z0-9_-]+$/.test(id) || doc.version !== 1 || doc.stage !== id || !Array.isArray(doc.tracks))
+    throw new Error('Bad track catalog: ' + id)
+  tracks.set(id, raw)
+}
 for (const trackDir of trackDirs) {
-  const trackFiles = await readdir(trackDir).catch(error => {
+  const files = await readdir(trackDir).catch(error => {
     if (trackDir === trackDirs[0] && error.code === 'ENOENT') return []
     throw error
   })
-  for (const file of trackFiles) {
-    if (/^env_3d_live_[a-z0-9-]+\.tracks\.json$/.test(file)) {
-      await copyFile(path.join(trackDir, file), path.join(outDir, file))
+  if (files.includes('tracks.bin')) {
+    const data = await readFile(path.join(trackDir,'tracks.bin'))
+    const index = JSON.parse(data.subarray(0,headerSize))
+    if (index.version !== 1) throw new Error('Invalid track library')
+    for (const [id,[start,len,sha]] of Object.entries(index.entries)) {
+      const raw = gunzipSync(data.subarray(start,start+len))
+      if (createHash('sha256').update(raw).digest('hex') !== sha) throw new Error(id)
+      addTrack(id,raw)
     }
   }
+  for (const file of files) {
+    if (/^env_3d_live_[a-z0-9_-]+\.tracks\.json$/.test(file))
+      addTrack(file.slice(0,-12),await readFile(path.join(trackDir,file)))
+  }
+  if (files.includes('native_performance_versions.json'))
+    await copyFile(path.join(trackDir,'native_performance_versions.json'),path.join(outDir,'native_performance_versions.json'))
+}
+if (tracks.size) {
+  const entries = {}
+  const blocks = []
+  let position = headerSize
+  for (const id of [...tracks.keys()].sort()) {
+    const raw = tracks.get(id)
+    const block = gzipSync(raw,{level:9})
+    entries[id]=[position,block.length,createHash('sha256').update(raw).digest('hex')]
+    position+=block.length
+    blocks.push(block)
+  }
+  const metadata=Buffer.from(JSON.stringify({version:1,entries}))
+  if (metadata.length>headerSize) throw new Error('Track header overflow')
+  const header=Buffer.alloc(headerSize,32)
+  metadata.copy(header)
+  await writeFile(path.join(outDir,'tracks.bin'),Buffer.concat([header,...blocks]))
+  console.log('Packed tracks',tracks.size,position)
 }

@@ -147,7 +147,7 @@ def inspect_master(master, include_clip_details=True):
     return found
 
 
-def select_supported_branches(director, supported):
+def select_supported_branches(director, supported, extra_roots=None):
     """Keep only explicitly supported track types and their scene bindings."""
     asset = director.m_PlayableAsset.deref()
     content = asset.read_typetree()
@@ -165,15 +165,21 @@ def select_supported_branches(director, supported):
             out.update(ids)
         return out
 
+    expected = set(supported)
     for ref in content["m_Tracks"]:
         track, = referenced_tracks(asset, [ref])
+        if extra_roots and track.path_id in extra_roots:
+            expected.add(track.read().m_Name)
+            kept.append(ref)
+            bindings.update(item.path_id for item in extra_roots[track.path_id])
+            continue
         kinds = supported.get(track.read().m_Name)
         ids = supported_tree(track, kinds) if kinds else None
         if ids:
             kept.append(ref)
             bindings.update(ids)
     names = [track.read().m_Name for track in referenced_tracks(asset, kept)]
-    if set(names) != set(supported) or len(names) != len(supported):
+    if set(names) != expected or (not extra_roots and len(names) != len(supported)):
         raise ValueError(f"Mixed director branches drifted: expected {list(supported)}, got {names}")
     content["m_Tracks"] = kept
     marker_ref = content.get("m_MarkerTrack")

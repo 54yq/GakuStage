@@ -933,7 +933,10 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
                     value.read().m_GameObject.read().m_Name in allowed_directors
                 ]
             if name == mixed["source"] and performance and name in inventory:
-                props = select_supported_branches(director, mixed_branches)
+                from native_effect_tracks import effect_roots, restore_wind_links
+                effects = effect_roots(director)
+                restore_wind_links(director, effects)
+                props = select_supported_branches(director, mixed_branches, effects)
                 if props:
                     name = go.m_Name = mixed["output"]
                     go.save()

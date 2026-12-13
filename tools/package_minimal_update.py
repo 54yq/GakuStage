@@ -16,6 +16,7 @@ def main():
     if len(replacements) != len(args.asset):
         parser.error("asset filenames must be unique")
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
+    from stage_ui_resources import panel_files
     locations = {"GakuStage.Assets/": "GakuStage/Assets/",
                  "GakuStage.ExternalStage/": "GakuStage/ExternalStage/",
                  "GakuStage.UI/": "GakuStage/UI/"}
@@ -25,6 +26,11 @@ def main():
                 (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
             if (not target or target in replacements
                     or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
+                    or "/Generated/" in target
+                    or (target.startswith("GakuStage/ExternalStage/") and target not in {
+                        "GakuStage/ExternalStage/meni-shuki-rush.bundle",
+                        "GakuStage/ExternalStage/meni-shuki-rush-scene.bundle"})
+                    or (target.endswith(".tracks.json") and (args.ui/"tracks.bin").exists())
                     or target.startswith("GakuStage/UI/assets/")):
                 continue
             if target.startswith("GakuStage/UI/") and (args.ui / target.removeprefix("GakuStage/UI/")).is_file():
@@ -35,7 +41,7 @@ def main():
         out.write(index.with_name("stage_octo_objects.tsv"), "GakuStage/StageOctoObjects.tsv")
         for target, path in replacements.items():
             out.write(path, target)
-        for path in sorted(args.ui.rglob("*")):
+        for path in sorted(panel_files(args.ui)):
             if path.is_file():
                 out.write(path, "GakuStage/UI/" + path.relative_to(args.ui).as_posix())
     with ZipFile(args.output) as out:

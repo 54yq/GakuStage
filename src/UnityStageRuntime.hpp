@@ -27,6 +27,8 @@
 #include <unordered_set>
 #include <vector>
 #include "NativeOctoDownload.hpp"
+#include "StageResources.hpp"
+#include "StageVenueSession.hpp"
 
 namespace GakuStage {
 
@@ -118,11 +120,20 @@ struct UnityIl2CppBridge {
         void* domain = domainGet();
         if (!domain) return nullptr;
         size_t count = 0;
+        // IL2CPP metadata lives for the lifetime of this domain. Cache successes
+        // only so assemblies loaded after startup can still resolve.
+        static thread_local std::unordered_map<std::string,void*> classes;
+        static thread_local void* cachedDomain{};
+        if (domain != cachedDomain) { classes.clear(); cachedDomain=domain; }
+        std::string key = ns ? ns : "";
+        key.push_back(':');
+        key += name;
+        if (auto it=classes.find(key); it!=classes.end()) return it->second;
         void** assemblies = domainGetAssemblies(domain, &count);
         for (size_t i = 0; i < count; ++i) {
             void* img = assemblyGetImage(assemblies[i]);
             if (!img) continue;
-            if (void* klass = classFromName(img, ns, name)) return klass;
+            if (void* klass = classFromName(img, ns, name)) { classes.emplace(key,klass); return klass; }
         }
         return nullptr;
     }
@@ -132,18 +143,28 @@ struct UnityIl2CppBridge {
             return nullptr;
         }
         void* iter = nullptr;
+        static thread_local std::unordered_map<std::string,void*> methods;
+        std::string key(reinterpret_cast<const char*>(&klass),sizeof(klass));
+        key.append(reinterpret_cast<const char*>(&argc),sizeof(argc));
+        key.append(name).push_back(0);
+        key.append(p0Sub?p0Sub:"").push_back(0);
+        key.append(p1Sub?p1Sub:"");
+        if(auto it=methods.find(key);it!=methods.end()) return it->second;
+        auto matches=[&](void* method,unsigned i,const char* part){
+            auto* text=typeGetName(methodGetParam(method,i));
+            const bool yes=text && std::strstr(text,part);
+            static const auto release=reinterpret_cast<void(*)(void*)>(
+                GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"il2cpp_free"));
+            if(text && release) release(text);
+            return yes;
+        };
         while (void* method = classGetMethods(klass, &iter)) {
             const char* mName = methodGetName(method);
             if (!mName || std::strcmp(mName, name) != 0) continue;
             if (methodGetParamCount(method) != argc) continue;
-            if (p0Sub) {
-                char* t0 = typeGetName(methodGetParam(method, 0));
-                if (!t0 || std::strstr(t0, p0Sub) == nullptr) continue;
-            }
-            if (p1Sub && argc >= 2) {
-                char* t1 = typeGetName(methodGetParam(method, 1));
-                if (!t1 || std::strstr(t1, p1Sub) == nullptr) continue;
-            }
+            if(p0Sub && (!argc || !matches(method,0,p0Sub))) continue;
+            if(p1Sub && argc>=2 && !matches(method,1,p1Sub)) continue;
+            methods.emplace(std::move(key),method);
             return method;
         }
         return nullptr;
@@ -289,16 +310,182 @@ struct UnityIl2CppBridge {
     }
 };
 
+// One page-file-backed timeline, never a path in Assets. The offline
+// worker writes it before publication. Unity gets its own pinned copy.
+struct StageTimelineMemory {
+    HANDLE mapping{};
+    const void* data{};
+    std::wstring tag;
+    std::string path, version;
+    DWORD size{};
+    StageTimelineMemory() = default;
+    StageTimelineMemory(const StageTimelineMemory&) = delete;
+    StageTimelineMemory& operator=(const StageTimelineMemory&) = delete;
+    ~StageTimelineMemory() {
+        if (data) UnmapViewOfFile(data);
+        if (mapping) CloseHandle(mapping);
+    }
+    bool Create(const std::filesystem::path& file, const std::string& sha, uint64_t bytes) {
+        if (bytes < 256 || bytes > INT32_MAX || sha.size() != 64) return false;
+        unsigned char nonce[16]{};
+        if (BCryptGenRandom(nullptr, nonce, sizeof nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return false;
+        tag = L"Local\\GakuStageTimeline-";
+        for (auto v : nonce) {
+            tag += L"0123456789abcdef"[v >> 4];
+            tag += L"0123456789abcdef"[v & 15];
+        }
+        size = static_cast<DWORD>(bytes);
+        auto utf8 = file.u8string();
+        path.assign(utf8.begin(),utf8.end());
+        version = sha;
+        mapping = CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,size,tag.c_str());
+        if (!mapping || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        data = MapViewOfFile(mapping,FILE_MAP_READ,0,0,size);
+        return data != nullptr;
+    }
+    bool Verified() const {
+        if (!data || std::memcmp(data,"UnityFS",7)) return false;
+        BCRYPT_ALG_HANDLE alg{};
+        if (BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0) return false;
+        unsigned char digest[32]{};
+        auto status = BCryptHash(alg,nullptr,0,(PUCHAR)data,size,digest,sizeof digest);
+        BCryptCloseAlgorithmProvider(alg,0);
+        if (status < 0) return false;
+        constexpr char digits[]="0123456789abcdef";
+        for (size_t i=0;i<32;++i)
+            if (version[2*i]!=digits[digest[i]>>4] || version[2*i+1]!=digits[digest[i]&15]) return false;
+        return true;
+    }
+};
+
 struct LiveBundleMountRunner {
-    enum class Step { Idle, CheckingCache, Downloading, OpeningBundle, LoadingScene, Active, UnloadingScene, Failed };
+    enum class Step { Idle, CheckingCache, Downloading, OpeningBundle, LoadingScene, Active, UnloadingScene, Failed, RemovingRoom, RestoringRoom };
     Step step = Step::Idle;
     void* opHandle = nullptr;
     void* bundleHandle = nullptr;
     std::wstring sceneName;
     int32_t mountedSceneHandle = 0;
+
+    // Only additive scenes owned and unloaded by this runner. Never change
+    // EventSystem.current, UI focus, or the photography scene's raycasters.
+    static int IsolateStageInput(UnityIl2CppBridge& il, int32_t scene) {
+        if (!scene) return -1;
+        auto* behaviour = il.FindClass("UnityEngine", "Behaviour");
+        if (!behaviour) return -1;
+        auto* get = il.classGetMethod(behaviour, "get_enabled", 0);
+        auto* set = il.classGetMethod(behaviour, "set_enabled", 1);
+        if (!get || !set) return -1;
+        int disabled = 0;
+        bool incomplete = false;
+        for (auto* name : {"BaseRaycaster", "BaseInputModule", "EventSystem"}) {
+            auto* type = il.FindClass("UnityEngine.EventSystems", name);
+            if (!type) { incomplete = true; continue; }
+            bool includeInactive = true;
+            void* args[]{il.typeGetObject(il.classGetType(type)), &includeInactive};
+            auto* list = args[0] ? il.Invoke(il.mFindObjectsOfType, nullptr, args) : nullptr;
+            auto* pin = list ? il.gcNew(list, true) : nullptr;
+            if (!pin) { incomplete = true; continue; }
+            auto** items = reinterpret_cast<void**>(static_cast<char*>(list) + 32);
+            for (uintptr_t i = 0, count = il.arrayLength(list); i < count; ++i) {
+                auto* component = items[i];
+                auto* go = component ? il.Invoke(il.mComponentGetGo, component) : nullptr;
+                if (!go || il.ReadSceneHandle(go) != scene || !il.ReadBool(get, component)) continue;
+                bool off = false;
+                void* disable[]{&off};
+                if (il.InvokeSetter(set, component, disable) && !il.ReadBool(get, component)) ++disabled;
+                else incomplete = true;
+            }
+            il.gcFree(pin);
+        }
+        return incomplete ? -1 : disabled;
+    }
     int32_t expectedBackground = 0;
     int32_t hiddenBackgroundScene = 0;
     bool replaceBackground = true;
+    StageVenueSession venue;
+    int photographyOwner{};
+    bool allowVenueSwap{};
+
+    struct VenueHost {
+        LiveBundleMountRunner& runner;
+        UnityIl2CppBridge& il;
+        int Owner() { return runner.FindScene(il, L"Photography"); }
+        int Room() { return runner.FindScene(il, StageVenueSession::roomName); }
+        bool Loaded(int id) { return runner.ContainsScene(il, id); }
+        void* Method(const char* name, int argc) {
+            auto* c = il.FindClass("UnityEngine.SceneManagement", "SceneManager");
+            return c ? il.classGetMethod(c, name, argc) : nullptr;
+        }
+        int Active() { return il.ReadValue<int>(Method("GetActiveScene", 0), nullptr); }
+        bool Activate(int id) {
+            if (!id || !Loaded(id)) return false;
+            if (Active() == id) return true;
+            void* args[]{&id};
+            return il.ReadValue<bool>(Method("SetActiveScene", 1), nullptr, false, args) && Active() == id;
+        }
+        bool OnlyEnvironment(int expected) {
+            const auto count = il.ReadValue<int>(il.mSceneCount, nullptr);
+            if (count <= 0) return false;
+            int found{};
+            for (int i = 0; i < count; ++i) {
+                void* args[]{&i};
+                int scene = il.ReadValue<int>(il.mSceneAt, nullptr, 0, args);
+                if (!scene) return false;
+                void* a[]{&scene};
+                const auto name = ReadString(il.Invoke(il.mSceneGetName, nullptr, a));
+                if (name.empty()) return false;
+                if (!name.starts_with(L"env_3d_")) continue;
+                if (found || scene != expected) return false;
+                found = scene;
+            }
+            return found == expected;
+        }
+        bool Safe(int owner, int background) {
+            if (Owner() != owner || Room() != background || !OnlyEnvironment(background) ||
+                !Method("GetActiveScene", 0) || !Method("SetActiveScene", 1) ||
+                (Active() != background && Active() != owner)) return false;
+            auto* app = il.FindClass("UnityEngine", "Application");
+            auto* canLoad = app ? il.FindMethodWithParams(app, "CanStreamedLevelBeLoaded", 1, "String") : nullptr;
+            void* args[]{il.stringNew("env_3d_adv_danceroom-00-00-night")};
+            if (!canLoad || !args[0] || !il.ReadValue<bool>(canLoad, nullptr, false, args)) return false;
+            // Reject any room containing an actor or a UI root, including inactive objects.
+            for (auto* type : {il.FindClass("Campus.Common", "CampusActorController"),
+                               il.FindClass("UnityEngine", "Canvas"),
+                               il.FindClass("UnityEngine.EventSystems", "EventSystem"),
+                               il.FindClass("UnityEngine", "Camera")}) {
+                if (!type) return false;
+                bool inactive = true;
+                void* search[]{il.typeGetObject(il.classGetType(type)), &inactive};
+                auto* list = search[0] ? il.Invoke(il.mFindObjectsOfType, nullptr, search) : nullptr;
+                auto* pin = list ? il.gcNew(list, true) : nullptr;
+                if (!pin) return false;
+                auto** items = reinterpret_cast<void**>(static_cast<char*>(il.gcTarget(pin)) + 32);
+                bool safe = true;
+                for (uintptr_t i = 0; i < il.arrayLength(list); ++i) {
+                    auto* go = il.Invoke(il.mComponentGetGo, items[i]);
+                    if (!go || il.ReadSceneHandle(go) == background) { safe = false; break; }
+                }
+                il.gcFree(pin);
+                if (!safe) return false;
+            }
+            return true;
+        }
+        bool Keep(void* op) {
+            if (!op) return false;
+            runner.opHandle = il.gcNew(op, false);
+            return runner.opHandle != nullptr;
+        }
+        bool Remove(int id) {
+            void* args[]{&id};
+            return Keep(il.Invoke(il.mUnloadSceneAsync, nullptr, args));
+        }
+        bool Reload() {
+            int additive = 1;
+            void* args[]{il.stringNew("env_3d_adv_danceroom-00-00-night"), &additive};
+            return args[0] && Keep(il.Invoke(il.mLoadSceneAsync, nullptr, args));
+        }
+    };
+
     std::array<float, 3> fallbackOffset{};
     bool usedFallbackOffset = false;
     std::vector<void*> hiddenRendererHandles;
@@ -318,9 +505,16 @@ struct LiveBundleMountRunner {
     bool pendingOctoCache = false;
     struct CachedBundle { std::string path; bool masked; };
     std::unordered_map<std::string, CachedBundle> cachedBundles;
+    struct CacheEntry {
+        std::string name, relative, sha256;
+        uintmax_t size = 0;
+        bool masked = false;
+    };
+    using MissingEntries = std::unordered_map<std::string, CacheEntry>;
+    MissingEntries repairEntries;
     struct CacheScan {
         std::unordered_map<std::string, CachedBundle> found;
-        std::unordered_set<std::string> missing;
+        MissingEntries missing;
     };
     struct CacheProgress {
         std::atomic_bool searching = false;
@@ -343,6 +537,8 @@ struct LiveBundleMountRunner {
 
     void* cachedMemoryHandle = nullptr;
     bool openingCachedBundle = false;
+    bool openingTimelineMemory = false;
+    std::shared_ptr<const StageTimelineMemory> timelineMemory;
     std::vector<std::string> dependencies;
     std::vector<void*> dependencyHandles;
     std::vector<void*> borrowedDependencyHandles;
@@ -351,7 +547,9 @@ struct LiveBundleMountRunner {
     bool wantUnmount = false;
     bool detachAssetsOnExit = false;
 
-    void RequestMount(const std::string& utf8Path, bool preferOctoCache = false) {
+    void RequestMount(const std::string& utf8Path, bool preferOctoCache = false,
+                      std::shared_ptr<const StageTimelineMemory> memory = {}) {
+        timelineMemory = std::move(memory);
         if (step == Step::Idle && !opHandle && !bundleHandle && dependencyHandles.empty())
             detachAssetsOnExit = false;
         pendingBundlePath = utf8Path;
@@ -361,6 +559,7 @@ struct LiveBundleMountRunner {
 
     void RequestUnmount(bool leavingPhotography = false) {
         pendingBundlePath.clear();
+        timelineMemory.reset();
         wantUnmount = true;
         detachAssetsOnExit |= leavingPhotography;
     }
@@ -370,6 +569,15 @@ struct LiveBundleMountRunner {
             il.gcFree(h);
             h = nullptr;
         }
+    }
+
+    // Compare immediately while the managed string is live. No borrowed view escapes.
+    static bool StringEquals(void* value, std::wstring_view expected) {
+        if (!value) return false;
+        const auto* bytes = static_cast<const char*>(value);
+        const int32_t length = *reinterpret_cast<const int32_t*>(bytes + 16);
+        return length >= 0 && static_cast<size_t>(length) == expected.size() &&
+            std::wstring_view(reinterpret_cast<const wchar_t*>(bytes + 20), expected.size()) == expected;
     }
 
     static std::wstring ReadString(void* value) {
@@ -426,6 +634,7 @@ struct LiveBundleMountRunner {
     }
 
     bool PrepareCamera(UnityIl2CppBridge& il, void* camera, uint64_t stageMask) {
+        if (!camera) return false;
         cameraHandle = il.gcNew(camera, false);
         if (!cameraHandle) return false;
         const auto sceneMask = il.ReadValue<uint64_t>(il.mCameraSceneMask, camera);
@@ -826,7 +1035,7 @@ struct LiveBundleMountRunner {
         }
 
         std::filesystem::path Find(const std::string& relative, uintmax_t size,
-                                   const std::string& hash, bool masked, bool nativeOnly = false) {
+                                   const std::string& hash, bool masked, bool nativeOnly = false, bool searchLibrary = false) {
             const auto valid = [&](const auto& file) {
                 return (!nativeOnly || HasNativeMetadata(file)) && VerifyOctoFile(file, size, hash, masked);
             };
@@ -839,6 +1048,8 @@ struct LiveBundleMountRunner {
                 if (VerifyOctoFile(retained, size, hash, masked)) return retained;
             }
 
+            // Recursive discovery is reserved for an explicit whole-library check.
+            if (!searchLibrary) return {};
             const auto key = CacheKey(path.filename().wstring());
             if (key.empty()) return {};
             if (!index) IndexCache();
@@ -919,7 +1130,10 @@ struct LiveBundleMountRunner {
         CacheScan result;
         auto index = bundlePath;
         index += L".octo.tsv";
-        std::ifstream input(index);
+        std::string indexText;
+        if (!stageResources.Read(index,indexText) && stageResources.Has(index))
+            throw std::runtime_error("Invalid Stage dependency index");
+        std::istringstream input(std::move(indexText));
         const auto assets = bundlePath.parent_path();
         const auto dataRoot = assets.parent_path();
         const auto plugins = assets.filename() == L"Assets" && dataRoot.filename() == L"GakuStage"
@@ -955,9 +1169,9 @@ struct LiveBundleMountRunner {
             if (local || std::filesystem::is_regular_file(assets / filename, ec) ||
                 size == 0 || size > INT32_MAX)
                 continue;
-            result.missing.insert(name);
+            result.missing.try_emplace(name, CacheEntry{name, relative, hash, size, masked});
         }
-        std::erase_if(result.missing, [&](const auto& name) { return result.found.contains(name); });
+        std::erase_if(result.missing, [&](const auto& pair) { return result.found.contains(pair.first); });
         return result;
     }
 
@@ -974,7 +1188,8 @@ struct LiveBundleMountRunner {
             const auto& dependency = dependencies[i];
             const std::filesystem::path file(std::u8string(dependency.begin(), dependency.end()));
             if (i + 1 < dependencies.size() && loaded.contains(file.stem().wstring())) continue;
-            needed.insert(file.filename().wstring());
+            if (!repairAttempted || repairEntries.contains(file.filename().string()))
+                needed.insert(file.filename().wstring());
         }
         const auto& path = dependencies.back();
         try {
@@ -1035,6 +1250,20 @@ struct LiveBundleMountRunner {
         }
         openingDependency = nextDependency + 1 < dependencies.size();
         const auto& path = dependencies[nextDependency++];
+        if (!openingDependency && timelineMemory && timelineMemory->path == path) {
+            if (!il.arrayNew || !il.cByte || !il.mLoadFromMemoryAsync) return false;
+            auto* bytes = il.arrayNew(il.cByte, timelineMemory->size);
+            cachedMemoryHandle = bytes ? il.gcNew(bytes,true) : nullptr;
+            if (!cachedMemoryHandle) return false;
+            std::memcpy(static_cast<char*>(bytes)+32,timelineMemory->data,timelineMemory->size);
+            void* args[]{bytes};
+            auto* request = il.Invoke(il.mLoadFromMemoryAsync,nullptr,args);
+            opHandle = request ? il.gcNew(request,false) : nullptr;
+            if (!opHandle) FreeHandle(il,cachedMemoryHandle);
+            openingTimelineMemory = opHandle != nullptr;
+            timelineMemory.reset();
+            return openingTimelineMemory;
+        }
         const auto name = std::filesystem::path(std::u8string(path.begin(), path.end())).filename().u8string();
         const auto cached = cachedBundles.find(std::string(name.begin(), name.end()));
         openingCachedBundle = cached != cachedBundles.end() &&
@@ -1136,6 +1365,7 @@ struct LiveBundleMountRunner {
         }
         dependencies.clear();
         cachedBundles.clear();
+        repairEntries.clear();
         repairStarted = false;
         repairAttempted = false;
         repairPercent = 0;
@@ -1169,6 +1399,13 @@ struct LiveBundleMountRunner {
             if (step == Step::OpeningBundle) {
                 void* bundle = il.Invoke(il.mGetAssetBundle, request);
                 void* handle = bundle ? il.gcNew(bundle, false) : nullptr;
+                if (openingTimelineMemory) {
+                    openingTimelineMemory = false;
+                    FreeHandle(il,cachedMemoryHandle);
+                    report(handle ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                        ((handle ? "[GakuStage] Timeline loaded from memory: " :
+                                   "[GakuStage] Timeline memory load failed: ") + dependencies.back()).c_str());
+                }
                 if (openingCachedBundle) {
                     openingCachedBundle = false;
                     const bool wasMasked = cachedMemoryHandle != nullptr;
@@ -1197,13 +1434,26 @@ struct LiveBundleMountRunner {
             FreeHandle(il, opHandle);
         }
 
+        VenueHost host{*this, il};
+        bool roomChecked = false;
+        if (venue.phase == StageVenueSession::Phase::Removing) {
+            roomChecked = true;
+            step = Step::OpeningBundle;
+            if (!venue.Removed(host)) step = Step::Failed;
+            else if (venue.OwnsTransition()) report(GAKU_LOG_INFO, "[GakuStage] Photography room retired before Live load.");
+        }
         const bool replacing = wantUnmount || !pendingBundlePath.empty();
         if (step == Step::CheckingCache) {
             if (cacheScan.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 2;
             try {
                 auto scan = cacheScan.get();
                 if (!replacing) {
-                    cachedBundles = std::move(scan.found);
+                    if (repairAttempted) {
+                        // Keep already verified dependencies from this mount.
+                        cachedBundles.merge(scan.found);
+                    } else {
+                        cachedBundles = std::move(scan.found);
+                    }
                     if (!cachedBundles.empty())
                         report(GAKU_LOG_INFO, ("[GakuStage] Independently verified Octo bundles=" +
                             std::to_string(cachedBundles.size())).c_str());
@@ -1213,6 +1463,7 @@ struct LiveBundleMountRunner {
                         return 2;
                     }
                     if (!scan.missing.empty() && repair && !repairAttempted) {
+                        repairEntries = std::move(scan.missing);
                         step = Step::Downloading;
                         repairStartDeadline = GetTickCount64() + 30000;
                         return 2;
@@ -1229,9 +1480,19 @@ struct LiveBundleMountRunner {
         }
         if (step == Step::LoadingScene) {
             mountedSceneHandle = FindScene(il, sceneName);
+            if (mountedSceneHandle) {
+                const int count = IsolateStageInput(il, mountedSceneHandle);
+                const auto message = std::string("[GakuStage] Input isolation scene=") +
+                    std::to_string(mountedSceneHandle) + (count < 0 ? " incomplete" :
+                    " disabled=" + std::to_string(count));
+                report(count < 0 ? GAKU_LOG_WARNING : GAKU_LOG_INFO, message.c_str());
+            }
             if (!replacing && mountedSceneHandle &&
                 (!prepareScene || prepareScene(il, mountedSceneHandle, prepareContext)) &&
-                (!replaceBackground || HidePhotoBackground(il, log))) {
+                (!replaceBackground || (venue.OwnsTransition()
+                    ? (venue.Commit(host, mountedSceneHandle) &&
+                       PrepareCamera(il, il.Invoke(il.mCameraMain, nullptr), 0))
+                    : HidePhotoBackground(il, log)))) {
                 report(GAKU_LOG_INFO, "[GakuStage] Stage scene and enabled renderers verified.");
                 step = Step::Active;
                 return 1;
@@ -1240,10 +1501,11 @@ struct LiveBundleMountRunner {
             if (!replacing) report(GAKU_LOG_WARNING, "[GakuStage] Loaded scene name or enabled stage/background renderers could not be verified.");
         }
         if (step == Step::UnloadingScene) {
-            if (!ContainsScene(il, mountedSceneHandle)) mountedSceneHandle = 0;
+            if (mountedSceneHandle && !ContainsScene(il, mountedSceneHandle)) mountedSceneHandle = 0;
             step = failAfterUnload ? Step::Failed : Step::Idle;
         }
-        if (replacing || step == Step::Failed) {
+        if (replacing || step == Step::Failed || step == Step::RestoringRoom) {
+            if (pendingBundlePath.empty()) timelineMemory.reset();
             RestorePhotoBackground(il, log);
             if (mountedSceneHandle && !ContainsScene(il, mountedSceneHandle)) {
                 mountedSceneHandle = 0;
@@ -1251,6 +1513,11 @@ struct LiveBundleMountRunner {
                 report(GAKU_LOG_INFO, "[GakuStage] Mounted scene was already removed by Unity.");
             }
             if (mountedSceneHandle) {
+                if (venue.OwnsTransition() && venue.SameOwner(host.Owner()) && host.Active() == mountedSceneHandle &&
+                    !host.Activate(venue.owner)) {
+                    report(GAKU_LOG_WARNING, "[GakuStage] Could not reactivate Photography before venue unload.");
+                    return -1;
+                }
                 if (unloadBlocked && !replacing) return -1;
                 void* args[]{&mountedSceneHandle};
                 void* operation = il.Invoke(il.mUnloadSceneAsync, nullptr, args);
@@ -1268,9 +1535,32 @@ struct LiveBundleMountRunner {
                 step = Step::UnloadingScene;
                 return 2;
             }
+            const bool restoringRoom = venue.OwnsTransition();
+            if (restoringRoom) {
+                const auto previousPhase = venue.phase;
+                switch (venue.Restore(host)) {
+                case StageVenueSession::Result::Wait:
+                    step = Step::RestoringRoom;
+                    return 2;
+                case StageVenueSession::Result::Failed:
+                    if (previousPhase != StageVenueSession::Phase::Broken)
+                        report(GAKU_LOG_WARNING, "[GakuStage] Photography room restoration failed.");
+                    step = Step::Failed;
+                    pendingBundlePath.clear();
+                    wantUnmount = false;
+                    ReleaseBundle(il, log);
+                    return -1;
+                case StageVenueSession::Result::Done:
+                    expectedBackground = host.Room();
+                    report(GAKU_LOG_INFO, "[GakuStage] Venue session ended.");
+                    break;
+                }
+            }
             ReleaseBundle(il, log);
             if (replacing) step = Step::Idle;
+            else if (step == Step::RestoringRoom) step = Step::Failed;
             wantUnmount = false;
+            if (restoringRoom && !pendingBundlePath.empty()) return 2;
         }
 
         if (step == Step::Downloading) {
@@ -1296,7 +1586,13 @@ struct LiveBundleMountRunner {
             auto bundlePath = std::filesystem::path(std::u8string(path.begin(), path.end()));
             auto manifestPath = bundlePath;
             manifestPath += L".deps";
-            std::ifstream manifest(manifestPath);
+            std::string manifestText;
+            if (!stageResources.Read(manifestPath,manifestText) && stageResources.Has(manifestPath)) {
+                report(GAKU_LOG_WARNING, "[GakuStage] Invalid packed dependency list.");
+                step=Step::Failed;
+                return -1;
+            }
+            std::istringstream manifest(std::move(manifestText));
             for (std::string name; std::getline(manifest, name);) {
                 if (!name.empty() && name.back() == '\r') name.pop_back();
                 if (name.empty()) continue;
@@ -1332,6 +1628,12 @@ struct LiveBundleMountRunner {
                 void* path = reinterpret_cast<void**>(static_cast<char*>(paths) + 32)[0];
                 sceneName = std::filesystem::path(ReadString(path)).stem().wstring();
                 if (!sceneName.empty() && !FindScene(il, sceneName)) {
+                    if (allowVenueSwap && replaceBackground && !roomChecked &&
+                        venue.Begin(host, sceneName, photographyOwner, expectedBackground)) {
+                        // Leave OpeningBundle before awaiting this different type of operation.
+                        step = Step::RemovingRoom;
+                        return 2;
+                    }
                     int32_t additive = 1;
                     void* args[]{path, &additive};
                     if (void* operation = il.Invoke(il.mLoadSceneAsync, nullptr, args)) {
@@ -1341,6 +1643,7 @@ struct LiveBundleMountRunner {
                     }
                 }
             }
+            if (venue.OwnsTransition()) { step = Step::Failed; return 2; }
             ReleaseBundle(il, log);
             step = Step::Failed;
             if (!bundle) report(GAKU_LOG_WARNING, "[GakuStage] Unity could not open the selected bundle.");

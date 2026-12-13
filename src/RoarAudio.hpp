@@ -33,6 +33,15 @@ public:
     bool Ready() const { return voice != nullptr || native.Ready(); }
     bool Running() const { return native.Ready() ? native.Running() : running; }
 
+    int PrepareCut() {return Native()?native.PrepareCut():1;}
+    bool CanSchedule(const RoarAudio& old) const {return Native() && old.Native() && native.CanSchedule(old.native);}
+    bool ScheduleAfter(RoarAudio& old,double time,double& boundary) {
+        return native.ScheduleAfter(old.native,time,boundary);
+    }
+    double DspClock() const {return native.DspClock();}
+    void CancelScheduled(){native.CancelScheduled();}
+    void InheritBundle(RoarAudio& old) { native.InheritBundle(old.native); }
+
     void Swap(RoarAudio& other) noexcept {
         std::swap(native, other.native);
         std::swap(nativeTime, other.nativeTime);

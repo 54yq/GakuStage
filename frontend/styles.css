@@ -688,3 +688,16 @@ select.styled-select-native {
   color: var(--stage-muted);
   font-size: 11px;
 }
+
+.meni-position { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:10px; }
+.meni-position input { display:block; width:100%; margin-top:5px; padding:6px; color:inherit; background:transparent; border:1px solid #8795aa80; border-radius:6px; }
+#external-console:empty { display:none; }
+.ext-files { padding:10px 12px; border:1px solid #8795aa55; border-radius:10px; margin-block:8px; overflow-wrap:anywhere; }
+.ext-files summary { cursor:pointer; font-weight:600; padding-block:5px; }
+.ext-files details { padding-inline-start:12px; }
+.ext-files .stage-id { white-space:normal; word-break:break-all; }
+.ext-roles { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px; margin-block:12px; }
+.ext-roles select { width:100%; padding:6px; border-radius:6px; }
+#external-page .card-body { display:grid; gap:6px; }
+#external-console .btn-row { flex-wrap:wrap; }
+.ext-roles input[type=number] { width:100%; padding:6px; border:1px solid #8795aa80; color:inherit; background:transparent; border-radius:6px; }

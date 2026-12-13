@@ -8,12 +8,16 @@ class NativeStageAudioSource {
     void* owner = nullptr;
     void* source = nullptr;
     void* ownedBundle = nullptr;
+    void* borrowedBundle = nullptr;
     void* destroy = nullptr;
     void* play = nullptr;
     void* pause = nullptr;
     void* setSamples = nullptr;
     void* getSamples = nullptr;
     void* setVolume = nullptr;
+    void *getClip{}, *loadState{}, *loadData{};
+    bool requestedData{};
+    void *dspTime{}, *scheduledPlay{}, *scheduledEnd{}, *stop{};
     double start = 0;
     double trim = 0;
     double end = 0;
@@ -26,6 +30,16 @@ class NativeStageAudioSource {
     }
 
 public:
+    // An alias can reuse the outgoing clip bundle. Keep its owner alive
+    // until the last playback source using it is released.
+    void InheritBundle(NativeStageAudioSource& old) {
+        if (bridge && bridge==old.bridge && !ownedBundle && old.ownedBundle && borrowedBundle &&
+            bridge->gcTarget(old.ownedBundle)==borrowedBundle) {
+            ownedBundle=old.ownedBundle;
+            old.ownedBundle=nullptr;
+        }
+        borrowedBundle=nullptr;
+    }
     bool Ready() const { return source != nullptr; }
 
     void Reset() {
@@ -79,6 +93,7 @@ public:
         trim = clipIn;
         end = start + (frequency > 0 ? std::min(duration, double(samples) / frequency - trim) : 0);
         gain = authoredGain;
+        borrowedBundle = owned ? nullptr : bundle;
         const auto allocate = reinterpret_cast<void*(*)(void*)>(
             GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "il2cpp_object_new"));
         auto* ctor = il.FindMethodWithParams(go, ".ctor", 1, "String");
@@ -89,6 +104,14 @@ public:
         setSamples = il.classGetMethod(audio, "set_timeSamples", 1);
         getSamples = il.classGetMethod(audio, "get_timeSamples", 0);
         setVolume = il.classGetMethod(audio, "set_volume", 1);
+        if (auto* settings=il.FindClass("UnityEngine","AudioSettings"))
+            dspTime=il.classGetMethod(settings,"get_dspTime",0);
+        scheduledPlay=il.classGetMethod(audio,"PlayScheduled",1);
+        scheduledEnd=il.classGetMethod(audio,"SetScheduledEndTime",1);
+        stop=il.classGetMethod(audio,"Stop",0);
+        getClip=il.classGetMethod(audio,"get_clip",0);
+        loadState=il.classGetMethod(clipClass,"get_loadState",0);
+        loadData=il.classGetMethod(clipClass,"LoadAudioData",0);
         bool initialized = false;
         if (end > start && allocate && ctor && add && destroy && play && pause && setSamples && getSamples && setVolume) {
             auto* gameObject = allocate(go);
@@ -122,6 +145,48 @@ public:
         return initialized;
     }
 
+    // An AudioSource with a clip assigned may still be decoding.
+    int PrepareCut() {
+        if (!getClip || !loadState) return -1;
+        auto* clip=bridge->Invoke(getClip,bridge->gcTarget(source));
+        if (!clip) return -1;
+        const int state=bridge->ReadValue<int>(loadState,clip,-1);
+        if (state==2) return 1;
+        if (state==1) return 0;
+        if (state!=0 || !loadData) return -1;
+        if (!requestedData) {
+            requestedData=true;
+            if (!bridge->ReadBool(loadData,clip)) return -1;
+        }
+        return 0;
+    }
+    static constexpr double lead=.1;
+    double DspClock() const {
+        return bridge && dspTime ? bridge->ReadValue<double>(dspTime,nullptr,NAN) : NAN;
+    }
+    bool CanSchedule(const NativeStageAudioSource& old) const {
+        return scheduledPlay && stop && dspTime && old.scheduledEnd && old.active;
+    }
+    bool ScheduleAfter(NativeStageAudioSource& old,double clock,double& boundary) {
+        const double stageTime=clock+lead;
+        if (!CanSchedule(old) || stageTime<start || stageTime>=end || stageTime>=old.end) return false;
+        const double now=DspClock();
+        if (!std::isfinite(now) || !Seek(stageTime)) return false;
+        boundary=now+lead;
+        void* args[]{&boundary};
+        if (!Write(scheduledPlay,args)) return false;
+        active=true;
+        // Never schedule silence on the old voice if the new voice failed.
+        if (!(DspClock()<boundary-.01) || !old.Write(old.scheduledEnd,args)) {
+            CancelScheduled();
+            return false;
+        }
+        return true;
+    }
+    void CancelScheduled() {
+        if (active && stop) Write(stop);
+        active=false;
+    }
     bool Playing(bool value, double time) {
         const bool shouldPlay = value && time >= start && time < end;
         if (shouldPlay == active) return true;

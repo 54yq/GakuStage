@@ -7,21 +7,19 @@
 #include <limits>
 #include <mutex>
 #include <thread>
+#include <set>
 
 namespace GakuStage {
 
 class StageOctoCacheRepair {
-    struct Entry {
-        std::string name, relative, sha256;
-        uintmax_t size = 0;
-        bool masked = false;
-    };
+    using Entry = LiveBundleMountRunner::CacheEntry;
+    using MissingEntries = LiveBundleMountRunner::MissingEntries;
 
     struct Report {
         bool working = false, repairing = false, repairRequested = false;
         size_t checked = 0, total = 0, repaired = 0;
         std::string error;
-        std::string activity, current;
+        std::string activity, current, packageVersion, timelineVersion, scope;
         uintmax_t currentSize = 0;
         std::shared_ptr<std::atomic_uint> received;
         std::vector<std::string> missing, failed;
@@ -33,10 +31,14 @@ class StageOctoCacheRepair {
     };
 
     std::mutex mutex;
+    std::shared_ptr<const StageTimelineMemory> prepared;
+    ULONGLONG preparedUntil{};
     std::condition_variable commitFinished;
     std::optional<PendingCommit> pendingCommit;
     bool commitSucceeded = false;
     Report report;
+    std::string activeRequest;
+    bool activeMountRepair = false;
     LiveBundleMountRunner::CacheProgress lookupProgress;
     std::atomic_bool stopping = false;
     std::future<void> worker;
@@ -130,13 +132,63 @@ class StageOctoCacheRepair {
         return done && !stopping && commitSucceeded;
     }
 
+    static void AddEntry(std::map<std::string, Entry>& entries, const Entry& item) {
+        if (!CachePath(item.relative) || !Hex(item.sha256, 64) || !item.size ||
+            !item.name.ends_with(".bundle") || item.name.find_first_of("\\/:") != std::string::npos)
+            throw std::runtime_error("舞台依赖清单中包含无效的缓存条目。");
+        const auto [previous, added] = entries.try_emplace(item.relative, item);
+        if (!added && (previous->second.sha256 != item.sha256 || previous->second.size != item.size ||
+                       previous->second.masked != item.masked))
+            throw std::runtime_error("同一游戏缓存文件的校验信息不一致。");
+    }
+
+    void RepairSelected(const std::filesystem::path& assets, const std::filesystem::path& plugins,
+                        const MissingEntries& selected, bool repair) {
+        if (selected.empty()) throw std::runtime_error("当前舞台没有待修复的依赖。");
+        std::map<std::string, Entry> entries;
+        for (const auto& [name, item] : selected) AddEntry(entries, item);
+        Ensure(assets, plugins, repair, entries, {});
+    }
+
     void Run(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair) {
         std::map<std::string, Entry> entries;
-        for (const auto& file : std::filesystem::directory_iterator(assets)) {
+        std::vector<std::filesystem::path> files;
+        std::map<std::string,std::string> timelineSources;
+        std::set<std::string> dependencies, indexed;
+        if (!stageResources.Names(assets,files)) throw std::runtime_error("无法读取舞台资源库索引。");
+        const bool packed = !files.empty();
+        if (packed) {
+            std::lock_guard lock(mutex);
+            report.current = "StageResources.gsr";
+        }
+        for (const auto& file : std::filesystem::directory_iterator(assets))
+            if (file.is_regular_file()) files.push_back(file.path());
+        std::sort(files.begin(),files.end());
+        files.erase(std::unique(files.begin(),files.end()),files.end());
+        for (const auto& file : files) {
             if (stopping) return;
-            if (!file.is_regular_file() || !file.path().filename().wstring().ends_with(L".bundle.octo.tsv")) continue;
-            std::ifstream input(file.path());
-            if (!input) throw std::runtime_error("无法读取舞台依赖清单。");
+            const auto key=file.filename().u8string();
+            const std::string name(key.begin(),key.end());
+            const bool isIndex=name.ends_with(".bundle.octo.tsv");
+            const bool isDeps=name.ends_with(".bundle.deps");
+            std::string text;
+            const bool archived=packed && stageResources.Has(file);
+            if (archived && !stageResources.Read(file,text,true))
+                throw std::runtime_error("资源库条目校验失败，请恢复安装包：" + name);
+            if (!isIndex && !isDeps) continue;
+            if ((!archived || std::filesystem::is_regular_file(file)) && !stageResources.Read(file,text))
+                throw std::runtime_error("无法读取舞台依赖清单：" + name);
+            if (isDeps) {
+                std::istringstream list(std::move(text));
+                for (std::string dep; list >> dep;) {
+                    if (!dep.ends_with(".bundle") || dep.find_first_of("/\\:")!=std::string::npos)
+                        throw std::runtime_error("无效的舞台依赖：" + name);
+                    dependencies.insert(dep);
+                }
+                if (name.ends_with("-venue-effects.bundle.deps")) dependencies.insert(name.substr(0,name.size()-5));
+                continue;
+            }
+            std::istringstream input(std::move(text));
             for (std::string line; std::getline(input, line);) {
                 if (line.starts_with("\xef\xbb\xbf")) line.erase(0, 3);
                 std::istringstream fields(line);
@@ -145,23 +197,69 @@ class StageOctoCacheRepair {
                 if (!(fields >> item.name >> item.relative >> item.size >> item.sha256) || fields >> extra)
                     throw std::runtime_error("舞台依赖清单格式有误。");
                 if (item.relative.starts_with("local:")) continue;
+                indexed.insert(item.name);
                 item.masked = item.relative.starts_with("masked:");
                 if (item.masked) item.relative.erase(0, 7);
-                if (!CachePath(item.relative) || !Hex(item.sha256, 64) || !item.size ||
-                    !item.name.ends_with(".bundle") || item.name.find_first_of("\\/:") != std::string::npos)
-                    throw std::runtime_error("舞台依赖清单中包含无效的缓存条目。");
-                const auto [previous, added] = entries.try_emplace(item.relative, item);
-                if (!added && (previous->second.sha256 != item.sha256 || previous->second.size != item.size ||
-                               previous->second.masked != item.masked))
-                    throw std::runtime_error("同一游戏缓存文件的校验信息不一致。");
+                AddEntry(entries, item);
             }
             if (input.bad()) throw std::runtime_error("读取舞台依赖清单中断。");
         }
         if (entries.empty()) throw std::runtime_error("没有可检查的内置舞台原生资源清单。");
 
+        const auto prepare=plugins/L"GakuStage/Prepare";
+        if (packed) {
+            for (const auto& dep : dependencies) {
+                if (indexed.contains(dep)) continue;
+                std::ifstream local(assets/dep,std::ios::binary);
+                char header[7]{};
+                if (!local.read(header,7) || std::memcmp(header,"UnityFS",7))
+                    throw std::runtime_error("插件专用资源缺失或损坏，请恢复安装包：" + dep);
+            }
+        }
+        if (packed || std::filesystem::is_regular_file(prepare/L"requests.tsv")) {
+            std::ifstream versions(prepare/L"versions.tsv");
+            std::string tag,hash,history;
+            uint64_t size{};
+            std::set<std::string> targets;
+            if (packed || versions) {
+                if (!(versions>>tag>>hash>>size>>history) || tag!="#stage-v1" ||
+                    !StageResources::VerifyArchive(prepare/L"timelines.zip",size,hash))
+                    throw std::runtime_error("时间轴补丁包校验失败，请恢复安装包。");
+                while (versions>>tag>>hash>>size>>history) targets.insert(tag);
+                if (targets.empty()) throw std::runtime_error("时间轴版本索引为空。");
+            }
+            std::ifstream requests(prepare/L"requests.tsv");
+            for (std::string line; std::getline(requests,line);) {
+                if (line.empty()) continue;
+                std::istringstream fields(line);
+                Entry item;
+                std::string key,target,object,extra;
+                if (!(fields>>key>>target>>item.name>>item.relative>>item.size>>item.sha256>>object) ||
+                    fields>>extra || (!targets.empty() && !targets.contains(target)) ||
+                    object.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)
+                    throw std::runtime_error("时间轴资源索引不完整或与版本不匹配。");
+                item.masked=item.relative.starts_with("masked:");
+                if (item.masked) item.relative.erase(0,7);
+                AddEntry(entries,item);
+                auto [it,added]=timelineSources.emplace(item.relative,object);
+                if (!added && it->second!=object) throw std::runtime_error("时间轴下载索引冲突。");
+            }
+            if (timelineSources.empty() || requests.bad()) throw std::runtime_error("缺少时间轴资源索引。");
+        }
+        Ensure(assets, plugins, repair, entries, {}, true, timelineSources);
+    }
+
+    void Ensure(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair,
+                const std::map<std::string, Entry>& entries, const std::string& timelineObject, bool wholeLibrary = false,
+                const std::map<std::string,std::string>& timelineSources = {}) {
         const auto cache = plugins.parent_path().parent_path() / L"octo" / L"v1" / L"400";
         LiveBundleMountRunner::OctoCacheLookup lookup(cache, {}, &lookupProgress);
         std::vector<Entry> missing;
+        const auto presentOnDisk = [&](const Entry& item) {
+            const bool timeline=!timelineObject.empty() || timelineSources.contains(item.relative);
+            // The timeline worker accepts only canonical and flat Octo paths.
+            return !lookup.Find(item.relative,item.size,item.sha256,item.masked,!timeline,wholeLibrary && !timeline).empty();
+        };
         {
             std::lock_guard lock(mutex);
             report.total = entries.size();
@@ -172,7 +270,7 @@ class StageOctoCacheRepair {
                 std::lock_guard lock(mutex);
                 report.current = item.name;
             }
-            const bool present = !lookup.Find(item.relative, item.size, item.sha256, item.masked, true).empty();
+            const bool present = presentOnDisk(item);
             if (!present) missing.push_back(item);
             std::lock_guard lock(mutex);
             ++report.checked;
@@ -181,9 +279,11 @@ class StageOctoCacheRepair {
         if (!repair || missing.empty() || stopping) return;
 
         std::ifstream objects(assets.parent_path() / L"StageOctoObjects.tsv");
-        if (!objects) throw std::runtime_error("未安装游戏资源下载索引。");
+        if (!objects && timelineObject.empty()) throw std::runtime_error("未安装游戏资源下载索引。");
         std::map<std::string, std::string> index;
-        for (std::string digest, object; objects >> digest >> object;) index.emplace(digest, object);
+        if (!timelineObject.empty())
+            index.emplace(std::filesystem::path(entries.begin()->first).filename().string(), timelineObject);
+        else for (std::string digest, object; objects >> digest >> object;) index.emplace(digest, object);
         {
             std::lock_guard lock(mutex);
             report.repairing = true;
@@ -195,9 +295,11 @@ class StageOctoCacheRepair {
              L"-" + std::to_wstring(++nextBatch));
         for (const auto& item : missing) {
             if (stopping) break;
-            bool repaired = !lookup.Find(item.relative, item.size, item.sha256, item.masked, true).empty();
+            bool repaired = presentOnDisk(item);
             if (!repaired) {
                 const auto key = std::filesystem::path(item.relative).filename().string();
+                if (auto source=timelineSources.find(item.relative); source!=timelineSources.end())
+                    index.insert_or_assign(key,source->second);
                 const auto object = index.find(key);
                 if (object != index.end() && item.size <= (std::numeric_limits<int>::max)()) {
                     const auto source = staging / key;
@@ -241,6 +343,138 @@ class StageOctoCacheRepair {
         std::filesystem::remove(staging, ec);
     }
 
+    void Prepare(const std::filesystem::path& assets, const std::filesystem::path& plugins,
+                 const std::string& request) {
+        const auto root = plugins / L"GakuStage" / L"Prepare";
+        if (assets != root.parent_path() / L"Assets" || !std::filesystem::exists(root)) return;
+        std::ifstream input(root / L"requests.tsv");
+        if (!input) throw std::runtime_error("缺少舞台时间轴索引，请重新安装资源包。");
+        std::string key, target, object;
+        Entry item;
+        while (input >> key >> target >> item.name >> item.relative >> item.size >> item.sha256 >> object) {
+            if (key != request) continue;
+            if (!target.ends_with(".bundle") ||
+                target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-.") != std::string::npos ||
+                object.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+                throw std::runtime_error("舞台时间轴索引无效。");
+            const auto file = assets / target;
+            // Only inspect the selected output. Vocal variants share one receipt.
+            std::string version;
+            uint64_t bytes{};
+            const auto index = root / L"versions.tsv";
+            if (std::filesystem::exists(index)) {
+                std::ifstream versions(index);
+                std::string row, sha, history;
+                uint64_t size{};
+                std::string package;
+                std::error_code ec;
+                if (!(versions >> row >> package >> size >> history) || row != "#stage-v1" ||
+                    !Hex(package, 64) || std::filesystem::file_size(root / L"timelines.zip", ec) != size || ec)
+                    throw std::runtime_error("时间轴差异包与索引不配套，请重新安装资源包。");
+                while (versions >> row >> sha >> size >> history) {
+                    if (row != target) continue;
+                    version = sha;
+                    bytes = size;
+                    break;
+                }
+                if (!Hex(version, 64) || !bytes)
+                    throw std::runtime_error("时间轴版本索引不完整，请重新安装配套资源包。");
+                std::lock_guard lock(mutex);
+                report.packageVersion = package;
+                report.timelineVersion = version;
+            }
+            const auto current = [&]() {
+                WIN32_FILE_ATTRIBUTE_DATA info{};
+                if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info) ||
+                    (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return false;
+                const uint64_t size = (uint64_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+                const uint64_t ticks = (uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32) |
+                    info.ftLastWriteTime.dwLowDateTime;
+                if (size != bytes) return false;
+                std::ifstream stamp(root / L"Generated" / (target + ".stamp"));
+                std::string sha;
+                uint64_t savedBytes{}, savedTime{};
+                return (stamp >> sha >> savedBytes >> savedTime) && sha == version &&
+                    savedBytes == size && savedTime == ticks;
+            };
+            std::shared_ptr<StageTimelineMemory> memory;
+            const auto runWorker = [&](bool probe) {
+                const auto exe = root / L"python.exe";
+                std::wstring cmd = L"\"" + exe.wstring() + L"\" -I -B -X utf8 stage_prepare_worker.py " +
+                    std::wstring(target.begin(), target.end());
+                if (!version.empty()) cmd += L" " + std::wstring(version.begin(), version.end());
+                if (probe) cmd += L" --probe";
+                else if (memory) cmd += L" --memory-v1 " + memory->tag;
+                STARTUPINFOW si{};
+                si.cb = sizeof(si);
+                PROCESS_INFORMATION child{};
+                if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW |
+                                    BELOW_NORMAL_PRIORITY_CLASS, nullptr, root.c_str(), &si, &child))
+                    throw std::runtime_error("无法启动舞台时间轴还原工具。");
+                CloseHandle(child.hThread);
+                DWORD code = 1;
+                const auto wait = WaitForSingleObject(child.hProcess, 120000);
+                if (wait == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
+                CloseHandle(child.hProcess);
+                if (code == 11)
+                    throw std::runtime_error("本地时间轴与已知版本不符，已保留原文件。请先备份并移出 Assets 再重试：" + target);
+                return code;
+            };
+            const auto utf8File = file.u8string();
+            const bool localTimeline = std::filesystem::is_regular_file(file);
+            {
+                std::lock_guard lock(mutex);
+                if (!localTimeline && prepared && prepared->path == std::string(utf8File.begin(),utf8File.end()) &&
+                    prepared->version == version && prepared->size == bytes) return;
+                prepared.reset();
+            }
+            if (localTimeline) {
+                if (version.empty() || current()) return; // Legacy distributions have no version index.
+                const auto result = runWorker(true);
+                if (result == 0 && current()) return;
+                if (result != 10)
+                    throw std::runtime_error("校验本地时间轴失败，请检查版本索引和资源包。");
+            }
+            item.masked = item.relative.starts_with("masked:");
+            if (item.masked) item.relative.erase(0, 7);
+            if (!CachePath(item.relative) || !Hex(item.sha256, 64) || !item.size || item.size > INT32_MAX)
+                throw std::runtime_error("时间轴缓存索引无效。");
+            Ensure(assets, plugins, true, {{item.relative, item}}, object);
+            {
+                std::lock_guard lock(mutex);
+                if (stopping || !report.failed.empty()) return;
+                report.activity = "timeline";
+                report.current = target;
+            }
+            // Legacy workers ignore unknown arguments. Only request a mapping
+            // when the installed worker supports the protocol.
+            if (!version.empty()) {
+                std::ifstream script(root / L"stage_prepare_worker.py", std::ios::binary);
+                const std::string source((std::istreambuf_iterator<char>(script)), {});
+                if (source.find("--memory-v1") != std::string::npos) {
+                    memory = std::make_shared<StageTimelineMemory>();
+                    if (!memory->Create(file,version,bytes))
+                        throw std::runtime_error("无法分配舞台时间轴共享内存。");
+                }
+            }
+            const auto code = runWorker(false);
+            if (memory) {
+                if (code || !memory->Verified())
+                    throw std::runtime_error("舞台时间轴内存还原或校验失败。");
+                std::lock_guard lock(mutex);
+                if (!stopping) {
+                    prepared = std::move(memory);
+                    preparedUntil = GetTickCount64() + 120000;
+                }
+                return;
+            }
+            if (code || !std::filesystem::is_regular_file(file) || (!version.empty() && !current()))
+                throw std::runtime_error("时间轴还原失败，请检查资源包、游戏缓存和可用磁盘空间。");
+            return;
+        }
+        if (!input.eof()) throw std::runtime_error("无法解析舞台时间轴索引。");
+    }
+
     static std::string Names(const std::vector<std::string>& names) {
         std::string result = "[";
         for (const auto& name : names) {
@@ -251,10 +485,22 @@ class StageOctoCacheRepair {
     }
 
 public:
+    std::shared_ptr<const StageTimelineMemory> Prepared(const std::filesystem::path& file) {
+        const auto path = file.u8string();
+        std::lock_guard lock(mutex);
+        if (prepared && prepared->path == std::string(path.begin(),path.end())) return prepared;
+        return {};
+    }
+    void Consume(const std::shared_ptr<const StageTimelineMemory>& used) {
+        std::lock_guard lock(mutex);
+        if (prepared == used) prepared.reset();
+    }
     ~StageOctoCacheRepair() { Wait(); }
 
     void Tick(UnityIl2CppBridge& il) {
         std::lock_guard lock(mutex);
+        // A completed prepare may be abandoned before mount.
+        if (prepared && GetTickCount64() >= preparedUntil) prepared.reset();
         if (!pendingCommit || stopping) return;
         auto* octo = il.FindClass("Octo", "OctoManager");
         if (!octo || !il.ReadBool(il.classGetMethod(octo, "get_IsSetupped", 0), nullptr)) return;
@@ -270,22 +516,32 @@ public:
         commitFinished.notify_one();
     }
 
-    bool Start(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair) {
+    bool Start(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair, std::string request = {},
+               const MissingEntries* selected = nullptr) {
         std::lock_guard lock(mutex);
-        if (report.working) return repair && report.repairRequested;
+        if (selected && (selected->empty() || !request.empty())) return false;
+        if (report.working) return !selected && !activeMountRepair && repair && report.repairRequested && activeRequest == request;
+        activeMountRepair = selected != nullptr;
+        activeRequest = request;
         if (worker.valid() && worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return false;
         stopping = false;
         report = {};
         report.working = true;
+        report.scope = selected ? "mount" : request.empty() ? "library" : "timeline";
         report.repairRequested = repair;
         report.activity = "checking";
         lookupProgress.searching = false;
         lookupProgress.scanned = 0;
         try {
-            worker = std::async(std::launch::async, [this, assets, plugins, repair] {
+            worker = std::async(std::launch::async, [this, assets, plugins, repair, request,
+                scope = selected ? *selected : MissingEntries{}, scoped = selected != nullptr] {
                 std::string error;
-                try { Run(assets, plugins, repair); }
+                try {
+                    if (scoped) RepairSelected(assets, plugins, scope, repair);
+                    else if (request.empty()) Run(assets, plugins, repair);
+                    else Prepare(assets, plugins, request);
+                }
                 catch (const std::runtime_error& failure) { error = failure.what(); }
                 catch (...) { error = "检查游戏缓存时发生错误。"; }
                 std::lock_guard lock(mutex);
@@ -303,6 +559,7 @@ public:
         {
             std::lock_guard lock(mutex);
             stopping = true;
+            prepared.reset();
         }
         commitFinished.notify_one();
         if (worker.valid()) worker.wait();
@@ -323,6 +580,9 @@ public:
             ",\"phase\":\"" + (report.repairing ? "repair" : "check") + "\"" +
             ",\"checked\":" + std::to_string(report.checked) + ",\"total\":" + std::to_string(report.total) +
             ",\"repaired\":" + std::to_string(report.repaired) + ",\"error\":" + ExternalPackages::JsonString(report.error) +
+            ",\"scope\":" + ExternalPackages::JsonString(report.scope) +
+            ",\"packageVersion\":" + ExternalPackages::JsonString(report.packageVersion) +
+            ",\"timelineVersion\":" + ExternalPackages::JsonString(report.timelineVersion) +
             ",\"activity\":" + ExternalPackages::JsonString(report.activity) +
             ",\"current\":" + ExternalPackages::JsonString(report.current) +
             ",\"currentSize\":" + std::to_string(report.currentSize) +

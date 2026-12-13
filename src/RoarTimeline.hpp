@@ -281,6 +281,8 @@ private:
 
 public:
     void Reset(UnityIl2CppBridge& il) {
+        pendingEffectTime=-1;
+        earlyPresentation=-1;
         if (lightingMaster) {
             il.Invoke(stop, il.gcTarget(lightingMaster));
             il.gcFree(lightingMaster);
@@ -383,10 +385,53 @@ public:
     size_t AudienceSampled() const { return audienceSampled; }
     size_t AudienceFailed() const { return audienceFailed; }
 
+    // Sample the standalone presentation director before the actor graph.
+    // Master-driven graphs retain their native clock and ownership.
+    double earlyPresentation = -1;
+    double pendingEffectTime = -1;
+    bool FinishCameraEffects(UnityIl2CppBridge& il) {
+        double time=std::exchange(pendingEffectTime,-1.);
+        if(time<0.) return true;
+        auto* director=handles[2]?il.gcTarget(handles[2]):nullptr;
+        void* args[]{&time};
+        if(director && il.InvokeSetter(setTime,director,args) && il.InvokeSetter(evaluate,director,nullptr))
+            return true;
+        last=-1;
+        return false;
+    }
+    // Borrow only the presentation director. Its caller restores the requested
+    // time before rendering. Never seek the master, camera or audio here.
+    void* WindPresentation(UnityIl2CppBridge& il) const {
+        return handles[5] ? il.gcTarget(handles[5]) : nullptr;
+    }
+    bool SampleWindTrack(UnityIl2CppBridge& il, double time, unsigned tracks, bool playing, bool seeking) {
+        earlyPresentation=-1;
+        if (!handles[5] || duration<=0 || !std::isfinite(time)) return false;
+        time=std::clamp(time,0.,duration);
+        if (masterOwnedTracks & presentationTrack) {
+            // A paused seek settles the character only once. Advance its
+            // volume tracks before that step, not on the following frame.
+            // Continuous playback remains owned by the Unity clock.
+            if(!seeking && (playing || last==time)) return true;
+            if(!lightingMaster || !EvaluateMaster(il,time,tracks & availableTracks,playing,seeking)) return false;
+            earlyPresentation=time;
+            return true;
+        }
+        const bool running=(activeTracks & presentationTrack)!=0;
+        if (running && !seeking && last==time) return true;
+        auto* director=il.gcTarget(handles[5]);
+        if(!director || (!running && !il.InvokeSetter(rebuild,director,nullptr))) return false;
+        void* args[]{&time};
+        if(!il.InvokeSetter(setTime,director,args) || !il.InvokeSetter(evaluate,director,nullptr)) return false;
+        earlyPresentation=time;
+        return true;
+    }
+
     bool Seek(UnityIl2CppBridge& il, double time, unsigned tracks = allTracks, bool playing = false,
-              bool seeking = false, bool actorLightPoseChanged = false) {
+              bool seeking = false, bool actorLightPoseChanged = false, bool afterCamera = false) {
         if (duration <= 0 || !std::isfinite(time)) return false;
         tracks &= availableTracks;
+        const auto early=std::exchange(earlyPresentation,-1.);
         time = std::clamp(time, 0.0, duration);
         if (time == last && tracks == activeTracks && !seeking && playing == lastRequestedPlaying &&
             masterPlaying == (playing && (tracks & masterOwnedTracks & presentationTrack) &&
@@ -398,7 +443,13 @@ public:
             return true;
         }
         if (lightingMaster) {
-            if (!EvaluateMaster(il, time, tracks, playing, seeking)) return false;
+            if (early!=time || !(masterOwnedTracks & presentationTrack)) {
+                if (!EvaluateMaster(il, time, tracks, playing, seeking)) return false;
+            } else if (actorLightPoseChanged && (tracks & 1u) && handles[0]) {
+                // The actor anchors only become final after the physics pass.
+                auto* light=il.gcTarget(handles[0]);
+                actorLightRefreshFailed=!light || !il.InvokeSetter(evaluate,light,nullptr);
+            }
             lightingTimes = {LightingDirectorTime(il, 0), LightingDirectorTime(il, 1), LightingDirectorTime(il, 4)};
         }
         for (size_t i = 0; i < handles.size(); ++i) {
@@ -412,9 +463,13 @@ public:
                 continue;
             }
             void* args[]{&time};
-            const bool ready = (activeTracks & bit) ||
+            const bool ready = (bit==presentationTrack && early==time) || (activeTracks & bit) ||
                 (il.InvokeSetter(rebuild, director, nullptr) &&
                  (!runEquipmentLifecycle || bit != equipmentTrack || il.InvokeSetter(play, director, nullptr)));
+            // Keep one evaluation per sample. World-space particles must be
+            // emitted after the overlay has followed the new camera on seeks.
+            if(i==2 && ready && afterCamera) { pendingEffectTime=time; continue; }
+            if(bit==presentationTrack && early==time && ready) continue;
             const bool videoMonitor = bit == monitorTrack && !monitorPlayers.empty();
             if (ready && (videoMonitor ? EvaluateMonitor(il, director, time, playing, seeking)
                                       : il.InvokeSetter(setTime, director, args) &&

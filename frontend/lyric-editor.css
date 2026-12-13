@@ -1,0 +1,74 @@
+dialog.stage-subtitle-dialog{
+ --pad:20px;--control:34px;width:min(748px,95vw);max-height:94dvh;
+ padding:0;overflow:hidden;border-radius:16px;background:#151d2b
+}
+.stage-subtitle-dialog .card-head{display:flex;justify-content:space-between;align-items:center;padding:13px var(--pad);flex:none}
+.stage-subtitle-dialog .card-head h2{font-size:17px}
+.stage-subtitle-dialog .stylePreview{position:relative;top:auto;background:none;padding:0 var(--pad);margin:0;flex:none}
+.stage-subtitle-dialog .sample{height:clamp(92px,18dvh,150px)}
+.stage-subtitle-dialog .stage-subtitle-form{
+ display:grid;grid-template-columns:136px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+ padding:0 var(--pad) 16px;gap:16px 18px;margin:0;min-height:0;overflow:hidden
+}
+.stage-subtitle-dialog .lyricOptions{
+ grid-column:1/-1;display:flex;align-items:center;flex-direction:row;padding:13px 0;
+ gap:10px 20px;border-bottom:1px solid var(--line)
+}
+.stage-subtitle-dialog .languageChoice{margin-right:auto;height:34px;padding:3px}
+.stage-subtitle-dialog .languageChoice button{height:26px;min-height:26px;width:auto;padding:0 13px;font-size:13px}
+.stage-subtitle-dialog .switch-row{min-height:26px;gap:7px;font-size:12px}
+.stage-subtitle-dialog .switch-row .switch{display:contents}
+.stage-subtitle-dialog .styleCategories{display:grid;align-content:start;gap:5px;padding-right:14px;border-right:1px solid var(--line);overflow:auto}
+.styleCategories button{justify-content:flex-start;padding-inline:14px;font-size:13px;min-height:36px;color:var(--muted);border-radius:8px}
+.styleCategories button.on{background:#263e61;box-shadow:inset 0 0 0 1px #679dff42;color:#acd3ff;font-weight:600}
+.stage-subtitle-dialog .stage-subtitle-fields{
+ min-width:0;min-height:0;height:258px;max-height:100%;margin:0;
+ display:flex;flex-direction:column;gap:12px;overflow:auto;overscroll-behavior:contain
+}
+.lyricPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;align-items:end}
+.lyricField{display:grid;gap:4px;min-width:0}
+.lyricField>label:first-child{font-size:12px;color:#b3c2d9;line-height:18px}
+.lyricField select,.lyricStep,.lyricField .lyricColor,.lyricField.lyricSwitch{
+ display:flex;align-items:center;height:var(--control);min-width:0;
+ background-color:#202b3e;border:1px solid #34435b;border-radius:8px;color:#f1f6ff
+}
+.lyricField select{padding-left:10px;font-size:13px}
+.lyricStep{overflow:hidden}
+.lyricStep:focus-within,.lyricField .lyricColor:focus-within{border-color:var(--accent)}
+.lyricStep input[type=number]{appearance:textfield;width:0;flex:1;height:100%;text-align:center;border:0;box-shadow:none;outline:none;background:none;padding:0;font-variant-numeric:tabular-nums}
+.lyricStep input::-webkit-inner-spin-button{appearance:none}
+.lyricStep button{width:34px;min-height:0;height:100%;border-radius:0;color:var(--accent);background:#ffffff06;font-size:16px;padding:0}
+.lyricStep button:hover{background:#355175;color:white}
+.lyricField.lyricSwitch{justify-content:space-between;padding:0 10px}
+.lyricField.lyricSwitch label{flex:1;cursor:pointer}
+.lyricField .lyricColor{padding:0 10px;gap:9px;cursor:pointer;font:12px Consolas,monospace}
+.lyricField .lyricColor input[type=color]{width:30px;height:20px;min-height:0;background:none;cursor:pointer;padding:0;border:0}
+.lyricColor input::-webkit-color-swatch-wrapper{padding:0}
+.lyricColor input::-webkit-color-swatch{border-radius:4px;border:1px solid #ffffff33}
+.styleCategories .lineReset{color:var(--accent);font-size:12px;min-height:30px;padding:0 12px;margin-top:12px}
+.stage-subtitle-dialog .stage-subtitle-actions{
+ position:static;flex:none;padding:12px var(--pad);margin:0;align-items:center;background:#111927
+}
+.stage-subtitle-dialog .stage-subtitle-actions [role=status]{min-width:0;overflow-wrap:anywhere;color:#b1c8e6}
+.stage-subtitle-dialog .btn{min-height:32px;font-size:13px;border-radius:8px}
+@media(max-width:670px){
+ dialog.stage-subtitle-dialog{--pad:12px}
+ .stage-subtitle-dialog .stage-subtitle-form{display:flex;flex-direction:column;gap:9px;padding-bottom:10px}
+ .stage-subtitle-dialog .lyricOptions{gap:6px 12px;padding:8px 0;flex:none}
+ .stage-subtitle-dialog .styleCategories{grid-template-columns:repeat(4,minmax(0,1fr));border:0;padding:0;flex:none}
+ .styleCategories button{font-size:12px;justify-content:center;padding:0;min-height:30px}
+ .styleCategories .lineReset{position:absolute;right:74px;top:12px;margin:0;min-height:32px}
+ .stage-subtitle-dialog .stage-subtitle-fields{height:250px;max-height:none}
+ .lyricPanel{gap:8px}
+ .lyricStep button{width:26px}
+ .stage-subtitle-dialog .stage-subtitle-actions{gap:6px;padding-block:9px}
+ .stage-subtitle-dialog .btn{font-size:12px;padding-inline:8px}
+ .stage-subtitle-dialog [role=status]:not(:empty){flex-basis:100%}
+}
+@media(max-height:590px){
+ .stage-subtitle-dialog .sample{height:76px}
+ .styleCategories .lineReset{top:6px}
+ .stage-subtitle-dialog .card-head,.stage-subtitle-dialog .lyricOptions{padding-block:6px}
+ .stage-subtitle-dialog .stage-subtitle-actions{padding-block:7px}
+}
+@media(max-height:420px){dialog.stage-subtitle-dialog{overflow:auto}.stage-subtitle-dialog .stage-subtitle-form{flex:none}}

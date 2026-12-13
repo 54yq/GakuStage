@@ -1,0 +1,12 @@
+const fs = require('node:fs'), assert = require('node:assert/strict')
+const source = fs.readFileSync('frontend/app.js','utf8')
+const test = source.slice(source.indexOf('function parseSemver'),source.indexOf('const versionLink'))
+const [valid,newer] = Function(test+'; return [releasePattern,isNewerVersion]')()
+const version = fs.readFileSync('frontend/version.txt','utf8').trim()
+const tag = 'v'+version
+assert(valid.test(tag) && valid.test(version))
+assert.equal(require('../package.json').version,version)
+assert.equal(require('../package-lock.json').packages[''].version,version)
+for (const old of ['1.0.0','1.4.0']) assert(newer(tag,old))
+assert(!newer(tag,version) && !newer(tag,'2.0.0'))
+console.log('PASS',tag)

@@ -70,13 +70,15 @@ public:
     void Apply(UnityIl2CppBridge& il, bool enabled) {
         if (!scenes[0]) return;
         const auto now = GetTickCount64();
+        // With authored fog enabled, only the status counter needs discovery.
+        // Never throttle suppression, or the first frame that restores it.
+        if (enabled && leases.empty() && now < nextScan) return;
         if (now >= nextScan) {
             for (auto* handle : volumes) il.gcFree(handle);
             volumes.clear();
-            for (const int scene : scenes)
-                PhotographyLighting::VisitSceneComponents(il, volumeClass, scene, [&](void* volume, void*) {
-                    if (auto* handle = il.gcNew(volume, false)) volumes.push_back(handle);
-                });
+            PhotographyLighting::VisitSceneComponents(il, volumeClass, scenes[0], [&](void* volume, void*) {
+                if (auto* handle = il.gcNew(volume, false)) volumes.push_back(handle);
+            }, scenes[1]);
             nextScan = now + 500;
         }
         currentFog.clear();
