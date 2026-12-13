@@ -10,14 +10,15 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 
 ## 下载与安装
 
-1. 安装 Windows x64 版 GakuLoader，再完全退出游戏。GakuLoader 负责发现并加载 GakuStage。[下载 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)
-2. 下载 [1.5.0 极简包](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-v1.5.0-minimal.zip)，解压到游戏的 `GakuLoader/plugins/`。从 1.4.0 升级时直接覆盖同名文件。无需另装 1.4.0 全量资源或 Python。
-3. 启动时插件自动检查旧资源。有可清理的副本时会显示数量和预计释放空间，确认后才会删除。自定义舞台、个人设置和游戏缓存会保留。
-4. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库接入舞台。
+**已安装 GakuLoader 的用户只需下载 [GakuStage 1.5.0 极简包（约 165 MiB）](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-v1.5.0-minimal.zip)，无需另下资源包。**
+
+1. 完全退出游戏。首次使用请先安装 [Windows x64 版 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)。
+2. 将极简包解压到游戏目录下的 `GakuLoader/plugins/`，更新时覆盖同名文件。
+3. 启动游戏并进入摄影模式，在 GakuLoader 中打开 **GakuStage**，从舞台库选择舞台。
+
+极简包已包含资源库、封面、外部舞台示例和时间轴差分。接入演出时，若本地缺少游戏原生资源，插件会通过游戏的下载器自动补齐，此时需要联网。
 
 如需载入额外人物，可同时安装 [GakuActors](https://github.com/54yq/GakuActors)。在摄影模式中通过 GakuActors 载入人物后，可在 GakuStage 的「绑定摄影角色」中将其分配到演出角色位。
-
-从 1.2 或 1.3 升级的用户请先按下方说明运行卸载工具。极简包包含资源库、封面、外部舞台示例和时间轴差分。接入时发现缺少游戏原生依赖，GakuStage 会调用游戏的下载器补齐。
 
 ```text
 GakuLoader/
@@ -32,12 +33,6 @@ GakuLoader/
     └── gakustage/
         └── SubtitleStyle.json
 ```
-
-### 从 1.2、1.3 升级至 1.5.0
-
-1. 完全退出游戏。先下载新版极简包。
-2. 下载 [GakuStage-CleanLegacy.exe](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-CleanLegacy.exe)，放到含 `gakumas.exe` 的游戏目录或其任意子目录。运行后核对显示的游戏路径和处理清单，再输入 `DELETE`。只查看清单时，可运行 `GakuStage-CleanLegacy.exe --list`。
-3. 用新版包重新安装。1.5.0 随附的工具会将 1.2 平铺布局和 1.3 子目录布局中的插件、标准资源及插件缓存移到 `GakuLoader/GakuStage-UpgradeBackup/`。工具保留现有外部舞台、配置和游戏原生 Octo 缓存，并将旧布局的外部舞台及字幕设置迁移到现行目录。确认新版本运行正常后，可自行删除备份中不再需要的旧版资源。
 
 自由视角可单独使用，需要支持相机控制接口的 GakuLoader。与新版 GakuActors 一起使用时，后开启的一方直接接管镜头。关闭自由视角后，Stage 会恢复此前启用的预设镜头。内置和外置舞台均由 Stage 按演出时间推进游戏原生发束和衣物物理，播放与姿势诊断均无需安装 GakuBurstBridge。演出歌曲优先使用游戏的 Octo 音源。缺少缓存时，插件从游戏资源服务器获取对应版本，校验后写入游戏的 Octo 缓存，由 Unity 加载播放。
 
@@ -55,7 +50,7 @@ GakuLoader/
 1.x 系列最终版。稳定版源码保留在 `main`，后续开发转入 [2.0 分支](https://github.com/54yq/GakuStage/tree/2.0)。
 
 - 按需读取压缩资源库，在内存中还原演出时间轴。首次使用缺少游戏缓存时需要联网。
-- 启动时检查重复配置、索引和可重建的旧资源，删除前再次核对文件。也可从面板手动检查。
+- 插件、面板和舞台资源整合为一个安装包。
 - 自由视角可独立使用，新增外部演出包入口，调整舞台控制台和歌词编辑界面。
 
 ## v1.4.0 更新
