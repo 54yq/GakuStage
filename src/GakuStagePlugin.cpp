@@ -937,8 +937,12 @@ static bool GetStatusImpl(GakuStageStatusSnapshot* outSnapshot) {
 // Retain the existing public service layout for older clients.
 static void PushMotionClockImpl(float, bool) {}
 
+static_assert(sizeof(void*) != 8 || sizeof(GakuStageServiceV1) == 48,
+    "GakuStageServiceV1 must remain 48 bytes on x64.");
+
 static GakuStageServiceV1 g_service{
     kGakuStageApiVersion,
+    sizeof(GakuStageServiceV1),
     &MountNativeStageImpl,
     &MountExternalBundleImpl,
     &UnmountStageImpl,
@@ -2582,8 +2586,15 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
         host->registerService(host->hostContext, kGakuStageSceneOwnershipService, sizeof(ownership), &ownership);
         host->registerService(host->hostContext, "gakustage.web-panel/v1",
             sizeof(GakuWebPanelServiceV1), &g_webPanelService);
-        host->registerService(host->hostContext, "gakustage.service/v1",
+        g_service.apiVersion = kGakuStageApiVersion;
+        g_service.structSize = sizeof(GakuStageServiceV1);
+        const GakuStatus serviceStatus = host->registerService(host->hostContext, "gakustage.service/v1",
             sizeof(GakuStageServiceV1), &g_service);
+        if (serviceStatus != GAKU_OK && State().hasLogService) {
+            const auto warning = std::string("[GakuStage] registerService(gakustage.service/v1) failed with status ") +
+                std::to_string(serviceStatus) + ".";
+            State().logService.write(State().logService.context, GAKU_LOG_WARNING, warning.c_str());
+        }
     }
     if (host) RegisterStageTestTools(*host);
     *pluginState = &State();

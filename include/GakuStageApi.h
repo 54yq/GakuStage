@@ -43,6 +43,7 @@ struct GakuStageStatusSnapshot {
 // Cross-plugin service interface exposed by GakuStage.dll
 struct GakuStageServiceV1 {
     uint32_t apiVersion;
+    uint32_t structSize;
     bool (*MountNativeStage)(const char* assetKey);
     bool (*MountExternalBundle)(const char* bundlePath);
     bool (*UnmountStage)();
