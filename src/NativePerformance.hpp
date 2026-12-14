@@ -3666,6 +3666,72 @@ public:
     }
     bool PlacementReady() const { return getPosition && getRotation && setPose && objectAlive && eulerMethod; }
     bool HasLayout(size_t slot) const { return PlacementReady() && layout.Has(slot); }
+    bool SampleStagePlacementAnchor(double seconds,
+                                    const std::array<PerformerPlacement, nativeActorSlots>& settings,
+                                    const Vec& alignment, Vec& outPos, Quat& outRot) const {
+        const auto computeSlot = [&](size_t slot, const std::array<float, 6>& values,
+                                     Vec& pos, Vec& angles) -> bool {
+            const auto& setting = settings[slot];
+            for (size_t axis = 0; axis < 3; ++axis) {
+                pos[axis] = values[axis] + alignment[axis] + (setting.followLayout ? setting.offset[axis] : 0.f);
+            }
+            angles = {values[3], values[4], values[5]};
+            if (setting.followLayout) angles[1] += setting.yaw;
+            return std::all_of(pos.begin(), pos.end(), [](float v) { return std::isfinite(v); }) &&
+                   std::all_of(angles.begin(), angles.end(), [](float v) { return std::isfinite(v); });
+        };
+
+        size_t primarySlot = nativeActorSlots;
+        for (size_t s = 0; s < nativeActorSlots; ++s) {
+            if (layout.Has(s)) {
+                primarySlot = s;
+                break;
+            }
+        }
+        if (primarySlot == nativeActorSlots) return false;
+
+        Vec chosenPos{}, chosenAngles{};
+        bool found = false;
+        {
+            Vec pos{}, angles{};
+            if (computeSlot(primarySlot, layout.Sample(primarySlot, seconds), pos, angles) && pos[1] >= -10.f) {
+                chosenPos = pos;
+                chosenAngles = angles;
+                found = true;
+            }
+        }
+        if (!found) {
+            for (size_t s = 0; s < nativeActorSlots; ++s) {
+                if (s == primarySlot || !layout.Has(s)) continue;
+                Vec pos{}, angles{};
+                if (computeSlot(s, layout.Sample(s, seconds), pos, angles) && pos[1] >= -10.f) {
+                    chosenPos = pos;
+                    chosenAngles = angles;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            for (size_t s = 0; s < nativeActorSlots; ++s) {
+                if (!layout.Has(s)) continue;
+                std::array<float, 6> values{};
+                if (layout.FindFirstAboveFloor(s, -10.f, values)) {
+                    Vec pos{}, angles{};
+                    if (computeSlot(s, values, pos, angles) && pos[1] >= -10.f) {
+                        chosenPos = pos;
+                        chosenAngles = angles;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!found) return false;
+        outPos = chosenPos;
+        outRot = StageEulerDegreesToQuaternion(chosenAngles);
+        return true;
+    }
     bool ActorHasRoot(int id) const {
         return PlacementReady() && std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) {
             return actor.id == id && actor.root;

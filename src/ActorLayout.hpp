@@ -40,6 +40,15 @@ public:
 
     bool HasKeys() const { return !keys.empty(); }
     double EndTime() const { return keys.empty() ? 0.0 : keys.back()[0]; }
+    bool FindFirstTimeAtLeast(float minValue, double& outTime) const {
+        for (const auto& key : keys) {
+            if (Sample(key[0]) >= minValue) {
+                outTime = key[0];
+                return true;
+            }
+        }
+        return false;
+    }
     float Sample(double seconds) const {
         if (keys.empty() || !std::isfinite(seconds)) return 0;
         const double time = std::clamp(seconds, 0.0, keys.back()[0]);
@@ -77,5 +86,35 @@ public:
         for (size_t i = 0; i < result.size(); ++i) result[i] = slots[slot][i].Sample(seconds);
         return result;
     }
+
+    bool FindFirstAboveFloor(size_t slot, float minY, std::array<float, 6>& outValues) const {
+        if (!Has(slot)) return false;
+        double time = 0.0;
+        if (!slots[slot][1].FindFirstTimeAtLeast(minY, time)) return false;
+        outValues = Sample(slot, time);
+        return std::isfinite(outValues[0]) && std::isfinite(outValues[1]) && std::isfinite(outValues[2]);
+    }
 };
+
+inline std::array<float, 4> StageEulerDegreesToQuaternion(const std::array<float, 3>& deg) {
+    constexpr double kDegToHalfRad = 3.14159265358979323846 / 360.0;
+    const double hx = static_cast<double>(deg[0]) * kDegToHalfRad;
+    const double hy = static_cast<double>(deg[1]) * kDegToHalfRad;
+    const double hz = static_cast<double>(deg[2]) * kDegToHalfRad;
+    const double cx = std::cos(hx), sx = std::sin(hx);
+    const double cy = std::cos(hy), sy = std::sin(hy);
+    const double cz = std::cos(hz), sz = std::sin(hz);
+    const double x = cy * sx * cz + sy * cx * sz;
+    const double y = sy * cx * cz - cy * sx * sz;
+    const double z = cy * cx * sz - sy * sx * cz;
+    const double w = cy * cx * cz + sy * sx * sz;
+    const double n = std::sqrt(x * x + y * y + z * z + w * w);
+    if (!(n > 1e-8) || !std::isfinite(n)) return {0.f, 0.f, 0.f, 1.f};
+    return {
+        static_cast<float>(x / n),
+        static_cast<float>(y / n),
+        static_cast<float>(z / n),
+        static_cast<float>(w / n),
+    };
+}
 }

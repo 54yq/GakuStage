@@ -217,4 +217,94 @@ int main() {
         st.externalOwnerScene == 27 && st.runner.expectedBackground == 29);
     std::cout << "PASS owner or background changes cancel the pending request before any new load. "
                  "A fresh request in the new scene can open.\n";
+
+    // GakuStagePlacementAnchor contract + ActorLayout / StageEulerDegreesToQuaternion + mode separation
+    static_assert(std::is_trivially_copyable_v<GakuStagePlacementAnchor>);
+    static_assert(sizeof(GakuStagePlacementAnchor) == 56);
+    static_assert(sizeof(GakuStagePlacementAnchorV1) == 16);
+
+    const auto q0 = StageEulerDegreesToQuaternion({0.f, 0.f, 0.f});
+    assert(std::abs(q0[0]) < 1e-6f && std::abs(q0[1]) < 1e-6f && std::abs(q0[2]) < 1e-6f && std::abs(q0[3] - 1.f) < 1e-6f);
+    const auto q180 = StageEulerDegreesToQuaternion({0.f, 180.f, 0.f});
+    assert(std::abs(q180[0]) < 1e-6f && std::abs(std::abs(q180[1]) - 1.f) < 1e-6f && std::abs(q180[2]) < 1e-6f && std::abs(q180[3]) < 1e-6f);
+    const auto q90 = StageEulerDegreesToQuaternion({0.f, 90.f, 0.f});
+    assert(std::abs(q90[1] - 0.70710677f) < 1e-5f && std::abs(q90[3] - 0.70710677f) < 1e-5f);
+    const auto qMix = StageEulerDegreesToQuaternion({30.f, -45.f, 15.f});
+    const float qMixNorm = qMix[0]*qMix[0] + qMix[1]*qMix[1] + qMix[2]*qMix[2] + qMix[3]*qMix[3];
+    assert(std::abs(qMixNorm - 1.f) < 1e-5f);
+
+    GakuMotion::jsonlite::Value layoutJson;
+    std::string parseErr;
+    const char* rawLayout = R"([
+        [[[0,0,0,0,0.0],[10,0,0,0,0.5]],[[0,0,0,0,-50.0],[10,0,0,0,1.2]],[[0,0,0,0,0.0]],[[0,0,0,0,0.0]],[[0,0,0,0,0.0],[10,0,0,0,90.0]],[[0,0,0,0,0.0]]],
+        [[[0,0,0,0,1.5]],[[0,0,0,0,1.2]],[[0,0,0,0,-0.5]],[[0,0,0,0,0.0]],[[0,0,0,0,180.0]],[[0,0,0,0,0.0]]]
+    ])";
+    assert(GakuMotion::jsonlite::ParseText(rawLayout, layoutJson, parseErr));
+    GakuMotion::jsonlite::Value perfDoc;
+    perfDoc.type = GakuMotion::jsonlite::Type::Object;
+    perfDoc.objectMembers.push_back({"actorLayout", layoutJson});
+    st.roarPerformance.LoadVenueMarks(perfDoc);
+    std::array<PerformerPlacement, nativeActorSlots> placements{};
+    std::array<float, 3> outPos{};
+    std::array<float, 4> outRot{};
+    // At t=0: slot 0 is at Y=-50, so SampleStagePlacementAnchor falls back to slot 1 (1.5, 1.2, -0.5, yaw=180).
+    assert(st.roarPerformance.SampleStagePlacementAnchor(0.0, placements, {0.2f, 0.f, 0.3f}, outPos, outRot));
+    assert(std::abs(outPos[0] - 1.7f) < 1e-5f && std::abs(outPos[1] - 1.2f) < 1e-5f && std::abs(outPos[2] - (-0.2f)) < 1e-5f);
+    assert(std::abs(std::abs(outRot[1]) - 1.f) < 1e-5f && std::abs(outRot[3]) < 1e-5f);
+
+    // At t=10: slot 0 is above floor at (0.5, 1.2, 0.0, yaw=90), plus alignment + setting.offset/yaw when followLayout=true.
+    placements[0].followLayout = true;
+    placements[0].offset = {-0.5f, 0.3f, 1.0f};
+    placements[0].yaw = 90.f;
+    assert(st.roarPerformance.SampleStagePlacementAnchor(10.0, placements, {}, outPos, outRot));
+    assert(std::abs(outPos[0] - 0.0f) < 1e-5f && std::abs(outPos[1] - 1.5f) < 1e-5f && std::abs(outPos[2] - 1.0f) < 1e-5f);
+    assert(std::abs(std::abs(outRot[1]) - 1.f) < 1e-5f && std::abs(outRot[3]) < 1e-5f);
+
+    // When both slots are underground at t=0, FindFirstAboveFloor rescues from keyframe t=10.
+    const char* rawAllUnderground = R"([
+        [[[0,0,0,0,0.0],[10,0,0,0,0.25]],[[0,0,0,0,-50.0],[10,0,0,0,1.2]],[[0,0,0,0,0.0]],[[0,0,0,0,0.0]],[[0,0,0,0,0.0]],[[0,0,0,0,0.0]]]
+    ])";
+    assert(GakuMotion::jsonlite::ParseText(rawAllUnderground, layoutJson, parseErr));
+    perfDoc.objectMembers[0].second = layoutJson;
+    st.roarPerformance.LoadVenueMarks(perfDoc);
+    assert(st.roarPerformance.SampleStagePlacementAnchor(0.0, {}, {}, outPos, outRot));
+    assert(std::abs(outPos[0] - 0.25f) < 1e-5f && std::abs(outPos[1] - 1.2f) < 1e-5f);
+
+    // PublishPlacementAnchor + ReadPlacementAnchor revision bumping & Photography mode switch
+    st.motionStagePlacement = true;
+    PublishPlacementAnchor(st, true, 42, {0.f, 1.2f, 0.f}, {0.f, 0.f, 0.f, 1.f});
+    GakuStagePlacementAnchor snap{};
+    assert(ReadPlacementAnchor(&snap));
+    assert(snap.valid == 1u && snap.followStage == 1u && snap.mode == GAKU_STAGE_ANCHOR_STAGE_MARK && snap.ownerScene == 42);
+    const uint64_t rev1 = snap.stageRevision;
+    // Unchanged publish preserves revision
+    PublishPlacementAnchor(st, true, 42, {0.f, 1.2f, 0.f}, {0.f, 0.f, 0.f, 1.f});
+    assert(ReadPlacementAnchor(&snap) && snap.stageRevision == rev1);
+    // Disabling motionStagePlacement via stage.performance.set switches immediately to photography mode
+    {
+        st.mountStatus = GAKU_STAGE_STATUS_LOADED;
+        const char* req = R"({"v":1,"id":9,"type":"request","method":"stage.performance.set","params":{"target":"motionStagePlacement","enabled":false}})";
+        std::vector<char> buf(65536);
+        uint32_t needed = 0;
+        assert(WebPanel_HandleMessage(nullptr, req, static_cast<uint32_t>(buf.size()), buf.data(), &needed) == GAKU_OK);
+        assert(ReadPlacementAnchor(&snap));
+        assert(snap.valid == 0u && snap.followStage == 0u && snap.mode == GAKU_STAGE_ANCHOR_NONE && snap.stageRevision > rev1);
+
+        const char* statusReq = R"({"v":1,"id":10,"type":"request","method":"stage.status","params":{}})";
+        needed = 0;
+        auto sst = WebPanel_HandleMessage(nullptr, statusReq, static_cast<uint32_t>(buf.size()), buf.data(), &needed);
+        if (sst == GAKU_E_SIZE) {
+            buf.resize(needed);
+            sst = WebPanel_HandleMessage(nullptr, statusReq, static_cast<uint32_t>(buf.size()), buf.data(), &needed);
+        }
+        assert(sst == GAKU_OK);
+        GakuMotion::jsonlite::Value statusJson;
+        assert(GakuMotion::jsonlite::ParseText(buf.data(), statusJson, parseErr));
+        assert(statusJson.StringPath("result.motionStageAnchor.mode", "") == "photography");
+        assert(statusJson.BoolPath("result.motionStagePlacement", true) == false);
+        st.mountStatus = GAKU_STAGE_STATUS_IDLE;
+    }
+    st.motionStagePlacement = true;
+    PublishPlacementAnchor(st, false, 0, {}, {0.f, 0.f, 0.f, 1.f});
+    std::cout << "PASS placement anchor math, underground fallback, revision tracking, and mode switch.\n";
 }
