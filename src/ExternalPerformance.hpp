@@ -9,6 +9,7 @@
 #include "ExternalAnimatorGraph.hpp"
 #include "ExternalCostumeShadow.hpp"
 #include "StageOutputCamera.hpp"
+#include "StageFreeCamera.hpp"
 #include "StageHeadHold.hpp"
 #include "StageSceneDriver.hpp"
 #include "StageFaceOwnership.hpp"
@@ -149,6 +150,8 @@ struct Show {
     std::unique_ptr<Tracks> tracks;
     RoarAudio audio;
     StageOutputCamera output;
+    StageFreeCamera* cameraAuthority{};
+    void SetCameraAuthority(StageFreeCamera* authority) { cameraAuthority = authority; }
     uint64_t actorWrites{};
     StageActorRuntime runtime;
     void Reapply(IL& il,void* controller,float time){
@@ -311,7 +314,9 @@ struct Show {
             Set(il,setSize,view.camera,view.size);
         }
         Free(il,view.transform); Free(il,view.camera);
+        view={};
         output.Clear(il);
+        if (cameraAuthority) cameraAuthority->ReleaseOutput();
     }
     void ReleasePose(IL& il) {
         costumeShadow.Apply(il,false);
@@ -576,23 +581,36 @@ struct Show {
         if(!tracks->camera.Sample(seconds,f)) return;
         if(!view.camera){
             auto* source=il.Invoke(il.mCameraMain,nullptr);
+            if(cameraAuthority){
+                const auto authState=cameraAuthority->AcquireOutput(source,GetTickCount64());
+                if(authState==StageFreeCamera::OutputAcquire::Pending) return;
+                if(authState==StageFreeCamera::OutputAcquire::Failed){
+                    issue="未能取得舞台相机控制权";
+                    return;
+                }
+            }
             if(!source || !output.Create(il,source) || !output.SyncTargets(il) || !output.Show(il)){
                 issue=output.Failure()?output.Failure():"未能启动独立出画相机";
-                output.Clear(il);
+                ReleaseCamera(il);
                 return;
             }
             auto* cam=output.Output(il);
             auto* obj=cam?il.Invoke(il.mComponentGetGo,cam):nullptr;
             auto* t=obj?il.Invoke(getTransform,obj):nullptr;
-            if(!t) {issue="摄影相机未就绪";return;}
+            if(!t) {issue="摄影相机未就绪";ReleaseCamera(il);return;}
             view.camera=il.gcNew(cam,false); view.transform=il.gcNew(t,false);
+            if(!view.camera || !view.transform) {issue="舞台相机句柄分配失败";ReleaseCamera(il);return;}
             view.position=il.ReadValue<Vector3>(getPos,t);
             view.rotation=il.ReadValue<Quaternion>(getRot,t);
             view.fov=il.ReadValue<float>(getFov,cam,45.f);
             view.size=il.ReadValue<float>(getSize,cam,2.f);
             view.ortho=il.ReadBool(getOrtho,cam);
         }
-        if(!Alive(il,view.camera) || !output.SyncTargets(il)) return;
+        if(!Alive(il,view.camera) || !output.SyncTargets(il)) {
+            issue="外部舞台相机同步失败，已交还摄影相机";
+            ReleaseCamera(il);
+            return;
+        }
         Set(il,setPos,view.transform,Start(tracks->cameraPlace)+basis.Rotate(f.position));
         Set(il,setRot,view.transform,basis*f.rotation);
         Set(il,setFov,view.camera,f.fov);
