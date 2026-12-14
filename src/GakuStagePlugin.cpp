@@ -2686,6 +2686,34 @@ static GakuStageMotionInput ReadMotionPhotography(const GakuHostApi& host, int p
     return {};
 }
 
+static GakuStageMotionPoseV1 FindStageMotionPose(const GakuHostApi& host) {
+    GakuStageMotionPoseV1 service{};
+    if (host.queryService && host.queryService(host.hostContext, kGakuStageMotionPoseService,
+            kGakuStageMotionPoseVersion, sizeof(service), &service) == GAKU_OK &&
+        service.abiVersion == kGakuStageMotionPoseVersion &&
+        service.structSize >= sizeof(GakuStageMotionPoseV1) &&
+        service.read != nullptr)
+        return service;
+    return {};
+}
+
+static bool ReadMotionPose(const GakuHostApi& host, int ownerScene, GakuStageMotionPose& out) {
+    const auto service = FindStageMotionPose(host);
+    if (!service.read) return false;
+    if (const auto inputSvc = FindStageMotionInput(host); inputSvc.read) {
+        GakuStageMotionInput stageInput{};
+        if (!inputSvc.read(&stageInput) || !stageInput.photography ||
+            (stageInput.ownerScene && ownerScene && stageInput.ownerScene != ownerScene))
+            return false;
+    }
+    GakuStageMotionPose pose{};
+    if (!service.read(&pose) || pose.abiVersion != kGakuStageMotionPoseVersion ||
+        pose.structSize < sizeof(GakuStageMotionPose))
+        return false;
+    out = pose;
+    return true;
+}
+
 static void StageTick(void*, float deltaTime) {
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
@@ -2750,8 +2778,13 @@ static void StageTick(void*, float deltaTime) {
     st.presetCameraSuspended=suspended;
     const auto motion = input.photography ? ReadMotionPhotography(st.host, input.ownerScene) : GakuStageMotionInput{};
     if(st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && input.primaryActor && motion.primaryActor) input.primaryActor=motion.primaryActor;
-    st.motionOwnsActorPose = motion.hasMotion &&
-        (motion.playing || motion.playbackSeconds > 0.f);
+    GakuStageMotionPose pose{};
+    if (input.photography && (!motion.ownerScene || motion.ownerScene == input.ownerScene) &&
+        ReadMotionPose(st.host, input.ownerScene, pose)) {
+        st.motionOwnsActorPose = (pose.ownsActorPose != 0);
+    } else {
+        st.motionOwnsActorPose = motion.hasMotion && (motion.playing || motion.playbackSeconds > 0.f);
+    }
     struct StageMountContext {
         meni::GeometryRuntime& runtime;
         const StagePhotographyInput& input;
@@ -2975,7 +3008,13 @@ static void StageTick(void*, float deltaTime) {
         st.show.reflections.Tick(st.il2cpp);
         st.show.Tick(st.il2cpp,st.timeSeconds,st.meniPlaying,st.meniFollow,st.motionOwnsActorPose,freeCamera,
             st.meniPlacement,st.meniGeometry.Anchor(),st.meniColor,st.meniGrade?st.meniStrength:0,st.contactShadowsEnabled,st.shadowSize);
-        if(!st.show.issue.empty()) st.meniPlaying=false;
+        if (!st.show.issue.empty()) {
+            st.meniPlaying = false;
+            if (st.show.view.camera || st.show.view.transform ||
+                st.show.output.Output(st.il2cpp) || st.show.output.Visible()) {
+                st.show.ReleaseCamera(st.il2cpp);
+            }
+        }
         if(st.useMeniGeometry) st.stageLighting.OverlayVisible(st.il2cpp,st.show.ground);
     }
     if (status == GAKU_STAGE_STATUS_LOADED && st.useMeniGeometry && st.meniGeometry.Bound()) {

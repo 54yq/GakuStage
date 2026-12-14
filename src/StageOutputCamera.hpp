@@ -20,14 +20,17 @@ class StageOutputCamera {
 
     bool Exists(UnityIl2CppBridge& il, void* value) const {
         void* args[]{value};
-        return value && il.ReadValue<bool>(alive, nullptr, false, args);
+        return value && alive && il.ReadValue<bool>(alive, nullptr, false, args);
     }
 
     static bool CopyUrp(UnityIl2CppBridge& il, void* klass, void* from, void* to) {
         auto* module = GetModuleHandleW(L"GameAssembly.dll");
-        const auto field = reinterpret_cast<void*(*)(void*, const char*)>(GetProcAddress(module, "il2cpp_class_get_field_from_name"));
-        const auto read = reinterpret_cast<void(*)(void*, void*, void*)>(GetProcAddress(module, "il2cpp_field_get_value"));
-        const auto write = reinterpret_cast<void(*)(void*, void*, void*)>(GetProcAddress(module, "il2cpp_field_set_value"));
+        const auto field = il.classGetFieldFromName ? il.classGetFieldFromName
+            : (module ? reinterpret_cast<UnityIl2CppBridge::ClassGetFieldFromNameFn>(GetProcAddress(module, "il2cpp_class_get_field_from_name")) : nullptr);
+        const auto read = il.fieldGetValue ? il.fieldGetValue
+            : (module ? reinterpret_cast<UnityIl2CppBridge::FieldGetValueFn>(GetProcAddress(module, "il2cpp_field_get_value")) : nullptr);
+        const auto write = il.fieldSetValue ? il.fieldSetValue
+            : (module ? reinterpret_cast<UnityIl2CppBridge::FieldSetValueFn>(GetProcAddress(module, "il2cpp_field_set_value")) : nullptr);
         if (!field || !read || !write) return false;
         // Copy serialized render settings. Per-camera caches, volume stacks and histories stay private.
         for (const char* name : {"m_RendererIndex", "m_CameraType", "m_RenderShadows", "m_RequiresDepthTextureOption",
@@ -47,7 +50,8 @@ class StageOutputCamera {
         auto* original = il.Invoke(stack, from);
         if (!original) return true;
         auto* target = il.Invoke(stack, to);
-        const auto objectClass = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_object_get_class"));
+        const auto objectClass = il.objectGetClass ? il.objectGetClass
+            : (module ? reinterpret_cast<UnityIl2CppBridge::ObjectGetClassFn>(GetProcAddress(module, "il2cpp_object_get_class")) : nullptr);
         if (!target || !objectClass) return false;
         auto* list = objectClass(original);
         auto* getCount = il.classGetMethod(list, "get_Count", 0);
@@ -156,9 +160,10 @@ public:
         auto* obj = il.FindClass("UnityEngine", "Object");
         auto* data = il.FindClass("UnityEngine.Rendering.Universal", "UniversalAdditionalCameraData");
         auto* brainClass = il.FindClass("Cinemachine", "CinemachineBrain");
-        auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
-        if (!original || !go || !camera || !obj || !data || !brainClass || !assembly) return false;
-        const auto allocate = reinterpret_cast<void*(*)(void*)>(GetProcAddress(assembly, "il2cpp_object_new"));
+        auto* assembly = il.objectNew ? nullptr : GetModuleHandleW(L"GameAssembly.dll");
+        const auto allocate = il.objectNew ? il.objectNew
+            : (assembly ? reinterpret_cast<UnityIl2CppBridge::ObjectNewFn>(GetProcAddress(assembly, "il2cpp_object_new")) : nullptr);
+        if (!original || !go || !camera || !obj || !data || !brainClass || !allocate) return false;
         auto* ctor = il.FindMethodWithParams(go, ".ctor", 1, "String");
         auto* add = il.FindMethodWithParams(go, "AddComponent", 1, "System.Type");
         auto* get = il.FindMethodWithParams(go, "GetComponent", 1, "System.Type");

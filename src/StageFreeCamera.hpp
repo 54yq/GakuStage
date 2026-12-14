@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <optional>
+#include <string>
 
 namespace GakuStage {
 
@@ -33,6 +34,8 @@ struct StageFreeCamera {
     camera_input::FreeInputFence fence;
     HWND window{};
     std::atomic_bool inputActive{}, inScene{true}, text{}, active{};
+    bool authorityServicePresent{false};
+    GakuStatus registerStatus{GAKU_E_UNAVAILABLE};
     bool registered{}, pending{}, ready{}, shared{}, usingShared{}, actorsOwn{};
     uint64_t lease{}, deadline{}, lastTick{};
     uint64_t outputLease{}, outputDeadline{};
@@ -63,34 +66,58 @@ struct StageFreeCamera {
         return true;
     }
     void Init(const GakuHostApi& h) {
-        if(registered)return;
-        Service(h,GAKU_SERVICE_LOG,log);
-        Service(h,GAKU_SERVICE_HOOKS,hooks);
-        if(!Service(h,GAKU_SERVICE_CAMERA,camera) || !Service(h,GAKU_SERVICE_CAMERA_AUTHORITY,auth) ||
-            !camera.isReady || !camera.getMainCamera || !camera.readState || !auth.registerProvider ||
-            !auth.acquireLease || !auth.getLeaseState || !auth.submitState || !auth.releaseLease ||
-            !auth.confirmRelease || !auth.unregisterProvider)return;
-        GakuCameraProviderCallbacksV1 cb{1,sizeof(cb),"gakustage",this};
-        cb.onReleaseRequested=[](void* p,uint64_t id,uint32_t mode){
-            auto& self=*static_cast<StageFreeCamera*>(p);
-            if(!id)return;
-            if(id==self.lease){
+        if (registered) return;
+        authorityServicePresent = false;
+        registerStatus = GAKU_E_UNAVAILABLE;
+        auth = {};
+        Service(h, GAKU_SERVICE_LOG, log);
+        Service(h, GAKU_SERVICE_HOOKS, hooks);
+        const bool hasCamera = Service(h, GAKU_SERVICE_CAMERA, camera) &&
+            camera.isReady && camera.getMainCamera && camera.readState;
+        GakuCameraAuthorityServiceV1 queriedAuth{};
+        const GakuStatus authQuery = h.queryService
+            ? h.queryService(h.hostContext, GAKU_SERVICE_CAMERA_AUTHORITY, 1, sizeof(queriedAuth), &queriedAuth)
+            : GAKU_E_UNAVAILABLE;
+        if (authQuery != GAKU_E_UNAVAILABLE) authorityServicePresent = true;
+        const bool authValid = authQuery == GAKU_OK && queriedAuth.abiVersion == 1 &&
+            queriedAuth.structSize >= sizeof(queriedAuth) && queriedAuth.registerProvider &&
+            queriedAuth.acquireLease && queriedAuth.getLeaseState && queriedAuth.submitState &&
+            queriedAuth.releaseLease && queriedAuth.confirmRelease && queriedAuth.unregisterProvider;
+        if (!hasCamera || !authValid) {
+            if (authorityServicePresent && log.write) {
+                log.write(log.context, GAKU_LOG_WARNING,
+                    "[GakuStage] CameraAuthority present but unavailable or incomplete; camera output disabled.");
+            }
+            return;
+        }
+        auth = queriedAuth;
+        GakuCameraProviderCallbacksV1 cb{1, sizeof(cb), "gakustage", this};
+        cb.onReleaseRequested = [](void* p, uint64_t id, uint32_t mode) {
+            auto& self = *static_cast<StageFreeCamera*>(p);
+            if (!id) return;
+            if (id == self.lease) {
                 // Synchronous handoff. Never queue a later release against the new owner.
                 self.StopInput();
-                self.lease=0;
-                self.auth.confirmRelease(self.auth.context,id,GAKU_OK);
+                self.lease = 0;
+                self.auth.confirmRelease(self.auth.context, id, GAKU_OK);
                 return;
             }
-            if(id==self.outputLease){
-                self.outputLease=0;
-                self.outputCamera=nullptr;
-                self.outputPending=false;
-                self.outputDeadline=0;
-                if(self.onOutputRelease)self.onOutputRelease(self.outputReleaseContext,mode);
-                self.auth.confirmRelease(self.auth.context,id,GAKU_OK);
+            if (id == self.outputLease) {
+                self.outputLease = 0;
+                self.outputCamera = nullptr;
+                self.outputPending = false;
+                self.outputDeadline = 0;
+                if (self.onOutputRelease) self.onOutputRelease(self.outputReleaseContext, mode);
+                self.auth.confirmRelease(self.auth.context, id, GAKU_OK);
             }
         };
-        registered=auth.registerProvider(auth.context,&cb)==GAKU_OK;
+        registerStatus = auth.registerProvider(auth.context, &cb);
+        registered = (registerStatus == GAKU_OK);
+        if (authorityServicePresent && !registered && log.write) {
+            const auto msg = std::string("[GakuStage] CameraAuthority registerProvider failed with status ") +
+                std::to_string(registerStatus) + ".";
+            log.write(log.context, GAKU_LOG_WARNING, msg.c_str());
+        }
     }
     enum class OutputAcquire { Failed = 0, Pending = 1, Active = 2 };
     void SetOutputReleaseHandler(void (*cb)(void*, uint32_t), void* ctx) {
@@ -98,7 +125,8 @@ struct StageFreeCamera {
         outputReleaseContext = ctx;
     }
     OutputAcquire AcquireOutput(void* cam, uint64_t now) {
-        if (!registered || !auth.acquireLease) return OutputAcquire::Active;
+        if (!authorityServicePresent) return OutputAcquire::Active;
+        if (!registered || !auth.acquireLease) return OutputAcquire::Failed;
         if (!cam) return OutputAcquire::Failed;
         if (outputLease && outputCamera != cam) ReleaseOutput();
         if (outputLease) {
@@ -187,6 +215,9 @@ struct StageFreeCamera {
         Close();
         if(registered)auth.unregisterProvider(auth.context);
         registered=false;
+        authorityServicePresent=false;
+        registerStatus=GAKU_E_UNAVAILABLE;
+        auth={};
     }
     void ResetPose(){
         const auto* q=seed.rotation;

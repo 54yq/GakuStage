@@ -53,6 +53,11 @@ struct UnityIl2CppBridge {
     using ObjectUnboxFn = void* (*)(void* obj);
     using ArrayNewFn = void* (*)(void* klass, uintptr_t length);
     using ArrayLengthFn = uintptr_t (*)(void* arr);
+    using ObjectNewFn = void* (*)(void* klass);
+    using ObjectGetClassFn = void* (*)(void* obj);
+    using ClassGetFieldFromNameFn = void* (*)(void* klass, const char* name);
+    using FieldGetValueFn = void (*)(void* obj, void* field, void* value);
+    using FieldSetValueFn = void (*)(void* obj, void* field, void* value);
 
     bool initialized = false;
     bool ready = false;
@@ -78,6 +83,11 @@ struct UnityIl2CppBridge {
     ObjectUnboxFn objectUnbox = nullptr;
     ArrayNewFn arrayNew = nullptr;
     ArrayLengthFn arrayLength = nullptr;
+    ObjectNewFn objectNew = nullptr;
+    ObjectGetClassFn objectGetClass = nullptr;
+    ClassGetFieldFromNameFn classGetFieldFromName = nullptr;
+    FieldGetValueFn fieldGetValue = nullptr;
+    FieldSetValueFn fieldSetValue = nullptr;
 
     void* cRenderer = nullptr;
     void* cAssetBundle = nullptr;
@@ -196,6 +206,11 @@ struct UnityIl2CppBridge {
         objectUnbox = reinterpret_cast<ObjectUnboxFn>(GetProcAddress(mod, "il2cpp_object_unbox"));
         arrayNew = reinterpret_cast<ArrayNewFn>(GetProcAddress(mod, "il2cpp_array_new"));
         arrayLength = reinterpret_cast<ArrayLengthFn>(GetProcAddress(mod, "il2cpp_array_length"));
+        objectNew = reinterpret_cast<ObjectNewFn>(GetProcAddress(mod, "il2cpp_object_new"));
+        objectGetClass = reinterpret_cast<ObjectGetClassFn>(GetProcAddress(mod, "il2cpp_object_get_class"));
+        classGetFieldFromName = reinterpret_cast<ClassGetFieldFromNameFn>(GetProcAddress(mod, "il2cpp_class_get_field_from_name"));
+        fieldGetValue = reinterpret_cast<FieldGetValueFn>(GetProcAddress(mod, "il2cpp_field_get_value"));
+        fieldSetValue = reinterpret_cast<FieldSetValueFn>(GetProcAddress(mod, "il2cpp_field_set_value"));
 
         if (!domainGet || !classFromName || !classGetMethod || !runtimeInvoke || !stringNew || !gcNew || !gcTarget || !gcFree) {
             return false;
