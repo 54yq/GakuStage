@@ -2678,10 +2678,14 @@ static bool MotionBackgroundReady(const GakuHostApi& host, int photographyOwner)
         (!input.photography || !input.ownerScene || input.ownerScene == photographyOwner));
 }
 
-static GakuStageMotionInput ReadMotionPhotography(const GakuHostApi& host, int photographyOwner) {
+static bool ReadMotionInputRaw(const GakuHostApi& host, GakuStageMotionInput& out) {
     const auto service = FindStageMotionInput(host);
+    return service.read && service.read(&out);
+}
+
+static GakuStageMotionInput ReadMotionPhotography(const GakuHostApi& host, int photographyOwner) {
     GakuStageMotionInput input{};
-    if (service.read && service.read(&input) && input.photography && input.ownerScene == photographyOwner)
+    if (ReadMotionInputRaw(host, input) && input.photography && input.ownerScene == photographyOwner)
         return input;
     return {};
 }
@@ -2697,19 +2701,38 @@ static GakuStageMotionPoseV1 FindStageMotionPose(const GakuHostApi& host) {
     return {};
 }
 
-static bool ReadMotionPose(const GakuHostApi& host, int ownerScene, GakuStageMotionPose& out) {
+static bool ReadMotionPose(const GakuHostApi& host, int ownerScene, GakuStageMotionPose& out,
+                           bool* sceneMismatch = nullptr, bool hasKnownInput = false,
+                           const GakuStageMotionInput* knownInput = nullptr) {
+    if (sceneMismatch) *sceneMismatch = false;
     const auto service = FindStageMotionPose(host);
     if (!service.read) return false;
-    if (const auto inputSvc = FindStageMotionInput(host); inputSvc.read) {
-        GakuStageMotionInput stageInput{};
-        if (!inputSvc.read(&stageInput) || !stageInput.photography ||
-            (stageInput.ownerScene && ownerScene && stageInput.ownerScene != ownerScene))
-            return false;
-    }
     GakuStageMotionPose pose{};
     if (!service.read(&pose) || pose.abiVersion != kGakuStageMotionPoseVersion ||
         pose.structSize < sizeof(GakuStageMotionPose))
         return false;
+    if (pose.ownerScene != 0) {
+        if (ownerScene != 0 && pose.ownerScene != ownerScene) {
+            if (sceneMismatch) *sceneMismatch = true;
+            return false;
+        }
+    } else {
+        GakuStageMotionInput stageInput{};
+        bool haveStageInput = false;
+        if (hasKnownInput) {
+            if (knownInput) {
+                stageInput = *knownInput;
+                haveStageInput = true;
+            }
+        } else {
+            haveStageInput = ReadMotionInputRaw(host, stageInput);
+        }
+        if (haveStageInput && stageInput.ownerScene != 0 && ownerScene != 0 &&
+            stageInput.ownerScene != ownerScene) {
+            if (sceneMismatch) *sceneMismatch = true;
+            return false;
+        }
+    }
     out = pose;
     return true;
 }
@@ -2776,14 +2799,24 @@ static void StageTick(void*, float deltaTime) {
     const bool suspended=free.active || free.pending || free.reconnecting || free.actorsOwn;
     if(st.presetCameraSuspended && !suspended && st.performanceCamera) st.requestMotionCamera=true;
     st.presetCameraSuspended=suspended;
-    const auto motion = input.photography ? ReadMotionPhotography(st.host, input.ownerScene) : GakuStageMotionInput{};
+    GakuStageMotionInput rawMotion{};
+    const bool hasRawMotion = input.photography && ReadMotionInputRaw(st.host, rawMotion);
+    const auto motion = (hasRawMotion && rawMotion.photography && rawMotion.ownerScene == input.ownerScene)
+        ? rawMotion : GakuStageMotionInput{};
     if(st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && input.primaryActor && motion.primaryActor) input.primaryActor=motion.primaryActor;
-    GakuStageMotionPose pose{};
-    if (input.photography && (!motion.ownerScene || motion.ownerScene == input.ownerScene) &&
-        ReadMotionPose(st.host, input.ownerScene, pose)) {
-        st.motionOwnsActorPose = (pose.ownsActorPose != 0);
-    } else {
-        st.motionOwnsActorPose = motion.hasMotion && (motion.playing || motion.playbackSeconds > 0.f);
+    st.motionOwnsActorPose = false;
+    if (input.photography) {
+        GakuStageMotionPose pose{};
+        bool poseSceneMismatch = false;
+        if (ReadMotionPose(st.host, input.ownerScene, pose, &poseSceneMismatch, true,
+                hasRawMotion ? &rawMotion : nullptr)) {
+            st.motionOwnsActorPose = (pose.ownsActorPose != 0);
+        } else if (!poseSceneMismatch) {
+            const GakuStageMotionInput legacyInput = motion.hasMotion ? motion
+                : (hasRawMotion && !rawMotion.photography && !rawMotion.ownerScene && rawMotion.hasMotion
+                    ? rawMotion : GakuStageMotionInput{});
+            st.motionOwnsActorPose = legacyInput.hasMotion && (legacyInput.playing || legacyInput.playbackSeconds > 0.f);
+        }
     }
     struct StageMountContext {
         meni::GeometryRuntime& runtime;

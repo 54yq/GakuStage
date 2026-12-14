@@ -132,21 +132,24 @@ bool motionPlaying = false;
 bool motionTrackCamera = true;
 float motionPlaybackSeconds = 0.0f;
 int32_t motionOwnerScene = 17;
+bool motionPhotoOnly = false;
 bool poseServiceAvailable = true;
 uint32_t posePlaybackState = GAKU_STAGE_MOTION_STOPPED;
 uint8_t poseOwnsActorPose = 0;
 uint8_t poseHasMotion = 1;
 uint8_t poseTrackCamera = 0;
+int32_t poseOwnerScene = 0;
 uint32_t poseAbiVersion = kGakuStageMotionPoseVersion;
 uint32_t poseStructSize = sizeof(GakuStageMotionPose);
+int readPoseCount = 0;
 uint32_t motionHandoffReleased = 0;
 int motionHandoffRequests = 0;
 
 bool ReadMotionState(GakuStageMotionInput* output) {
     *output = {};
-    output->photography = true;
-    output->ownerScene = motionOwnerScene;
-    output->backgroundScene = 19;
+    output->photography = !motionPhotoOnly;
+    output->ownerScene = motionPhotoOnly ? 0 : motionOwnerScene;
+    output->backgroundScene = motionPhotoOnly ? 0 : 19;
     output->hasMotion = motionHas;
     output->playing = motionPlaying;
     output->trackCamera = motionTrackCamera;
@@ -156,12 +159,16 @@ bool ReadMotionState(GakuStageMotionInput* output) {
 
 bool ReadMotionPoseState(GakuStageMotionPose* output) {
     *output = {};
+    ++readPoseCount;
     output->abiVersion = poseAbiVersion;
     output->structSize = poseStructSize;
     output->playbackState = posePlaybackState;
+    output->drivingActorCount = poseOwnsActorPose ? 1u : 0u;
     output->ownsActorPose = poseOwnsActorPose;
     output->hasMotion = poseHasMotion;
     output->trackCamera = poseTrackCamera;
+    output->ownerScene = poseOwnerScene;
+    if (poseOwnsActorPose) output->drivingActors[0] = &dummyPhotoCam;
     return true;
 }
 
@@ -733,6 +740,7 @@ int main() {
         const PoseCase cases[]{
             {GAKU_STAGE_MOTION_STOPPED, 0, false, 0.0f, false},
             {GAKU_STAGE_MOTION_PREVIEW, 1, false, 0.0f, true},
+            {GAKU_STAGE_MOTION_PAUSED, 1, false, 0.0f, true},
             {GAKU_STAGE_MOTION_PAUSED, 0, false, 0.0f, false},
             {GAKU_STAGE_MOTION_PAUSED, 1, false, 1.25f, true},
             {GAKU_STAGE_MOTION_PLAYING, 1, true, 0.5f, true},
@@ -742,45 +750,111 @@ int main() {
         poseStructSize = sizeof(GakuStageMotionPose);
         motionOwnerScene = 17;
         motionHas = true;
-        for (const auto& c : cases) {
-            for (bool trackCam : {false, true}) {
-                posePlaybackState = c.state;
-                poseOwnsActorPose = c.owns;
-                poseTrackCamera = trackCam ? 1u : 0u;
-                motionPlaying = c.playing;
-                motionPlaybackSeconds = c.seconds;
-                motionTrackCamera = trackCam;
-                StageTick(nullptr, 0.016f);
-                assert(st.motionOwnsActorPose == c.expected);
+        for (int32_t pOwner : {0, 17}) {
+            poseOwnerScene = pOwner;
+            for (bool direct : {false, true}) {
+                motionPhotoOnly = direct;
+                activeScene = direct ? 17 : 19;
+                sceneCount = direct ? 1 : 2;
+                for (const auto& c : cases) {
+                    for (bool trackCam : {false, true}) {
+                        posePlaybackState = c.state;
+                        poseOwnsActorPose = c.owns;
+                        poseTrackCamera = trackCam ? 1u : 0u;
+                        motionPlaying = c.playing;
+                        motionPlaybackSeconds = c.seconds;
+                        motionTrackCamera = trackCam;
+                        readPoseCount = 0;
+                        StageTick(nullptr, 0.016f);
+                        assert(readPoseCount == 1);
+                        assert(st.motionOwnsActorPose == c.expected);
+                    }
+                }
             }
         }
+        // Direct Photography with an additive env_3d_* loaded but inactive (activeScene == 17, photoOnly == true).
+        sceneCount = 2;
+        activeScene = 17;
+        motionPhotoOnly = true;
+        poseOwnerScene = 0;
+        for (uint32_t state : {GAKU_STAGE_MOTION_PREVIEW, GAKU_STAGE_MOTION_PAUSED, GAKU_STAGE_MOTION_PLAYING}) {
+            posePlaybackState = state;
+            poseOwnsActorPose = 1;
+            motionPlaying = (state == GAKU_STAGE_MOTION_PLAYING);
+            motionPlaybackSeconds = 0.0f;
+            readPoseCount = 0;
+            StageTick(nullptr, 0.016f);
+            assert(readPoseCount == 1 && st.motionOwnsActorPose);
+        }
 
-        // Mismatched photography ownerScene must not grant Motion actor pose ownership.
+        // Mismatched pose.ownerScene must return false and must NOT leak through legacy fallback.
         posePlaybackState = GAKU_STAGE_MOTION_PLAYING;
         poseOwnsActorPose = 1;
+        poseOwnerScene = 99;
+        motionPlaying = true;
+        motionPlaybackSeconds = 1.25f;
+        for (bool direct : {false, true}) {
+            motionPhotoOnly = direct;
+            activeScene = direct ? 17 : 19;
+            motionOwnerScene = 17;
+            StageTick(nullptr, 0.016f);
+            assert(!st.motionOwnsActorPose);
+        }
+        poseOwnerScene = 0;
+
+        // Mismatched stageInput.ownerScene must not grant Motion actor pose ownership when pose.ownerScene == 0.
+        motionPhotoOnly = false;
+        activeScene = 19;
         motionOwnerScene = 99;
         StageTick(nullptr, 0.016f);
         assert(!st.motionOwnsActorPose);
         motionOwnerScene = 17;
 
-        // Legacy fallback when gakumotion.stage-pose/v1 is unavailable.
+        // Legacy fallback when gakumotion.stage-pose/v1 is unavailable (both additive background and direct Photography).
         poseServiceAvailable = false;
+        for (bool direct : {false, true}) {
+            motionPhotoOnly = direct;
+            activeScene = direct ? 17 : 19;
+            sceneCount = direct ? 1 : 2;
+            motionHas = true;
+            motionPlaying = false;
+            motionPlaybackSeconds = 0.0f;
+            motionTrackCamera = true;
+            StageTick(nullptr, 0.016f);
+            assert(!st.motionOwnsActorPose);
+
+            motionPlaying = true;
+            StageTick(nullptr, 0.016f);
+            assert(st.motionOwnsActorPose);
+
+            motionPlaying = false;
+            motionPlaybackSeconds = 1.25f;
+            StageTick(nullptr, 0.016f);
+            assert(st.motionOwnsActorPose);
+
+            motionHas = false;
+            StageTick(nullptr, 0.016f);
+            assert(!st.motionOwnsActorPose);
+        }
+
+        // Mismatched stageInput.ownerScene must not leak through legacy fallback either.
+        motionPhotoOnly = false;
+        activeScene = 19;
+        sceneCount = 2;
+        motionOwnerScene = 99;
         motionHas = true;
-        motionPlaying = false;
-        motionPlaybackSeconds = 0.0f;
-        motionTrackCamera = true;
+        motionPlaying = true;
+        motionPlaybackSeconds = 1.25f;
         StageTick(nullptr, 0.016f);
         assert(!st.motionOwnsActorPose);
 
-        motionPlaying = true;
-        StageTick(nullptr, 0.016f);
-        assert(st.motionOwnsActorPose);
-
-        motionPlaying = false;
-        motionPlaybackSeconds = 1.25f;
-        StageTick(nullptr, 0.016f);
-        assert(st.motionOwnsActorPose);
+        motionPhotoOnly = false;
+        activeScene = 17;
+        sceneCount = 2;
+        motionOwnerScene = 17;
+        poseOwnerScene = 0;
         poseServiceAvailable = true;
+        motionHas = true;
         std::cout << "PASS StageTick honors gakumotion.stage-pose/v1 across all 5 states and falls back cleanly.\n";
     }
 
