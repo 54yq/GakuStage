@@ -2,6 +2,7 @@
 
 #include "ExternalPackages.hpp"
 #include "NativeAudioDownload.hpp"
+#include "NativeOctoDownload.hpp"
 #include "UnityStageRuntime.hpp"
 #include <condition_variable>
 #include <limits>
@@ -36,6 +37,82 @@ class StageOctoCacheRepair {
     std::condition_variable commitFinished;
     std::optional<PendingCommit> pendingCommit;
     bool commitSucceeded = false;
+    // Start and poll the native downloader on the game thread.
+    struct TimelineFetch {
+        std::string name;
+        std::filesystem::path cache;
+        bool download;
+        NativeOctoDownload::Ticket ticket;
+    };
+    std::optional<TimelineFetch> pendingTimeline;
+    std::string nativeRelative;
+
+    std::string NativeTimeline(const Entry& item, const std::filesystem::path& cache, bool download) {
+        std::unique_lock lock(mutex);
+        if (stopping) return {};
+        nativeRelative.clear();
+        if (pendingTimeline) return {};
+        pendingTimeline.emplace(TimelineFetch{item.name, cache, download, {}});
+        report.current = item.name;
+        report.currentSize = item.size;
+        report.received = std::make_shared<std::atomic_uint>(0);
+        report.activity = download ? "downloading" : "checking";
+        const bool done = commitFinished.wait_for(lock, std::chrono::seconds(download ? 135 : 8),
+            [this]{return stopping || !pendingTimeline;});
+        if (!done || stopping) {
+            if (pendingTimeline) pendingTimeline->name.clear();
+            return {};
+        }
+        return nativeRelative;
+    }
+
+    static std::string ResolveTimeline(UnityIl2CppBridge& il, void* octo, void* storage,
+                                       void* storageClass, const TimelineFetch& request) {
+        auto objectClass = reinterpret_cast<void*(*)(void*)>(
+            GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "il2cpp_object_get_class"));
+        auto* loader = il.Invoke(il.classGetMethod(octo, "get_AssetBundleLoader", 0), nullptr);
+        if (!objectClass || !loader) return {};
+        auto* cls = objectClass(loader);
+        void* args[]{il.stringNew(request.name.substr(0,request.name.size()-7).c_str())};
+        auto* item = il.Invoke(il.classGetMethod(cls,"GetItemByName",1),loader,args);
+        if (!item) return {};
+        void* entry[]{item};
+        auto* bucket = il.Invoke(il.classGetMethod(cls,"GetStorageBucket",1),loader,entry);
+        auto* file = il.Invoke(il.classGetMethod(cls,"GetStorageFileName",1),loader,entry);
+        if (!bucket || !file) return {};
+        void* location[]{bucket,file};
+        const std::filesystem::path path(LiveBundleMountRunner::ReadString(
+            il.Invoke(il.classGetMethod(storageClass,"GetStorageFilePath",2),storage,location)));
+        if (path.empty()) return {};
+        const auto normalized = path.lexically_normal();
+        const auto parent = normalized.parent_path().parent_path().parent_path();
+        if (CompareStringOrdinal(parent.c_str(), -1, request.cache.lexically_normal().c_str(), -1, TRUE) != CSTR_EQUAL)
+            return {};
+        const auto rel = normalized.lexically_relative(parent).generic_string();
+        return CachePath(rel) ? rel : std::string{};
+    }
+
+    static bool ValidateChangedTimeline(const std::filesystem::path& root, const Entry& item,
+                                        const std::string& relative) {
+        // A current Octo file alone is not evidence that all Stage variants can use it.
+        if (!CachePath(relative) || !item.name.ends_with(".bundle") ||
+            item.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") !=
+                std::string::npos) return false;
+        const auto exe = root / L"python.exe";
+        std::wstring cmd = L"\"" + exe.wstring() + L"\" -I -B -X utf8 stage_prepare_worker.py --verify-native " +
+            std::wstring(item.name.begin(),item.name.end()) + L" " + std::wstring(relative.begin(),relative.end());
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION child{};
+        if (!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW |
+                            BELOW_NORMAL_PRIORITY_CLASS,nullptr,root.c_str(),&si,&child)) return false;
+        CloseHandle(child.hThread);
+        DWORD code = 1;
+        if (WaitForSingleObject(child.hProcess,120000) == WAIT_OBJECT_0)
+            GetExitCodeProcess(child.hProcess,&code);
+        CloseHandle(child.hProcess);
+        return code == 0;
+    }
     Report report;
     std::string activeRequest;
     bool activeMountRepair = false;
@@ -251,10 +328,22 @@ class StageOctoCacheRepair {
 
     void Ensure(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair,
                 const std::map<std::string, Entry>& entries, const std::string& timelineObject, bool wholeLibrary = false,
-                const std::map<std::string,std::string>& timelineSources = {}) {
+                const std::map<std::string,std::string>& timelineSources = {}, std::string* alternate = nullptr) {
         const auto cache = plugins.parent_path().parent_path() / L"octo" / L"v1" / L"400";
         LiveBundleMountRunner::OctoCacheLookup lookup(cache, {}, &lookupProgress);
         std::vector<Entry> missing;
+        const auto resolve = [&](const Entry& item, bool download) {
+            const auto relative = NativeTimeline(item, cache, download);
+            if (relative.empty()) return false;
+            if (relative == item.relative)
+                return LiveBundleMountRunner::VerifyOctoFile(cache / relative, item.size, item.sha256, item.masked);
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(cache / relative,ec) || ec) return false;
+            if (wholeLibrary && !ValidateChangedTimeline(assets.parent_path()/L"Prepare",item,relative))
+                return false;
+            if (alternate) *alternate = relative;
+            return true;
+        };
         const auto presentOnDisk = [&](const Entry& item) {
             const bool timeline=!timelineObject.empty() || timelineSources.contains(item.relative);
             // The timeline worker accepts only canonical and flat Octo paths.
@@ -270,7 +359,9 @@ class StageOctoCacheRepair {
                 std::lock_guard lock(mutex);
                 report.current = item.name;
             }
-            const bool present = presentOnDisk(item);
+            bool present = presentOnDisk(item);
+            if (!present && (!timelineObject.empty() || timelineSources.contains(item.relative)))
+                present = resolve(item, false);
             if (!present) missing.push_back(item);
             std::lock_guard lock(mutex);
             ++report.checked;
@@ -296,7 +387,9 @@ class StageOctoCacheRepair {
         for (const auto& item : missing) {
             if (stopping) break;
             bool repaired = presentOnDisk(item);
-            if (!repaired) {
+            if (!repaired && (!timelineObject.empty() || timelineSources.contains(item.relative))) {
+                repaired = resolve(item, true);
+            } else if (!repaired) {
                 const auto key = std::filesystem::path(item.relative).filename().string();
                 if (auto source=timelineSources.find(item.relative); source!=timelineSources.end())
                     index.insert_or_assign(key,source->second);
@@ -398,6 +491,7 @@ class StageOctoCacheRepair {
                     savedBytes == size && savedTime == ticks;
             };
             std::shared_ptr<StageTimelineMemory> memory;
+            std::string alternate;
             const auto runWorker = [&](bool probe) {
                 const auto exe = root / L"python.exe";
                 std::wstring cmd = L"\"" + exe.wstring() + L"\" -I -B -X utf8 stage_prepare_worker.py " +
@@ -405,6 +499,8 @@ class StageOctoCacheRepair {
                 if (!version.empty()) cmd += L" " + std::wstring(version.begin(), version.end());
                 if (probe) cmd += L" --probe";
                 else if (memory) cmd += L" --memory-v1 " + memory->tag;
+                if (!probe && !alternate.empty())
+                    cmd += L" --native-v2 " + std::wstring(alternate.begin(), alternate.end());
                 STARTUPINFOW si{};
                 si.cb = sizeof(si);
                 PROCESS_INFORMATION child{};
@@ -439,7 +535,7 @@ class StageOctoCacheRepair {
             if (item.masked) item.relative.erase(0, 7);
             if (!CachePath(item.relative) || !Hex(item.sha256, 64) || !item.size || item.size > INT32_MAX)
                 throw std::runtime_error("时间轴缓存索引无效。");
-            Ensure(assets, plugins, true, {{item.relative, item}}, object);
+            Ensure(assets, plugins, true, {{item.relative, item}}, object, false, {}, &alternate);
             {
                 std::lock_guard lock(mutex);
                 if (stopping || !report.failed.empty()) return;
@@ -458,6 +554,8 @@ class StageOctoCacheRepair {
                 }
             }
             const auto code = runWorker(false);
+            if (code == 12)
+                throw std::runtime_error("当前游戏时间轴无法安全重建，请更新舞台资源包：" + item.name);
             if (memory) {
                 if (code || !memory->Verified())
                     throw std::runtime_error("舞台时间轴内存还原或校验失败。");
@@ -501,7 +599,8 @@ public:
         std::lock_guard lock(mutex);
         // A completed prepare may be abandoned before mount.
         if (prepared && GetTickCount64() >= preparedUntil) prepared.reset();
-        if (!pendingCommit || stopping) return;
+        if (pendingTimeline && pendingTimeline->name.empty()) pendingTimeline.reset();
+        if ((!pendingCommit && !pendingTimeline) || stopping) return;
         auto* octo = il.FindClass("Octo", "OctoManager");
         if (!octo || !il.ReadBool(il.classGetMethod(octo, "get_IsSetupped", 0), nullptr)) return;
         auto objectClass = reinterpret_cast<void*(*)(void*)>(
@@ -511,6 +610,22 @@ public:
         auto* storage = il.Invoke(il.classGetMethod(objectClass(manager), "get_StorageCaching", 0), manager);
         auto* storageClass = storage ? objectClass(storage) : nullptr;
         if (!storageClass || !il.ReadBool(il.classGetMethod(storageClass, "get_IsReady", 0), storage)) return;
+        if (pendingTimeline) {
+            auto& req = *pendingTimeline;
+            bool ok = true;
+            if (req.download) {
+                if (!req.ticket) req.ticket = NativeOctoDownload::Start(il, {req.name}, true);
+                auto done = NativeOctoDownload::Poll(il,req.ticket);
+                if (report.received) *report.received = static_cast<unsigned>(
+                    NativeOctoDownload::DownloadedBytes(il,req.ticket));
+                if (!done.has_value()) return;
+                ok = *done;
+            }
+            if (ok) nativeRelative = ResolveTimeline(il,octo,storage,storageClass,req);
+            pendingTimeline.reset();
+            commitFinished.notify_one();
+            return;
+        }
         commitSucceeded = Commit(il, octo, storage, storageClass, *pendingCommit);
         pendingCommit.reset();
         commitFinished.notify_one();
@@ -559,6 +674,7 @@ public:
         {
             std::lock_guard lock(mutex);
             stopping = true;
+            pendingTimeline.reset();
             prepared.reset();
         }
         commitFinished.notify_one();

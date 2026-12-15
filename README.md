@@ -10,7 +10,7 @@ GakuStage 可以在摄影模式中接入游戏内置 Live 舞台或自定义舞�
 
 ## 下载与安装
 
-**已安装 GakuLoader 的用户只需下载 [GakuStage 1.5.0 极简包（约 165 MiB）](https://github.com/54yq/GakuStage/releases/download/v1.5.0/GakuStage-v1.5.0-minimal.zip)，无需另下资源包。**
+**已安装 GakuLoader 的用户只需下载 [GakuStage 1.5.1 极简包（约 193 MiB）](https://github.com/54yq/GakuStage/releases/download/v1.5.1/GakuStage-v1.5.1-minimal.zip)，无需另下资源包。**
 
 1. 完全退出游戏。首次使用请先安装 [Windows x64 版 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)。
 2. 将极简包解压到游戏目录下的 `GakuLoader/plugins/`，更新时覆盖同名文件。
@@ -45,9 +45,13 @@ GakuLoader/
 - 进入舞台后，Stage 自动隔离摄影场景的灯光、反射和后处理，按舞台切换烘焙光照探针。没有探针的舞台不继承摄影场景的探针。退出舞台后恢复摄影环境。
 - **灯光与音频**可单独控制舞台轨道，调节原生灯光、特效、实体屏幕和音频。支持的曲目可切换演唱版本，也可让第一角色位的人物触发音源切换。
 
+## v1.5.1 更新
+
+修复游戏更新后五首歌的时间轴缓存补齐失败。缺少原生时间轴时使用游戏当前资源，在本机尝试恢复与演出配置匹配的时间轴，校验失败时停止加载。请覆盖更新整个极简包。
+
 ## v1.5.0 更新
 
-1.x 系列最终版。稳定版源码保留在 `main`，后续开发转入 [2.0 分支](https://github.com/54yq/GakuStage/tree/2.0)。
+稳定版源码保留在 `main`，后续开发转入 [2.0 分支](https://github.com/54yq/GakuStage/tree/2.0)。
 
 - 按需读取压缩资源库，在内存中还原演出时间轴。首次使用缺少游戏缓存时需要联网。
 - 插件、面板和舞台资源整合为一个安装包。

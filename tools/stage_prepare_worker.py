@@ -10,7 +10,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parent
 os.environ["STAGE_ZSTD"] = str(ROOT / "libzstd.dll")
 
-from stage_timeline_delta import restore_timeline
+from stage_timeline_delta import restore_timeline, rebuild_local
 from stage_asset_store import checked
 
 
@@ -33,7 +33,7 @@ def stamp(root, target, sha):
         tmp.unlink(missing_ok=True)
 
 
-def prepare(root, name, expected=None, probe=False, mapping=None):
+def prepare(root, name, expected=None, probe=False, mapping=None, native_path=None):
     if Path(name).name != name or not name.endswith(".bundle"):
         raise ValueError("Invalid timeline name")
     assets = root.parent / "Assets"
@@ -64,7 +64,14 @@ def prepare(root, name, expected=None, probe=False, mapping=None):
         if probe:
             return 10
         ref = meta["ref"]
-        data = restore_timeline(name, meta, ref, cache, archive.read(ref["patch"]))
+        if native_path:
+            try:
+                data = rebuild_local(name, meta, cache, archive, native_path)
+            except (ValueError, KeyError, OSError, RuntimeError) as error:
+                print(f"{name}: {error}", file=sys.stderr)
+                return 12
+        else:
+            data = restore_timeline(name, meta, ref, cache, archive.read(ref["patch"]))
     if mapping:
         import mmap
         if not expected or not mapping.startswith("Local\\GakuStageTimeline-") or len(data) != meta["bytes"]:
@@ -96,8 +103,22 @@ def prepare(root, name, expected=None, probe=False, mapping=None):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--verify-native":
+        with ZipFile(ROOT / "timelines.zip") as archive:
+            entries = json.loads(archive.read("targets.json"))
+            selected = [(n,m) for n,m in entries.items() if m["ref"]["source"] + ".bundle" == sys.argv[2]]
+            if not selected:
+                sys.exit(12)
+            for name, meta in selected:
+                rebuild_local(name, meta, ROOT.parents[3] / "octo/v1/400", archive, sys.argv[3])
+        sys.exit(0)
+    native_path = None
+    if len(sys.argv) >= 5 and sys.argv[-2] == "--native-v2":
+        native_path = sys.argv[-1]
+        del sys.argv[-2:]
     if "--memory-v1" in sys.argv:
         if len(sys.argv) != 5 or sys.argv[3] != "--memory-v1":
             raise ValueError("Invalid timeline arguments")
-        sys.exit(prepare(ROOT, sys.argv[1], sys.argv[2], mapping=sys.argv[4]))
-    sys.exit(prepare(ROOT, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None, "--probe" in sys.argv))
+        sys.exit(prepare(ROOT, sys.argv[1], sys.argv[2], mapping=sys.argv[4], native_path=native_path))
+    sys.exit(prepare(ROOT, sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None, "--probe" in sys.argv,
+                     native_path=native_path))

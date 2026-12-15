@@ -75,7 +75,7 @@ def package(plugins, panel, dll, output):
     patches = {Path(key).name: data for key,data in overrides.items()}
     overrides = {"GakuStage/Assets/"+NAME: library.build(patches)}
     for script in ("stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py",
-                   "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py"):
+                   "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py", "stage_native_layout.py"):
         files["GakuStage/Prepare/"+script] = Path(__file__).with_name(script)
     if not list(track_copies(panel)):
         raise ValueError("Missing track data")
