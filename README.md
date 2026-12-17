@@ -14,11 +14,14 @@
 
 GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原曲的运镜、站位和舞台效果，只换一位演唱者；也可以停在喜欢的动作上，绕到舞台侧面重新构图，拍一张照片，或把整首演出导出成带双语歌词的 MV。
 
-<p align="center">
-  <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img src="https://i2.hdslb.com/bfs/archive/00612acd2bcaa6725781141ee9d6676f67df6e73.jpg" width="760" alt="【学园偶像大师】CHINA「理论武装」视频封面，点击前往哔哩哔哩观看"></a><br>
-  <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><b>▶ 观看 4K 120 FPS 成片 · CHINA「理论武装」</b></a><br>
-  <sub>点击封面前往哔哩哔哩。实际可选清晰度与帧率以播放器显示为准。</sub>
-</p>
+<h3 align="center">4K 120 FPS 成片展示</h3>
+<table align="center">
+  <tr>
+    <td align="center" width="50%"><a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img src="https://i2.hdslb.com/bfs/archive/00612acd2bcaa6725781141ee9d6676f67df6e73.jpg" width="400" alt="CHINA「理论武装」"><br><b>▶ CHINA「理论武装」</b></a></td>
+    <td align="center" width="50%"><a href="https://www.bilibili.com/video/BV1NGUwzXEza/"><img src="https://i1.hdslb.com/bfs/archive/8ed91512378842727c8b9cd79b96535262fb9df4.jpg" width="400" alt="秦谷美铃「海奏ララバイ」"><br><b>▶ 秦谷美铃「海奏ララバイ」</b></a></td>
+  </tr>
+</table>
+<p align="center"><sub>点击封面前往哔哩哔哩。实际可选清晰度与帧率以播放器显示为准。</sub></p>
 
 ## 走进 GakuStage 2.0
 
@@ -110,7 +113,7 @@ GakuLoader/
 
 ### 实例 · 导出一段 4K 120 FPS 的 Live
 
-[观看成片示例「理论武装」](https://www.bilibili.com/video/BV1d4UFzeEjk/) · [离线导出完整指南](docs/离线导出.md)
+成片示例 · [「理论武装」](https://www.bilibili.com/video/BV1d4UFzeEjk/) · [「海奏ララバイ」](https://www.bilibili.com/video/BV1NGUwzXEza/) · [离线导出完整指南](docs/离线导出.md)
 
 1. 先选好人物和演唱版本，等歌曲准备完成。进入 **拍摄 → 游戏内录**，将录制方式切为 **离线导出**。
 2. 选择 **4K（3840 × 2160）** 和 **120 FPS**。首次尝试可以把入点设为 30 秒、出点设为 40 秒，先导出 10 秒检查效果。
