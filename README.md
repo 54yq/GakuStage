@@ -40,7 +40,7 @@ Windows x64 用户请先安装 [GakuLoader](https://github.com/Gaku-Mod-Tools/Ga
 
 ## 后续计划
 
-2.0.x 以兼容性和稳定性修正为主。2.1.0 计划继续完善播放与拍摄体验。旧版源码保留在 [main 分支](https://github.com/54yq/GakuStage/tree/main)。
+2.0.x 以兼容性和稳定性修正为主。2.1.0 计划继续完善播放与拍摄体验。旧版源码保留在 [1.0 分支](https://github.com/54yq/GakuStage/tree/1.0)。
 
 ## 致谢与许可
 
