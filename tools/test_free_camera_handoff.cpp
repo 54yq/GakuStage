@@ -1,4 +1,5 @@
 #include "StageFreeCamera.hpp"
+#include "EngineLiveTransport.hpp"
 #include "FreeCamera.hpp"
 #include <cassert>
 #include <iostream>
@@ -13,6 +14,7 @@ static int handoffs{};
 static float x=1;
 static bool both=true;
 static bool cameraPresent=true;
+static bool deferGrant=false;
 static GakuStatus Query(void* ctx,const char* name,uint32_t,uint32_t size,void* out){
     std::string n=name;
     if(n==GAKU_SERVICE_CAMERA){
@@ -39,7 +41,7 @@ static GakuStatus Query(void* ctx,const char* name,uint32_t,uint32_t size,void* 
             owner=static_cast<Client*>(p);*ep=*id=++serial;*state=GAKU_CAMERA_LEASE_ACTIVE;return GAKU_OK;
         };
         a.getLeaseState=[](void* p,uint64_t id,uint32_t* state,uint64_t* ep){
-            assert(id==serial && owner==p);*ep=id;*state=GAKU_CAMERA_LEASE_ACTIVE;return GAKU_OK;
+            assert(id==serial && owner==p);*ep=id;*state=deferGrant?GAKU_CAMERA_LEASE_PENDING:GAKU_CAMERA_LEASE_ACTIVE;return GAKU_OK;
         };
         a.confirmRelease=[](void* p,uint64_t id,GakuStatus result){
             assert(owner==p && id==serial && result==GAKU_OK && !keys);owner=nullptr;return GAKU_OK;
@@ -107,6 +109,49 @@ int main(){
         assert(owner==&actors && keys);
     }
     assert(handoffs==99);
+    // Actors owns the camera. An authored mount must never enable Stage input.
+    s.ReturnToPreset(5,4);
+    assert(!s.SuspendsPreset() && !owner && !keys && !a.Active());
+    assert(a.BeginAuthorityEnable(ha,pending)&&!pending);
+    s.Tick(5,5);
+    deferGrant=true;
+    s.ReturnToPreset(5,6);
+    assert(!keys && s.pending && s.yieldingToPreset && !s.active);
+    deferGrant=false;
+    s.Tick(5,7);
+    assert(!keys && !owner && !s.SuspendsPreset());
+    s.Begin(5,8,false);
+    s.ReturnToPreset(5,9);
+    assert(!s.SuspendsPreset() && !owner && !keys);
+    s.Begin(5,10,false);s.Tick(5,10);s.Tick(6,11);
+    assert(s.reconnecting);
+    s.ReturnToPreset(6,12);s.Tick(6,500);
+    assert(!s.SuspendsPreset() && !owner && !keys);
+    using Preview=GakuStage::LivePrerender;
+    using Phase=Preview::Phase;
+    for(unsigned movies:{0u,1u,3u,8u}){
+        for(auto interrupt:{Phase::Loading,Phase::Warm,Phase::Film,Phase::Rewind}){
+            if(!movies && interrupt==Phase::Film)continue;
+            Preview pre;pre.Begin(0);
+            bool triggered=false;
+            for(unsigned frame=1;frame<100 && pre.Pending();++frame){
+                if(!triggered && pre.phase==interrupt){
+                    s.Begin(5,frame,false);s.Tick(5,frame);
+                    assert(s.active && keys);
+                    triggered=true;
+                }
+                if(s.SuspendsPreset())s.ReturnToPreset(5,frame);
+                assert(!owner && !keys && !s.SuspendsPreset());
+                pre.ObserveOutput(frame,frame,true);
+                pre.Step(frame,true,!s.SuspendsPreset(),true,false,movies);
+            }
+            assert(triggered && pre.phase==Phase::Ready);
+        }
+    }
+    s.Begin(5,501,false);s.Tick(5,501);
+    assert(s.active && keys);
+    s.Close();
+    puts("PASS: Live takeover, pending, reconnect, all prerender phases and free re-entry");
     a.Disable();assert(!keys && !owner);
     a.Shutdown();
     s.Begin(5,4,false);s.Tick(5,4);s.Tick(6,5);

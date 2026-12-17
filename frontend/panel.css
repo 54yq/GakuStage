@@ -7,6 +7,7 @@
  --stage-card:#151a24;
  --stage-elevated:#1c2332;
  --stage-card-hover:#222b3d;
+ --select-bg:#222b3c;--select-active:#29364c;--select-hover-border:#95baf052;
  --stage-border:#ffffff14;
  --stage-border-strong:#ffffff24;
  --stage-text:#eef2f8;
@@ -421,6 +422,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .stageArt{position:relative;aspect-ratio:var(--live-ratio);background:var(--bg)}
 .stageState,.starStage{display:flex;align-items:center;position:absolute;top:10px;gap:6px;background:#0d1017bf;color:var(--fg);border:1px solid var(--stage-border-strong);backdrop-filter:blur(12px)}
 .stageState{left:10px;padding:4px 8px;border-radius:7px;font-size:12px}
+.stageDetails .backgroundDownload{right:50px}
+.stageDetails .backgroundDownload[hidden]{display:none}
 .starStage{right:10px;min-height:32px;width:32px;border-radius:var(--r)}
 
 .detailName h3{font-size:16px;font-weight:600;letter-spacing:-.02em}
@@ -757,10 +760,10 @@ body:not(.showIds) .asset{display:none}
 @media(max-height:580px){header{position:relative}}
 
 /* One native picker for cards, fields and track lists. */
-select{appearance:none;cursor:pointer;color:var(--fg);background-color:#222b3c;box-shadow:var(--rim);padding:0 30px 0 12px;text-overflow:ellipsis;white-space:nowrap;transition:border-color .14s,background-color .14s}
+select{appearance:none;cursor:pointer;color:var(--fg);background-color:var(--select-bg);box-shadow:var(--rim);padding:0 30px 0 12px;text-overflow:ellipsis;white-space:nowrap;transition:border-color .14s,background-color .14s}
 select:disabled{cursor:default;opacity:.65}
-select:hover:not(:disabled){background-color:#29364c;border-color:#95baf052}
-select:focus-visible,.pick select:focus-visible{outline:none;border-color:var(--accent);background-color:#29364c}
+select:hover:not(:disabled){background-color:var(--select-active);border-color:var(--select-hover-border)}
+select:focus-visible,.pick select:focus-visible{outline:none;border-color:var(--accent);background-color:var(--select-active)}
 .pick:not(.staticPick){display:flex;align-items:center;position:relative}
 .pick:not(.staticPick) .field{width:100%}
 .pick:not(.staticPick)>svg{position:absolute;left:24px;color:var(--muted);pointer-events:none;z-index:1}
@@ -851,6 +854,7 @@ body{height:auto;overflow:auto;display:block}
 .showIds .asset{display:block;overflow-wrap:anywhere;font-size:11px;color:var(--muted)}
 #console-groups .acc-clip>.acc-body{display:grid;gap:14px;padding:16px}
 #console-groups .accordion{border:none;background:none;margin:0}
+#console-thumb.endingThumb{width:auto;height:36px;aspect-ratio:16/9;background-size:100% 100%}
 #console-thumb{background-size:cover;background-position:center}
 #volume-controls,.placementStep{display:flex;align-items:center}
 #volume-controls input{min-width:0;flex:1}
@@ -1061,10 +1065,13 @@ nav [data-page] svg{display:block;flex:none}
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;
  justify-content:center;align-items:stretch
 }
-@container stage-library (width < 434px){#cards.tiles,.externalTiles{grid-template-columns:minmax(0,394px)}}
+@container stage-library (width < 434px){#cards.tiles,.externalTiles{grid-template-columns:minmax(0,1fr)}}
 @container stage-library (width >= 802px){#cards.tiles,.externalTiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @container stage-library (width >= 1160px){#cards.tiles,.externalTiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 16px}}
 @container stage-library (width >= 1440px){#cards.tiles,.externalTiles{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@container stage-library (802px <= width < 1280px){
+ #cards.tiles{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:10px}
+}
 #cards.tiles article,.externalTiles .externalTile{
  background:#192132;isolation:isolate;
  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;
@@ -1177,4 +1184,34 @@ nav [data-page] svg{display:block;flex:none}
 #stage-panorama option[data-badge]::after,.cameraTime{
  padding:1px 7px;border-radius:6px;background:#80b9ff1c;color:#aed5ff;white-space:nowrap;
  font-size:11px;font-weight:500;line-height:18px;font-variant-numeric:tabular-nums
+}
+
+/* Keep the same mode slot on all Live cards, including songs without endings. */
+.liveMode{display:inline-flex;align-items:center;justify-content:center;flex:none;width:88px;height:32px;font-size:12px;white-space:nowrap}
+.liveMode .field{display:flex;width:100%;min-width:0;margin:0}
+.liveMode select,.liveMode.fixedMode{
+ display:flex;align-items:center;justify-content:flex-start;box-sizing:border-box;
+ padding:0 8px;border:1px solid var(--line);border-radius:8px;box-shadow:var(--rim);
+ background-color:var(--field);color:var(--fg);font:400 12px/18px "Segoe UI","Microsoft YaHei UI",sans-serif;
+ text-align:left;letter-spacing:0
+}
+.liveMode select{width:100%;min-width:0;height:32px;cursor:pointer;gap:4px}
+.liveMode .field select{background-color:var(--field)}
+.liveMode .field select:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.cardName strong{min-width:0;flex:0 1 auto}
+.cardName .cardDetail{display:inline-flex;align-items:center;flex:none;line-height:18px;min-height:20px}
+.playlist .caption{display:flex;align-items:center;gap:6px}
+.playlist .cardCopy{flex:1;min-width:0}
+@media(max-width:980px){
+ .playlist .caption:has(.liveMode){flex-direction:column;align-items:flex-start}
+ .playlist .cardCopy{max-width:100%}
+ .playlist .liveMode,.playlist .liveMode select{height:26px}
+}
+@container(max-width:340px){
+ #cards.tiles .liveMode{width:81px}
+ #cards.tiles .caption:has(.liveMode) .cardDetail{padding-inline:5px}
+}
+@container(max-width:285px){
+ #cards.tiles .caption:has(.liveMode){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+ #cards.tiles .caption:has(.liveMode) .cardJacket{display:none}
 }

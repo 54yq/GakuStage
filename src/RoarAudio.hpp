@@ -29,6 +29,11 @@ class RoarAudio {
 public:
     ~RoarAudio() { Reset(); }
 
+    // Snapshot the decoded WAV/cache track before the encoder thread starts.
+    bool CopyOfflinePcm(std::vector<uint8_t>& data,unsigned& rate) const {
+        if(!voice || pcm.empty() || !format.nSamplesPerSec)return false;
+        data=pcm;rate=format.nSamplesPerSec;return true;
+    }
     bool Native() const { return native.Ready(); }
     bool Ready() const { return voice != nullptr || native.Ready(); }
     bool Running() const { return native.Ready() ? native.Running() : running; }

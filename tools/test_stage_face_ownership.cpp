@@ -55,6 +55,31 @@ void MockRuntime(UnityIl2CppBridge& il) {
     };
 }
 }
+namespace GakuStage {
+struct SceneDriverTest {
+    inline static uint8_t blink=1, disabled=0, talk=1;
+    inline static int facial, speaker;
+    static void Install(StageFaceOwnership& guard) {
+        auto& r=guard.sceneFields;
+        r.objectClass=r.fieldType=[](void* p){return p;};
+        r.getField=[](void*,const char* name)->void*{
+            if(!strcmp(name,"_facial")) return &facial;
+            if(!strcmp(name,"_talk")) return &speaker;
+            if(!strcmp(name,"useBlink")) return &blink;
+            if(!strcmp(name,"autoBlinkDisabled")) return &disabled;
+            if(!strcmp(name,"_talkEnabled")) return &talk;
+            return nullptr;
+        };
+        r.typeCode=[](void* p){return p==&facial || p==&speaker ? 0x12 : 2;};
+        r.readField=[](void*,void* f,void* out){
+            if(f==&facial || f==&speaker) *static_cast<void**>(out)=f;
+            else *static_cast<uint8_t*>(out)=*static_cast<uint8_t*>(f);
+        };
+        guard.fieldFlags=[](void*)->uint32_t{return 0;};
+        guard.writeField=[](void*,void* f,void* in){*static_cast<uint8_t*>(f)=*static_cast<uint8_t*>(in);};
+    }
+};
+}
 int main(){
     UnityIl2CppBridge il;
     MockRuntime(il);
@@ -87,5 +112,28 @@ int main(){
     lead.values[2]=33;
     guard.Clear(il,api);
     assert(lead.values[0]==15 && lead.values[2]==33 && !pins && !guard.OwnsEyes(0,-1));
+    for(int i=0;i<4;++i){
+        guard.Prepare(il,api,0,-1,&lead,nullptr,[](int){return false;},true);
+        lead.values[0]=88; lead.values[3]=76;
+        guard.Capture(il,api,1.);
+        lead.values[2]=44+i;
+        guard.Apply(il,api);
+        assert(lead.values[2]==44+i);
+        guard.Clear(il,api);
+        guard.Clear(il,api);
+        assert(lead.values[0]==15 && lead.values[3]==1 && lead.values[2]==44+i && !pins);
+    }
+    using D=SceneDriverTest;
+    D::Install(guard);
+    guard.Prepare(il,api,0,-1,&lead,&lead,[](int){return false;},true);
+    assert(!D::blink && D::disabled && !D::talk);
+    D::blink=D::talk=1; D::disabled=0;
+    guard.HoldNativeScene(il,-2,&second);
+    assert(D::blink && !D::disabled && D::talk);
+    guard.HoldNativeScene(il,-1,&lead);
+    assert(!D::blink && D::disabled && !D::talk);
+    guard.Clear(il,api);
+    assert(D::blink && !D::disabled && D::talk && !pins);
+    puts("PASS: native handoff, mouth, eyes, newer game writes, repeated release");
     puts("PASS: late scene overwrite, native blink, two actors, explicit curve, hold, custom shapes, restore");
 }

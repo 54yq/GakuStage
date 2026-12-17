@@ -89,9 +89,10 @@ private:
     void *timeToFrame{}, *clampFrame{}, *setAlpha{}, *isClipActive{}, *moviePathField{}, *setPath{};
     void *setFile{}, *stopDecoder{}, *getStatus{}, *setMovieInfo{}, *noneToken{};
     void *invalidateGraphic{}, *getAlpha{}, *getGraphicEnabled{}, *setGraphicEnabled{};
+    void *materialCount{};
     void *cloneMaterial{}, *destroyMaterial{}, *movieMaterial{}, *graphicMaterial{}, *assignMaterial{}, *updateMaterial{};
     bool frameDouble{}, enabled{}, wasPlaying{}, nativeTimelineDriver{};
-    int selected = -1, expected = -1;
+    int selected = -1, expected = -1, staging = -1;
     int drawnPlayer = -1;
     size_t preparedCount{};
     ULONGLONG preparationStarted{};
@@ -190,7 +191,33 @@ public:
     }
 
     const auto& Players() const { return players; }
+    bool Staging() const { return staging>=0; }
+    void PrimeLayout(UnityIl2CppBridge& il,double target) {
+        if (staging<0 || !enabled) return;
+        for (const auto& cue:cues) if (int(cue.player)==staging &&
+            float(target)>=float(cue.start) && target<cue.end) {
+            auto& player=players[staging];
+            auto* renderer=il.gcTarget(player.renderer);
+            if (!renderer || !player.output) return;
+            // The native graph will update the texture before drawing. The
+            // canvas callback rechecks admission and can still veto this draw.
+            float one=1.f;
+            void* args[]{&one};
+            il.InvokeSetter(setAlpha,renderer,args);
+            if(invalidateGraphic) il.Invoke(invalidateGraphic,il.gcTarget(player.graphic));
+            return;
+        }
+    }
     int Selected() const { return selected; }
+    double PreviewTime(unsigned player) const {
+        for (const auto& cue:cues) if (cue.player==player)
+            return cue.start+std::min(.0001,(cue.end-cue.start)*.5);
+        return -1.;
+    }
+    bool Submitted(UnityIl2CppBridge& il,int player) const {
+        return selected==player && player>=0 && verified && displayAllowed &&
+            players[player].visible && SubmittedMaterials(il)>0;
+    }
     int ExpectedFrame() const { return expected; }
     double ActiveCut() const { return visibility.cue ? visibility.cut : -1.; }
     double GameTickFps() const { return cadence.gameFps; }
@@ -201,6 +228,11 @@ public:
     unsigned LateSamples() const { return lateSamples; }
     unsigned ExpiredSamples() const { return expiredSamples; }
     bool DisplayAllowed() const { return displayAllowed; }
+    int SubmittedMaterials(UnityIl2CppBridge& il) const {
+        if (!displayAllowed || selected<0 || !materialCount) return -1;
+        auto* renderer=il.gcTarget(players[selected].renderer);
+        return renderer?il.ReadValue<int>(materialCount,renderer,-1):-1;
+    }
     bool Enabled() const { return enabled; }
     const char* Status() const { return status; }
 
@@ -228,6 +260,7 @@ public:
             for (auto* handle : {player.movie, player.graphic, player.renderer})
                 if (handle) il.gcFree(handle);
         }
+        staging=-1;
         players.clear();
         cues.clear();
         selected = expected = drawnPlayer = -1;
@@ -302,6 +335,7 @@ public:
         getGraphicEnabled = il.classGetMethod(rawClass, "get_enabled", 0);
         setGraphicEnabled = il.classGetMethod(rawClass, "set_enabled", 1);
         invalidateGraphic = il.classGetMethod(rawClass, "SetAllDirty", 0);
+        materialCount = il.classGetMethod(rendererClass, "get_materialCount", 0);
         auto* getRenderer = il.classGetMethod(rawClass, "get_canvasRenderer", 0);
         setAlpha = il.FindMethodWithParams(rendererClass, "SetAlpha", 1, "Single");
         getAlpha = il.classGetMethod(rendererClass, "GetAlpha", 0);
@@ -450,6 +484,16 @@ public:
         const auto cue = visible ? std::find_if(cues.begin(), cues.end(), [=](const Cue& item) {
             return item.start <= seconds && seconds < item.end;
         }) : cues.end();
+        // Queue geometry before the first visible frame. Keep alpha zero until
+        // the decoder verifies the clip. Never expose an adjacent player's texture.
+        staging=-1;
+        if (visible && playing && cue==cues.end() && nativeTimelineDriver) {
+            for (const auto& upcoming:cues) if (upcoming.start>seconds) {
+                if (upcoming.start-seconds<=.15 && players[upcoming.player].output)
+                    staging=int(upcoming.player);
+                break;
+            }
+        }
         const auto* currentCue = cue == cues.end() ? nullptr : &*cue;
         double currentCut = currentCue ? currentCue->start : 0.;
         double nextCut = -1.;
@@ -534,11 +578,12 @@ public:
             // Keep the object and its CRI controller alive for future seeks.
             auto* graphic = il.gcTarget(player.graphic);
             if (!graphic) { clean = false; player.visible = false; continue; }
-            if (il.ReadBool(getGraphicEnabled, graphic) != show) {
-                bool draw = show;
+            const bool resident=show || staging==int(i);
+            if (il.ReadBool(getGraphicEnabled, graphic) != resident) {
+                bool draw = resident;
                 void* args[]{&draw};
                 if (!il.InvokeSetter(setGraphicEnabled, graphic, args) ||
-                    il.ReadBool(getGraphicEnabled, graphic) != show) clean = false;
+                    il.ReadBool(getGraphicEnabled, graphic) != resident) clean = false;
                 if (show) drawnPlayer = -1;
             }
             // Native preroll can overwrite the shared UI material after the

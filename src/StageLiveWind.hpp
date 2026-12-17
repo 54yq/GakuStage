@@ -1,7 +1,9 @@
 #pragma once
 #include "ExternalSceneForces.hpp"
 #include "StageWindClock.hpp"
+#include "StagePhysics.hpp"
 #include "StageActorWind.hpp"
+#include "StageShotPhysicsPolicy.hpp"
 
 namespace GakuStage::external {
 // Sample once per timeline pose. All players share the same wind at that pose.
@@ -20,7 +22,154 @@ struct LiveWind {
     unsigned layers{}, activeCount{}, managers{};
     float wave{}, steady{}, randomPower{};
     bool enabled{};
+    StagePhysics settings;
+    StagePhysicsLink physics;
+    void *jobClass{},*manageClass{},*propertyGetter{},*propertyValid{},*binder{};
+    int listKeyOffset{-1};
+    unsigned bindingBytes{};
+    std::array<int,3> linkedActors{};
+    template<class Actors,class Cast> void SyncJobs(IL& il,const Actors& actors,const Cast& cast,bool seek){
+        if(!physics.send)return;
+        auto& p=physics.policy;
+        p.mode=settings.mode;p.hz=settings.hz;p.interpolate=settings.interpolate;p.warm=settings.warm;
+        if(seek)++p.seek;
+        auto& r=layout.reflect;
+        for(size_t i=0;i<linkedActors.size();++i){
+            auto& out=p.slots[i];
+            auto a=std::find_if(actors.begin(),actors.end(),[&](const auto& v){return v.id && v.id==cast[i]&&v.animation;});
+            auto* rig=a==actors.end()?nullptr:r.Object(il.gcTarget(a->animation),"_actorAnimationRig");
+            auto* job=r.Object(rig,"_job");
+            const void* key=nullptr;
+            if(job && jobClass && r.objectClass(job)==jobClass && listKeyOffset>=0){
+                auto* raw=static_cast<unsigned char*>(il.objectUnbox(job));
+                if(raw)std::memcpy(&key,raw+listKeyOffset,sizeof(key));
+            }
+            if(key && out.list==key && linkedActors[i]==cast[i])continue;
+            out={};linkedActors[i]=cast[i];
+            if(!key)continue;
+            out.list=key;
+            if(!a->actorsAdded || !bindingBytes || !propertyGetter || !propertyValid)continue;
+            auto* handles=il.Invoke(propertyGetter,il.objectUnbox(job));
+            auto valid=[&](void* h){return h && r.objectClass(h)==manageClass && il.ReadBool(propertyValid,il.objectUnbox(h));};
+            if(!valid(handles) && binder){
+                auto* animator=r.Object(rig,"_animator");
+                auto* data=r.Object(rig,"manageData");
+                if(animator&&data&&r.objectClass(data)==layout.managerClass&&layout.Alive(il,data)){
+                    void* args[]{animator,data};
+                    handles=il.Invoke(binder,nullptr,args);
+                }
+            }
+            if(valid(handles)){
+                out.bytes=bindingBytes;
+                std::memcpy(out.binding,il.objectUnbox(handles),out.bytes);
+            }
+        }
+        physics.Publish();
+    }
+    struct ShotActor { void* pin{}; ShotPhysicsLease lease; };
+    ShotPhysicsSample shotPhysics;
+    std::array<ShotActor,3> shotActors{};
+    std::array<int,2> shotOffsets{};
+    void* shotSetter{};
+    bool shotResolved{};
+    unsigned shotFrames{},shotWrites{},shotRejects{};
+    void ResolveShotPhysics(IL& il) {
+        shotResolved=true;
+        auto& r=layout.reflect;
+        auto* dll=GetModuleHandleW(L"GameAssembly.dll");
+        if(!dll || !layout.property || !il.methodGetParam) return;
+        auto fromType=reinterpret_cast<void*(*)(void*)>(GetProcAddress(dll,"il2cpp_class_from_type"));
+        auto offset=reinterpret_cast<int(*)(void*)>(GetProcAddress(dll,"il2cpp_field_get_offset"));
+        auto flags=reinterpret_cast<unsigned(*)(void*)>(GetProcAddress(dll,"il2cpp_field_get_flags"));
+        auto* prop=il.FindClass("ActorAnimation","ActorAnimationManagePropertyData");
+        auto* setter=il.classGetMethod(layout.managerClass,"SetCommonPropertyData",1);
+        auto* parameter=setter ? il.methodGetParam(setter,0) : nullptr;
+        if(!offset || !flags || !fromType || !prop || !parameter || fromType(parameter)!=prop ||
+           r.typeCode(parameter)!=0x11) return;
+        const char* names[]{"weight","swingPowerWeight"};
+        for(unsigned i=0;i<shotOffsets.size();++i){
+            auto* field=r.getField(prop,names[i]);
+            if(!field || (flags(field)&0x30) || r.typeCode(r.fieldType(field))!=0x0c) return;
+            const int at=offset(field)-int(2*sizeof(void*));
+            if(at<0 || at+int(sizeof(float))>layout.bytes || at>=layout.start) return;
+            shotOffsets[i]=at;
+        }
+        shotSetter=setter;
+    }
+    void UpdateShotActor(IL& il,ShotActor& a,const ShotPhysicsSample& sample) {
+        auto* mgr=a.pin?il.gcTarget(a.pin):nullptr;
+        if(!mgr || !shotSetter || !layout.Alive(il,mgr)) return;
+        alignas(16) SceneForces::Data value{};
+        layout.reflect.readField(mgr,layout.property,value.data());
+        std::array<float,2> effective{};
+        for(unsigned i=0;i<effective.size();++i)
+            std::memcpy(&effective[i],value.data()+shotOffsets[i],sizeof(float));
+        auto next=a.lease;
+        if(next.Plan(effective,sample)){
+            for(unsigned i=0;i<effective.size();++i)
+                std::memcpy(value.data()+shotOffsets[i],&effective[i],sizeof(float));
+            void* args[]{value.data()};
+            if(!il.InvokeSetter(shotSetter,mgr,args)){++shotRejects;return;}
+            alignas(16) SceneForces::Data after{};
+            layout.reflect.readField(mgr,layout.property,after.data());
+            bool ok=true;
+            for(unsigned i=0;i<effective.size();++i) {
+                if(std::memcmp(&effective[i],after.data()+shotOffsets[i],sizeof(float))){
+                    ok=false;next.owned&=~(1u<<i);
+                }
+            }
+            if(ok)++shotWrites;else ++shotRejects;
+        }
+        a.lease=next;
+    }
+    void DropShotActor(IL& il,ShotActor& a) {
+        if(a.pin){UpdateShotActor(il,a,{});il.gcFree(a.pin);}
+        a={};
+    }
+    void ShotVolume(IL& il,const ShotPhysicsSample& sample) {
+        shotPhysics=sample;++shotFrames;
+        for(auto& a:shotActors) if(a.pin) UpdateShotActor(il,a,shotPhysics);
+    }
+    void ClearShotVolume(IL& il) {
+        shotPhysics={};
+        for(auto& a:shotActors) DropShotActor(il,a);
+    }
+    template<class Actors,class Bound>
+    void BindShotActors(IL& il,const Actors& actors,const Bound& bound,bool discontinuity){
+        if(!shotResolved && layout.property) ResolveShotPhysics(il);
+        if(!shotSetter) return;
+        if(discontinuity) ClearShotVolume(il);
+        auto& r=layout.reflect;
+        std::array<void*,3> desired{};
+        for(unsigned i=0;i<desired.size();++i){
+            if(!bound[i])continue;
+            auto it=std::find_if(actors.begin(),actors.end(),[&](const auto& a){return a.id==bound[i] && a.animation;});
+            if(it==actors.end())continue;
+            auto* rig=r.Object(il.gcTarget(it->animation),"_actorAnimationRig");
+            auto* mgr=r.Object(rig,"manageData");
+            if(mgr && r.objectClass(mgr)==layout.managerClass && layout.Alive(il,mgr)) desired[i]=mgr;
+        }
+        for(auto& a:shotActors) if(a.pin){
+            auto* mgr=il.gcTarget(a.pin);
+            if(!mgr || std::find(desired.begin(),desired.end(),mgr)==desired.end())DropShotActor(il,a);
+        }
+        for(auto* mgr:desired) if(mgr){
+            if(std::any_of(shotActors.begin(),shotActors.end(),[&](const auto& a){return a.pin && il.gcTarget(a.pin)==mgr;}))
+                continue;
+            auto it=std::find_if(shotActors.begin(),shotActors.end(),[](const auto& a){return !a.pin;});
+            if(it!=shotActors.end()) it->pin=il.gcNew(mgr,false);
+        }
+        for(auto& a:shotActors) if(a.pin)UpdateShotActor(il,a,shotPhysics);
+    }
+    std::string ShotPhysicsStatus()const{
+        return std::string(R"({"setter":)")+(shotSetter?"true":"false")+R"(,"frames":)"+std::to_string(shotFrames)+
+            R"(,"writes":)"+std::to_string(shotWrites)+R"(,"rejected":)"+std::to_string(shotRejects)+
+            R"(,"mask":)"+std::to_string(shotPhysics.mask)+R"(,"values":[)"+
+            std::to_string(shotPhysics.values[0])+","+std::to_string(shotPhysics.values[1])+"]}";
+    }
     void Release(IL& il) {
+        ClearShotVolume(il);
+        physics.Close();
         Clear(il);
         for(auto& s:sources) il.gcFree(s.pin);
         *this = {};
@@ -61,7 +210,7 @@ struct LiveWind {
         });
     }
 
-    struct Manager {void* pin{};};
+    struct Manager {void* pin{}; bool changed{}; Sample original{}, last{};};
     std::array<Manager,3> handles{};
     std::array<int,3> managerForSlot{-1,-1,-1};
     unsigned linked{};
@@ -107,6 +256,27 @@ struct LiveWind {
         if(!result || !validRoot || fromType(result)!=il.FindClass("System","IntPtr")) return;
         clockOffset=a+b;
         actorWind.Bind(il,r,a,m);
+        // Identifying an actor needs only the NativeList header. The per-bone
+        // filter also checks every row layout and may be unavailable separately.
+        auto* listField=r.getField(swing,"dynamicBones");
+        if(!listField || (flags(listField)&0x10))return;
+        auto* listType=r.fieldType(listField);
+        auto* listClass=listType?fromType(listType):nullptr;
+        if(!listClass || r.typeCode(listType)!=0x15 || size(listClass,&align)!=sizeof(void*))return;
+        auto* listData=r.getField(listClass,"m_ListData");
+        const int nested=offset(listField)-header;
+        if(!listData || offset(listData)!=header || nested<0 || nested>m-int(sizeof(void*)))return;
+        listKeyOffset=a+nested;
+        jobClass=job;
+        physics.Open();
+        manageClass=il.FindClass("ActorAnimation","ActorAnimationManageProperty");
+        if(!manageClass)return;
+        propertyGetter=il.classGetMethod(job,"get_manageProperty",0);
+        propertyValid=il.classGetMethod(manageClass,"IsValid",0);
+        binder=il.FindMethodWithParams(manageClass,"Bind",2,"UnityEngine.Animator","ActorAnimationManageData");
+        int bytes=size(manageClass,&align);
+        if(propertyGetter && returns(propertyGetter) && fromType(returns(propertyGetter))==manageClass &&
+           bytes>0 && bytes<=int(sizeof(StageSwingSlot::binding)))bindingBytes=bytes;
     }
     float Clock(IL& il,void* root)const{
         if(clockOffset<0 || !root || !il.ReadBool(validRoot,root)) return NAN;
@@ -301,18 +471,189 @@ struct LiveWind {
         }
         return ok;
     }
+    // Only submit wind input. Campus owns the graph, simulation clock and bones.
+    void* nativeSetter{};
+    unsigned nativeApplied{}, nativeRejected{}, nativeShared{};
+    uint64_t activeSources{};
+    // RefreshActors enumerates one owner scene. Only borrow a manager
+    // independently confirmed by multiple original cast members in that scene.
+    void (*setReference)(void*,void*,void*){};
+    struct RigLink { void *rig{}, *manager{}, *field{}; bool refreshed{}; };
+    unsigned refreshedMask{};
+    // The rig creates stream property handles during initialization. Changing
+    // manageData later must refresh those handles on the existing animator.
+    bool RefreshProperties(IL& il,void* rig) {
+        auto& r=layout.reflect;
+        auto* animator=r.Object(rig,"_animator");
+        if(!il.classGetMethod || !layout.Alive(il,animator) || !r.Object(rig,"_job")) return false;
+        auto* update=il.classGetMethod(r.objectClass(rig),"UpdateManageProperty",1);
+        void* args[]{animator};
+        return update && il.InvokeSetter(update,rig,args);
+    }
+    std::array<RigLink,3> borrowed{};
+    unsigned borrowedMask{}, missingRigMask{}, missingManagerMask{};
+    void Unlink(IL& il,RigLink& link) {
+        if(!link.rig) return;
+        auto* rig=il.gcTarget(link.rig);
+        auto* mgr=il.gcTarget(link.manager);
+        if(rig && mgr && layout.reflect.Object(rig,"manageData")==mgr){
+            setReference(rig,link.field,nullptr);
+            if(link.refreshed && !layout.reflect.Object(rig,"manageData")) RefreshProperties(il,rig);
+        }
+        il.gcFree(link.manager);
+        il.gcFree(link.rig);
+        link={};
+    }
+    template<class Actors,class Bound>
+    void ConnectImported(IL& il,const Actors& actors,const Bound& bound) {
+        auto& r=layout.reflect;
+        refreshedMask=borrowedMask=missingRigMask=missingManagerMask=0;
+        void* shared=nullptr;
+        unsigned peers=0;
+        auto valid=[&](void* m){return m && r.objectClass(m)==layout.managerClass && layout.Alive(il,m);};
+        auto rigOf=[&](const auto& a){return a.animation?r.Object(il.gcTarget(a.animation),"_actorAnimationRig"):nullptr;};
+        for(size_t i=0;i<borrowed.size();++i){
+            auto& link=borrowed[i];
+            if(link.rig && std::none_of(actors.begin(),actors.end(),[&](const auto& a){
+                return a.actorsAdded && bound[i] && a.id==bound[i] && rigOf(a)==il.gcTarget(link.rig);
+            })) Unlink(il,link);
+        }
+        if(std::none_of(actors.begin(),actors.end(),[&](const auto& a){
+            return a.actorsAdded && a.id && std::find(bound.begin(),bound.end(),a.id)!=bound.end();
+        })) return;
+        for(const auto& a:actors) {
+            if(a.actorsAdded || !a.id) continue;
+            auto* m=r.Object(rigOf(a),"manageData");
+            if(!valid(m)) continue;
+            if(shared && shared!=m){shared=nullptr;break;}
+            shared=m;
+            ++peers;
+        }
+        if(peers<2 || !setReference || !nativeSetter) shared=nullptr;
+        for(size_t i=0;i<borrowed.size();++i){
+            auto& link=borrowed[i];
+            auto it=std::find_if(actors.begin(),actors.end(),[&](const auto& a){
+                return bound[i] && a.id==bound[i] && a.actorsAdded;
+            });
+            auto* rig=it==actors.end()?nullptr:rigOf(*it);
+            if(link.rig && (!shared || !rig || il.gcTarget(link.rig)!=rig ||
+                il.gcTarget(link.manager)!=shared || r.Object(rig,"manageData")!=shared))
+                Unlink(il,link);
+            if(it==actors.end()) continue;
+            if(!rig){missingRigMask|=1u<<i;continue;}
+            auto* manager=r.Object(rig,"manageData");
+            if(!manager && shared){
+                int kind{};
+                auto* field=r.Field(rig,"manageData",kind);
+                if(field && kind==0x12){
+                    auto* pin=il.gcNew(rig,false);
+                    auto* owner=pin?il.gcNew(shared,false):nullptr;
+                    if(owner){
+                        link={pin,owner,field};
+                        setReference(rig,field,shared);
+                        manager=r.Object(rig,"manageData");
+                        if(manager!=shared) Unlink(il,link);
+                        else link.refreshed=RefreshProperties(il,rig);
+                    }else if(pin) il.gcFree(pin);
+                }
+            }
+            if(link.rig) borrowedMask|=1u<<i;
+            if(link.refreshed) refreshedMask|=1u<<i;
+            if(!valid(manager)) missingManagerMask|=1u<<i;
+        }
+    }
+    void BindNativeSetter(IL& il) {
+        if (sources.empty() || !il.methodGetParam) return;
+        auto* module=GetModuleHandleW(L"GameAssembly.dll");
+        if (!module) return;
+        auto fromType=reinterpret_cast<void*(*)(void*)>(GetProcAddress(module,"il2cpp_class_from_type"));
+        setReference=reinterpret_cast<decltype(setReference)>(GetProcAddress(module,"il2cpp_field_set_value_object"));
+        auto* setter=il.classGetMethod(layout.managerClass,"SetWindPropertyData",1);
+        auto* data=il.FindClass("ActorAnimation","ActorAnimationManagePropertyData");
+        auto* param=setter ? il.methodGetParam(setter,0) : nullptr;
+        if (data && param && fromType && fromType(param)==data) nativeSetter=setter;
+    }
+    Sample ReadNative(void* mgr,SceneForces::Data& value) const {
+        layout.reflect.readField(mgr,layout.property,value.data());
+        Sample sample{};
+        std::memcpy(sample.data(),value.data()+layout.start,sizeof(sample));
+        return sample;
+    }
+    bool SendNative(IL& il,void* mgr,SceneForces::Data& value,const Sample& sample) const {
+        std::memcpy(value.data()+layout.start,sample.data(),sizeof(sample));
+        void* args[]{value.data()};
+        return il.InvokeSetter(nativeSetter,mgr,args) && ReadNative(mgr,value)==sample;
+    }
+    void SubmitNative(IL& il) {
+        nativeApplied=nativeShared=0;
+        if (!frameValid || !nativeSetter) return;
+        for (size_t index=0;index<handles.size();++index) {
+            auto& lease=handles[index];
+            auto* mgr=lease.pin ? il.gcTarget(lease.pin) : nullptr;
+            if (!mgr || !layout.Alive(il,mgr)) continue;
+            unsigned following=0, members=0;
+            for (size_t i=0;i<managerForSlot.size();++i) {
+                if (managerForSlot[i]!=int(index)) continue;
+                ++members;
+                following+=actorWind.follow[i];
+            }
+            if (!members) continue;
+            // One shared manager cannot take contradictory inputs. Keep the
+            // song for its followers and report the conflict to the console.
+            if (following && following!=members) ++nativeShared;
+            alignas(16) SceneForces::Data value{};
+            const auto current=ReadNative(mgr,value);
+            if (!std::all_of(current.begin(),current.end(),[](float v){return std::isfinite(v);})) {
+                ++nativeRejected;
+                continue;
+            }
+            incoming=current;
+            if (lease.changed && current!=lease.last) lease.changed=false;
+            const auto target=following ? frame : Sample{};
+            const bool change=current!=target;
+            const bool ok=!change || SendNative(il,mgr,value,target);
+            if (!ok) ++nativeRejected;
+            else if (change) {
+                if (!lease.changed) lease.original=current;
+                lease.last=target;
+                lease.changed=true;
+            }
+            for (size_t i=0;i<managerForSlot.size();++i) {
+                if (managerForSlot[i]!=int(index)) continue;
+                auto& s=stats[i];
+                ++s.samples;
+                if (change) ++s.writes;
+                if (!ok) ++s.mismatches;
+                else if (!following || actorWind.follow[i]) nativeApplied |= 1u<<i;
+            }
+        }
+    }
     void Drop(IL& il,Manager& p){
+        if (p.pin && p.changed && nativeSetter) {
+            auto* mgr=il.gcTarget(p.pin);
+            alignas(16) SceneForces::Data value{};
+            if (mgr && layout.Alive(il,mgr) && ReadNative(mgr,value)==p.last &&
+                !SendNative(il,mgr,value,p.original)) ++nativeRejected;
+        }
         if(p.pin) il.gcFree(p.pin);
         p={};
     }
     bool frameValid{};
     void Clear(IL& il){
+        if(physics.active){
+            for(auto& slot:physics.policy.slots)slot={};
+            linkedActors={};
+            physics.Publish();
+        }
+        for(auto& link:borrowed) Unlink(il,link);
+        refreshedMask=borrowedMask=missingRigMask=missingManagerMask=0;
         frameValid=false;
+        activeSources=0;
         directorWind={};
         verifiedEnd={};
         for(auto& p:handles) Drop(il,p);
         managerForSlot.fill(-1);
-        activeCount=linked=managers=0;
+        activeCount=linked=managers=nativeApplied=nativeShared=0;
         frame={};
         mode="idle";
         wave=steady=randomPower=0;
@@ -321,6 +662,7 @@ struct LiveWind {
         frame={};
         wave=steady=randomPower=0;
         activeCount=0;
+        activeSources=0;
         mode="idle";
         if(!enabled || sources.empty()) return false;
         mode="invalid";
@@ -338,6 +680,8 @@ struct LiveWind {
             r.readField(o,priority,&p);
             if(!std::isfinite(w) || !std::isfinite(p)) return false;
             if(w<=0) continue;
+            const size_t sourceIndex=size_t(&s-sources.data());
+            if(sourceIndex<64) activeSources|=uint64_t{1}<<sourceIndex;
             if(activeCount==stack.size()) return false;
             // Stable order for equal priorities, as in the Unity volume stack.
             size_t i=activeCount++;
@@ -383,6 +727,9 @@ struct LiveWind {
         for(size_t k=0;k<3;++k) frame[k]=dir[k]*steady;
         std::copy(dir.begin(),dir.end(),frame.begin()+3);
         std::copy_n(v.begin(),11,frame.begin()+6);
+        const float gain=settings.Gain();
+        if(gain==0)frame={};
+        else if(gain!=1)for(int i:{0,1,2,6,15})frame[i]*=gain;
         lastSample=frame;
         mode=activeCount>1?"blend":wave||randomPower||steady?"timeline":"calm";
         return true;
@@ -394,6 +741,7 @@ struct LiveWind {
         linked=managers=0;
         frameValid=SampleFrame(il);
         if(!frameValid){
+            nativeApplied=nativeShared=0;
             if(enabled) ++missingSamples;
             for(auto& p:handles) Drop(il,p);
             return;
@@ -433,7 +781,7 @@ struct LiveWind {
         }
         for(const auto& h:handles) if(h.pin) ++managers;
     }
-    std::string Status() const {
+    std::string Status(unsigned nativeSources = 0) const {
         auto values=[](const Sample& sample){
             std::string result="[";
             for(float v:sample){
@@ -457,8 +805,17 @@ struct LiveWind {
             R"(,"windTime":)"+std::to_string(directorStats.songTime)+
             R"(,"writeMismatch":)"+std::to_string(directorStats.mismatches)+
             R"(,"changedDuringStep":)"+std::to_string(directorStats.changed)+
-            "},\"sources\":"+std::to_string(sources.size())+",\"active\":"+std::to_string(activeCount)+
+            "},\"sources\":"+std::to_string(nativeSources ? nativeSources : sources.size())+",\"active\":"+std::to_string(activeCount)+
             ",\"wave\":"+std::to_string(wave)+R"(,"constant":)"+std::to_string(steady)+R"(,"random":)"+std::to_string(randomPower)+",\"managers\":"+std::to_string(managers)+
+            R"(,"nativeSetter":)"+(nativeSetter?"true":"false")+
+            R"(,"activeSourceMask":)"+std::to_string(activeSources)+
+            R"(,"appliedSlots":)"+std::to_string(nativeApplied)+
+            R"(,"sharedConflicts":)"+std::to_string(nativeShared)+
+            R"(,"rejected":)"+std::to_string(nativeRejected)+
+            R"(,"propertyRefreshMask":)"+std::to_string(refreshedMask)+
+            R"(,"borrowedMask":)"+std::to_string(borrowedMask)+
+            R"(,"missingRigMask":)"+std::to_string(missingRigMask)+
+            R"(,"missingManagerMask":)"+std::to_string(missingManagerMask)+
             R"(,"linked":)"+std::to_string(linked)+R"(,"slotManagers":[)"+
             std::to_string(managerForSlot[0])+","+std::to_string(managerForSlot[1])+","+std::to_string(managerForSlot[2])+"]"+
             ",\"mode\":\""+mode+"\",\"frequency\":"+std::to_string(frame[7])+

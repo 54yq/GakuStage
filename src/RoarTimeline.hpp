@@ -1,5 +1,6 @@
 #pragma once
 #include "UnityStageRuntime.hpp"
+#include "EngineLiveTransport.hpp"
 
 namespace GakuStage {
 class RoarTimeline {
@@ -17,6 +18,19 @@ public:
 private:
     std::array<void*, names.size()> handles{};
     std::vector<void*> audienceDirectors;
+    bool engineLive{};
+    unsigned masterAudience{};
+    static unsigned AudienceBit(std::wstring_view name) {
+        return name==L"Mob"?1u:name==L"Crowd"?2u:name==L"AudiencePenlight"?4u:0u;
+    }
+    bool OwnsAudience(UnityIl2CppBridge& il,void* director) const {
+        if (!masterAudience || !director) return false;
+        auto* go=il.Invoke(il.mComponentGetGo,director);
+        return go && (masterAudience & AudienceBit(LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName,go))));
+    }
+    std::vector<bool> audienceManaged;
+    std::array<EngineLiveTransport,names.size()> childTransport{};
+    std::vector<EngineLiveTransport> audienceTransport;
     size_t audienceSampled{}, audienceFailed{};
     void* setTime = nullptr;
     void* getTime = nullptr;
@@ -95,7 +109,7 @@ private:
         if (playing && !monitorPlaying) {
             // The native video playable needs a running graph instead of repeated Evaluate calls.
             il.Invoke(stop, director);
-            int unscaledTime = 2;
+            int unscaledTime = EngineLiveTransport::playbackClock;
             void* mode[]{&unscaledTime};
             monitorPlaying = il.InvokeSetter(setUpdateMode, director, mode) &&
                 il.InvokeSetter(setInitialTime, director, position) &&
@@ -166,7 +180,7 @@ private:
         setMute = il.FindMethodWithParams(track, "set_muted", 1, "Boolean");
         if (!asset || !count || !root || !setMute) return false;
         bool bpm = false;
-        unsigned resolved = 0;
+        unsigned resolved = 0, audience = 0;
         const int size = std::clamp(il.ReadValue<int>(count, asset), 0, 64);
         for (int i = 0; i < size; ++i) {
             void* args[]{&i};
@@ -174,12 +188,13 @@ private:
             if (!item) continue;
             const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, item));
             bpm |= name == L"BPM";
+            audience |= AudienceBit(name);
             const auto it = std::find(names.begin(), names.end(),
                                       name == L"Other" ? L"PropPresentation" : name);
             if (it == names.end()) continue;
             const size_t index = it - names.begin();
             const unsigned bit = 1u << index;
-            if (!((nativeLightingTracks | presentationTrack) & bit) || masterControls[index]) continue;
+            if (!((nativeLightingTracks | presentationTrack | (1u<<2) | (1u<<3)) & bit) || masterControls[index]) continue;
             if (auto* handle = il.gcNew(item, false)) {
                 masterControls[index] = handle;
                 resolved |= bit;
@@ -188,6 +203,7 @@ private:
         if (bpm && (resolved & nativeLightingTracks) == nativeLightingTracks &&
             (lightingMaster = il.gcNew(director, false))) {
             masterOwnedTracks = resolved;
+            masterAudience = audience;
             return true;
         }
         for (auto& handle : masterControls) {
@@ -201,7 +217,7 @@ private:
         auto* master = il.gcTarget(lightingMaster);
         if (!master) return false;
         const unsigned selected = tracks & masterOwnedTracks;
-        const bool nativePlayback = playing && (selected & presentationTrack) &&
+        const bool nativePlayback = playing && (engineLive ? selected : (selected & presentationTrack)) &&
             setUpdateMode && setInitialTime && pause && resume;
         const bool restart = masterMask != selected || masterGraphDirty;
         if (restart) {
@@ -211,7 +227,7 @@ private:
                     if (masterControls[i] && handles[i]) il.Invoke(stop, il.gcTarget(handles[i]));
             }
             if (setUpdateMode) {
-                int updateMode = nativePlayback ? 2 : 3; // UnscaledGameTime or Manual
+                int updateMode = nativePlayback ? EngineLiveTransport::playbackClock : 3;
                 void* mode[]{&updateMode};
                 if (!il.InvokeSetter(setUpdateMode, master, mode)) return false;
             }
@@ -236,17 +252,22 @@ private:
         // Native video playables distinguish regular playback from explicit Evaluate calls.
         // Preserve Evaluate for paused scrubbing while Unity ticks the running master graph.
         if (nativePlayback) {
-            if (restart) return true;
+            if (restart) return !seeking || il.InvokeSetter(evaluate, master, nullptr);
             if (!masterPlaying) {
-                int unscaledGameTime = 2;
+                int unscaledGameTime = EngineLiveTransport::playbackClock;
                 void* mode[]{&unscaledGameTime};
                 void* position[]{&time};
+                // Re-evaluate once at the same timestamp after changing clock mode.
+                // Skipping this for a realtime movie leaves its decoder paused.
+                const bool prepared = EngineLiveTransport::reuseMasterPose && !seeking &&
+                    StageStartGate::Matches(last,time) &&
+                    StageStartGate::Matches(il.ReadValue<double>(getTime,master,-1.),time);
                 // Resume only after actually pausing. A manual graph can already report
                 // Playing before it has been registered for automatic updates.
                 if (!il.InvokeSetter(pause, master, nullptr) ||
                     !il.InvokeSetter(setUpdateMode, master, mode) ||
-                    !il.InvokeSetter(setTime, master, position) ||
-                    !il.InvokeSetter(evaluate, master, nullptr) ||
+                    (!prepared && (!il.InvokeSetter(setTime, master, position) ||
+                                   !il.InvokeSetter(evaluate, master, nullptr))) ||
                     !il.InvokeSetter(resume, master, nullptr)) return false;
                 masterPlaying = true;
                 return true;
@@ -281,6 +302,8 @@ private:
 
 public:
     void Reset(UnityIl2CppBridge& il) {
+        for (auto& t:childTransport) t.RestoreRate(il);
+        for (auto& t:audienceTransport) t.RestoreRate(il);
         pendingEffectTime=-1;
         earlyPresentation=-1;
         if (lightingMaster) {
@@ -298,7 +321,8 @@ public:
         monitorPlaying = false;
         masterPlaying = false;
         actorLightRefreshFailed = false;
-        masterOwnedTracks = 0;
+        masterOwnedTracks = masterAudience = 0;
+        audienceManaged.clear();
         masterCorrectionCount = 0;
         lightingTimes = {-1., -1., -1.};
         for (auto& handle : handles) {
@@ -322,6 +346,9 @@ public:
             il.gcFree(handle);
         }
         audienceDirectors.clear();
+        engineLive = false;
+        childTransport = {};
+        audienceTransport.clear();
         audienceSampled = audienceFailed = 0;
         duration = 0;
         activeTracks = availableTracks = failedTracks = 0;
@@ -344,8 +371,22 @@ public:
     }
 
     bool NativeLightingClock() const { return lightingMaster != nullptr; }
+    bool ActorLightsEnabled() const { return engineLive && masterPlaying && (activeTracks & 1u); }
     bool ActorLightRefreshFailed() const { return actorLightRefreshFailed; }
     unsigned MasterCorrections() const { return masterCorrectionCount; }
+    bool AtStageStart(UnityIl2CppBridge& il,double target) const {
+        if (!engineLive || !activeTracks) return true;
+        if (lightingMaster && (activeTracks & masterOwnedTracks) &&
+            (masterPlaying || !StageStartGate::Matches(MasterTime(il),target))) return false;
+        for (size_t i=0;i<handles.size();++i) {
+            if (!(activeTracks & (1u<<i)) || !handles[i] || !childTransport[i].started ||
+                (masterOwnedTracks & (1u<<i))) continue;
+            auto* child=il.gcTarget(handles[i]);
+            if (!child || childTransport[i].running ||
+                !StageStartGate::Matches(il.ReadValue<double>(getTime,child,-1.),target)) return false;
+        }
+        return true;
+    }
     double MasterTime(UnityIl2CppBridge& il) const {
         return lightingMaster ? il.ReadValue<double>(getTime, il.gcTarget(lightingMaster), -1.) : -1.;
     }
@@ -381,6 +422,8 @@ public:
         last = -1;
         return true;
     }
+    unsigned MasterTracks() const { return masterOwnedTracks; }
+    unsigned MasterAudience() const { return masterAudience; }
     size_t AudienceDirectors() const { return audienceDirectors.size(); }
     size_t AudienceSampled() const { return audienceSampled; }
     size_t AudienceFailed() const { return audienceFailed; }
@@ -412,8 +455,20 @@ public:
             // A paused seek settles the character only once. Advance its
             // volume tracks before that step, not on the following frame.
             // Continuous playback remains owned by the Unity clock.
-            if(!seeking && (playing || last==time)) return true;
+            if (!seeking && !masterGraphDirty && (tracks & availableTracks)==activeTracks &&
+                playing==lastRequestedPlaying && (playing || last==time)) return true;
             if(!lightingMaster || !EvaluateMaster(il,time,tracks & availableTracks,playing,seeking)) return false;
+            earlyPresentation=time;
+            return true;
+        }
+        if (engineLive) {
+            auto* director=il.gcTarget(handles[5]);
+            const bool jump=seeking || !childTransport[5].started;
+            if (!childTransport[5].Control(il,director,time,!playing,seeking)) return false;
+            if (jump && playing) {
+                void* stamp[]{&time};
+                if (!il.InvokeSetter(setTime,director,stamp) || !il.InvokeSetter(evaluate,director,nullptr)) return false;
+            }
             earlyPresentation=time;
             return true;
         }
@@ -434,7 +489,7 @@ public:
         const auto early=std::exchange(earlyPresentation,-1.);
         time = std::clamp(time, 0.0, duration);
         if (time == last && tracks == activeTracks && !seeking && playing == lastRequestedPlaying &&
-            masterPlaying == (playing && (tracks & masterOwnedTracks & presentationTrack) &&
+            masterPlaying == (playing && (tracks & masterOwnedTracks & (engineLive ? ~0u : presentationTrack)) &&
                 setUpdateMode && setInitialTime && pause && resume)) {
             if (actorLightPoseChanged && !playing && (tracks & 1u) && handles[0]) {
                 auto* light = il.gcTarget(handles[0]);
@@ -459,7 +514,19 @@ public:
             if (lightingMaster && (bit & masterOwnedTracks)) continue;
             if (!(tracks & bit)) {
                 if (activeTracks & bit) il.Invoke(stop, director);
+                childTransport[i].RestoreRate(il);
+                childTransport[i].Stopped();
                 if (bit == monitorTrack) monitorPlaying = false;
+                continue;
+            }
+            if (engineLive && bit==presentationTrack && early==time) continue;
+            if (engineLive && !(bit == monitorTrack && !monitorPlayers.empty())) {
+                // Prepared children outside MasterTimeline (including Wind on
+                // PropPresentation) still have their original PlayableAssets.
+                if (!childTransport[i].Control(il,director,time,!playing,seeking)) {
+                    failedTracks |= bit;
+                    return false;
+                }
                 continue;
             }
             void* args[]{&time};
@@ -484,8 +551,19 @@ public:
             tracks &= ~bit;
         }
         audienceSampled = audienceFailed = 0;
-        for (void* handle : audienceDirectors) {
+        for (size_t index = 0; index < audienceDirectors.size(); ++index) {
+            auto* handle = audienceDirectors[index];
             auto* director = handle ? il.gcTarget(handle) : nullptr;
+            if (audienceManaged[index]) {
+                if (director && masterMask) ++audienceSampled;
+                else ++audienceFailed;
+                continue;
+            }
+            if (engineLive) {
+                if (audienceTransport[index].Control(il,director,time,!playing,seeking)) ++audienceSampled;
+                else ++audienceFailed;
+                continue;
+            }
             void* args[]{&time};
             if (director && il.InvokeSetter(setTime, director, args) && il.InvokeSetter(evaluate, director, nullptr))
                 ++audienceSampled;
@@ -499,7 +577,7 @@ public:
     }
 
     bool Bind(UnityIl2CppBridge& il, int32_t scene, unsigned tracks, bool receiverBound = false,
-              bool wantsLightingMaster = false, bool muteGobo02OnMount = false) {
+              bool wantsLightingMaster = false, bool muteGobo02OnMount = false, bool nativeLive = false) {
         Reset(il);
         auto* type = il.FindClass("UnityEngine.Playables", "PlayableDirector");
         if (!type || !il.mObjectGetName) return false;
@@ -512,7 +590,14 @@ public:
         setUpdateMode = il.classGetMethod(type, "set_timeUpdateMode", 1);
         getUpdateMode = il.classGetMethod(type, "get_timeUpdateMode", 0);
         getState = il.classGetMethod(type, "get_state", 0);
-        runEquipmentLifecycle = receiverBound && play && getUpdateMode;
+        engineLive = nativeLive;
+        if (engineLive) {
+            EngineLiveTransport transport;
+            if (!transport.Resolve(il,type)) return false;
+            transport.ResolveRate(il,type);
+            childTransport.fill(transport);
+        }
+        runEquipmentLifecycle = !engineLive && receiverBound && play && getUpdateMode;
         auto* getEnabled = il.classGetMethod(type, "get_enabled", 0);
         setTime = il.classGetMethod(type, "set_time", 1);
         getTime = il.classGetMethod(type, "get_time", 0);
@@ -532,7 +617,7 @@ public:
             if (!go || il.ReadSceneHandle(go) != scene || !il.ReadBool(getEnabled, director)) continue;
             const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, go));
             if (wantsLightingMaster && name == L"MasterTimeline") {
-                if (!lightingMaster && play && il.ReadValue<int>(getUpdateMode, director, -1) == 3)
+                if (!lightingMaster && play && (engineLive || il.ReadValue<int>(getUpdateMode, director, -1) == 3))
                     BindMaster(il, director);
                 continue;
             }
@@ -570,13 +655,16 @@ public:
         }
         for (auto it = audienceDirectors.begin(); it != audienceDirectors.end();) {
             auto* director = il.gcTarget(*it);
-            if (!director || !il.InvokeSetter(rebuild, director, nullptr)) {
+            const bool managed=OwnsAudience(il,director);
+            if (!director || (!managed && !il.InvokeSetter(rebuild, director, nullptr))) {
                 il.gcFree(*it);
                 it = audienceDirectors.erase(it);
             } else {
+                audienceManaged.push_back(managed);
                 ++it;
             }
         }
+        if (engineLive) audienceTransport.assign(audienceDirectors.size(),childTransport[0]);
         if (availableTracks & monitorTrack) BindMonitorVideo(il, type, scene);
         activeTracks = availableTracks;
         if (Seek(il, 0, tracks)) return true;

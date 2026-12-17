@@ -3,6 +3,8 @@
 
 namespace GakuStage {
 class StageFaceOwnership {
+    friend struct SceneDriverTest;
+    actor_parameter_probe::Reflection sceneFields;
     struct SceneToggle {
         void* object{};
         void* field{};
@@ -17,7 +19,7 @@ class StageFaceOwnership {
     struct Slot {
         int actor{};
         void* face{};
-        bool captured{};
+        bool captured{}, nativeOnly{};
         bool ownsEyes{};
         double sampleTime{}, lastEyeRepair{-1.};
         unsigned eyeRepairs{};
@@ -33,7 +35,7 @@ class StageFaceOwnership {
 
     void ReleaseToggle(UnityIl2CppBridge& il, SceneToggle& toggle) const {
         if (!toggle.object) return;
-        const actor_parameter_probe::Reflection reflect;
+        const auto& reflect=sceneFields;
         auto* object = il.gcTarget(toggle.object);
         if (object && reflect.readField && writeField) {
             uint8_t current{};
@@ -92,7 +94,7 @@ class StageFaceOwnership {
     void SuppressSceneFace(UnityIl2CppBridge& il, Slot& slot, void* controller,
                            bool blink = true, bool mouth = true) {
         if (!controller) return;
-        const actor_parameter_probe::Reflection reflect;
+        const auto& reflect=sceneFields;
         if (blink) {
             auto* facial = reflect.Object(controller, "_facial");
             HoldToggle(il, reflect, slot.blinkFields[0], facial, "useBlink", 0);
@@ -129,7 +131,7 @@ class StageFaceOwnership {
     void Release(UnityIl2CppBridge& il, const StageHeadHold& api, Slot& slot) const {
         if (slot.face) {
             auto* face = il.gcTarget(slot.face);
-            if (face && slot.captured) {
+            if (face && slot.captured && (!api.alive || api.Exists(il, face))) {
                 for (const auto& weight : slot.weights)
                     if (std::abs(api.ReadFaceWeight(il, face, weight.index) - weight.sampled) <= 0.001f)
                         api.ApplyFaceWeight(il, face, weight.index, weight.original);
@@ -160,6 +162,7 @@ public:
     }
 
     void Resolve() {
+        sceneFields=actor_parameter_probe::Reflection{};
         if (auto* assembly = GetModuleHandleW(L"GameAssembly.dll")) {
             writeField = reinterpret_cast<decltype(writeField)>(GetProcAddress(assembly, "il2cpp_field_set_value"));
             fieldFlags = reinterpret_cast<decltype(fieldFlags)>(GetProcAddress(assembly, "il2cpp_field_get_flags"));
@@ -197,12 +200,14 @@ public:
 
     template<class HasCurve>
     void Prepare(UnityIl2CppBridge& il, const StageHeadHold& api, size_t index, int actor,
-                 void* root, void* controller, HasCurve hasCurve) {
+                 void* root, void* controller, HasCurve hasCurve, bool nativeOnly = false) {
         auto& slot = slots[index];
         auto* face = api.FindFaceModel(il, root);
         if (slot.actor != actor || (slot.face && il.gcTarget(slot.face) != face))
             Release(il, api, slot);
         slot.actor = actor;
+        slot.nativeOnly = nativeOnly;
+        // nativeOnly excludes blend-shape replay, not photographic drivers.
         SuppressSceneFace(il, slot, controller);
         if (!face || slot.face) return;
         if (!nameGetter) {
@@ -229,10 +234,17 @@ public:
         }
     }
 
+    void HoldNativeScene(UnityIl2CppBridge& il, int actor, void* controller) {
+        if (!actor || !controller) return;
+        for (auto& slot : slots)
+            if (slot.nativeOnly && slot.actor == actor)
+                SuppressSceneFace(il, slot, controller);
+    }
+
     void Capture(UnityIl2CppBridge& il, const StageHeadHold& api, double seconds) {
         for (auto& slot : slots) {
             auto* face = slot.face ? il.gcTarget(slot.face) : nullptr;
-            if (!face) continue;
+            if (!face || (slot.nativeOnly && api.alive && !api.Exists(il, face))) continue;
             for (auto& weight : slot.weights) weight.sampled = api.ReadFaceWeight(il, face, weight.index);
             slot.sampleTime = seconds;
             slot.captured = true;
@@ -241,7 +253,7 @@ public:
 
     void Apply(UnityIl2CppBridge& il, const StageHeadHold& api, int actor = 0, void* controller = nullptr) {
         for (auto& slot : slots) {
-            if (!slot.actor || (actor && actor != slot.actor)) continue;
+            if (slot.nativeOnly || !slot.actor || (actor && actor != slot.actor)) continue;
             if (controller) SuppressSceneFace(il, slot, controller);
             auto* face = slot.face && slot.captured ? il.gcTarget(slot.face) : nullptr;
             if (!face) continue;

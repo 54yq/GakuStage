@@ -21,13 +21,17 @@ struct StageActorRuntime {
     }
     void *aoType{},*aoUpdate{};
     actor_parameter_probe::Reflection aoReflect;
-    void RefreshAO(IL& il,void* controller){
+    void* ActorAO(IL& il,void* controller){
         Resolve(il);
-        if(!alive || !aoUpdate || !controller || !aoReflect.objectClass) return;
+        if(!alive || !aoUpdate || !controller || !aoReflect.objectClass) return nullptr;
         auto* ao=aoReflect.Object(controller,"_actorAO");
-        if(!ao || aoReflect.objectClass(ao)!=aoType) return;
+        if(!ao || aoReflect.objectClass(ao)!=aoType) return nullptr;
         void* args[]{ao};
-        if(!il.ReadValue<bool>(alive,nullptr,false,args)) return;
+        return il.ReadValue<bool>(alive,nullptr,false,args) ? ao : nullptr;
+    }
+    void RefreshAO(IL& il,void* controller){
+        auto* ao=ActorAO(il,controller);
+        if(!ao) return;
         if(il.InvokeSetter(aoUpdate,ao,nullptr)) ++aoRefreshes;
         else aoUpdate=nullptr;
     }

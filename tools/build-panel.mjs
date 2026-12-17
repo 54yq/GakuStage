@@ -33,6 +33,15 @@ if (!process.argv.includes('--skip-covers')) await cp(path.join(stage, 'frontend
 })
 
 const { readFile, writeFile } = await import('node:fs/promises')
+const catalogFile = path.join(outDir,'native_live_stages.json')
+const catalog = JSON.parse(await readFile(catalogFile))
+catalog.endings = JSON.parse(await readFile(path.join(stage,'data/ending-cards.json')))
+const songIds = new Set(catalog.stages.map(s=>s.id))
+for(const {endingChoices} of catalog.endings)for(const choice of endingChoices){
+  if(!songIds.has(choice.artId))throw new Error('Missing Live for '+choice.version)
+}
+await writeFile(catalogFile,JSON.stringify(catalog,null,2))
+await copyFile(path.join(stage,'data/ending-tracks.bin'),path.join(outDir,'ending-tracks.bin'))
 const { gzipSync, gunzipSync } = await import('node:zlib')
 const { createHash } = await import('node:crypto')
 const tracks = new Map()

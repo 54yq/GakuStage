@@ -7,6 +7,7 @@
 
 namespace GakuStage {
 class NativeActorProps {
+    friend struct SuitcaseTest;
     static constexpr size_t maxSources = 4;
     using Vec3 = std::array<float, 3>;
 
@@ -15,6 +16,7 @@ public:
         Vec3 pivot{}, placementOffset{};
         float factor{1.f};
         void* scaledBone{};
+        bool nativePivot{};
     };
 
 private:
@@ -39,8 +41,13 @@ private:
         void *constraint{}, *hand{}, *propTransform{};
         void *uncompensatedReference{}, *referenceSource{}, *suitcaseBase{};
         Vec3 authoredScale{}, writtenScale{}, authoredPosition{}, writtenPosition{};
+        void *rail{}, *grip{};
+        float railRatio{1.f};
         bool scaleWritten{};
         size_t sampledClip = SIZE_MAX;
+        // Scratch state for this tick. Never reuse an inactive target from the last clip.
+        size_t activeClip = SIZE_MAX;
+        bool boundNow{};
     };
     struct Prop {
         int slot{};
@@ -56,6 +63,7 @@ private:
         bool visible{};
     };
     std::vector<Prop> props;
+    bool manualConstraints{};
     std::array<std::string, nativeActorSlots> dropChoices{};
     std::array<UnityConstraint, 3> unityConstraints{};
     void* transformClass{};
@@ -73,6 +81,24 @@ private:
     void *getPosition{}, *setPosition{}, *getLocalScale{}, *setLocalScale{};
     void *getLocalPosition{}, *setLocalPosition{}, *isChildOf{};
     float suitcaseScale = 1.f;
+    void* transformPoint{};
+    static bool Near(const Vec3& a,const Vec3& b) {
+        for(size_t i=0;i<3;++i) if(!(std::abs(a[i]-b[i])<.00001f)) return false;
+        return true;
+    }
+    static Vec3 AuthoredSource(Vec3 source,const Normalization& n,bool inherits) {
+        // In native Live only the rig pivot moves. Its siblings never received
+        // the displacement that legacy Stage applied to the entire actor root.
+        if (n.nativePivot && !inherits) return source;
+        for(size_t j=0;j<3;++j)
+            source[j]=n.pivot[j]+(source[j]-n.pivot[j])/(inherits?n.factor:1.f)-n.placementOffset[j];
+        return source;
+    }
+    static Vec3 MapBox(Vec3 point,const Normalization& n) {
+        for(size_t j=0;j<3;++j)
+            point[j]=n.pivot[j]+(point[j]-(n.pivot[j]-n.placementOffset[j]))*n.factor;
+        return point;
+    }
     float leftHandDistance = -1.f;
     void* (*allocateArray)(void*, uintptr_t){};
     void* (*readObject)(void*, void*){};
@@ -91,21 +117,51 @@ private:
         handle = nullptr;
     }
 
+    // Only the hkne suitcase has this telescopic chain. Both local scales
+    // are identity in the model. Keep the grip rigid while extending the rails.
+    static bool FitRails(Vec3& box,const Vec3& span,float lift,float& ratio) {
+        if (!Near(span,span) || !std::isfinite(lift) || span[1]<.15f) return false;
+        const float extra=lift/span[1];
+        if (extra<-.45f || extra>.65f) return false;
+        ratio=1.f+extra;
+        for (int j=0;j<3;++j) box[j]-=span[j]*extra;
+        return true;
+    }
+    bool SetRails(UnityIl2CppBridge& il,Target& t,float ratio) {
+        if (!t.rail || !t.grip) return ratio==1.f;
+        auto* rail=il.gcTarget(t.rail);
+        auto* grip=il.gcTarget(t.grip);
+        if (!rail || !grip) return false;
+        const Vec3 bad{NAN,NAN,NAN};
+        auto prev=il.ReadValue<Vec3>(getLocalScale,rail,bad);
+        auto end=il.ReadValue<Vec3>(getLocalScale,grip,bad);
+        if (!Near(prev,prev) || !Near(end,end)) return false;
+        Vec3 a{1,ratio,1},b{1,1.f/ratio,1};
+        void* ra[]{a.data()}; void* rb[]{b.data()};
+        if (!Near(prev,a) && !il.InvokeSetter(setLocalScale,rail,ra)) return false;
+        if (!Near(end,b) && !il.InvokeSetter(setLocalScale,grip,rb)) {
+            void* undo[]{prev.data()}; il.InvokeSetter(setLocalScale,rail,undo);
+            return false;
+        }
+        t.railRatio=ratio;
+        return true;
+    }
     bool RestoreSuitcaseScale(UnityIl2CppBridge& il, Target& target) {
+        if (target.railRatio!=1.f && !SetRails(il,target,1.f)) return false;
         if (!target.scaleWritten) return true;
         auto* base = il.gcTarget(target.suitcaseBase);
         if (!base) return false;
         const auto current = il.ReadValue<Vec3>(getLocalScale, base, {NAN, NAN, NAN});
         if (!std::all_of(current.begin(), current.end(), [](float value) { return std::isfinite(value); }))
             return false;
-        if (current == target.writtenScale) {
+        if (Near(current,target.writtenScale)) {
             void* args[]{target.authoredScale.data()};
             if (!il.InvokeSetter(setLocalScale, base, args)) return false;
         }
         const auto local = il.ReadValue<Vec3>(getLocalPosition, base, {NAN, NAN, NAN});
         if (!std::all_of(local.begin(), local.end(), [](float value) { return std::isfinite(value); }))
             return false;
-        if (local == target.writtenPosition) {
+        if (Near(local,target.writtenPosition)) {
             void* args[]{target.authoredPosition.data()};
             if (!il.InvokeSetter(setLocalPosition, base, args)) return false;
         }
@@ -115,18 +171,48 @@ private:
 
     bool ApplySuitcaseScale(UnityIl2CppBridge& il, Target& target, const Normalization& normalization) {
         const auto factor = normalization.factor;
-        if (factor == 1.f) return true;
+        if (factor == 1.f) {
+            if (!RestoreSuitcaseScale(il,target)) return false;
+            suitcaseScale=1.f;
+            return true;
+        }
         auto* base = il.gcTarget(target.suitcaseBase);
         if (!base || !(std::isfinite(factor) && factor > 0.f)) return false;
-        target.authoredScale = il.ReadValue<Vec3>(getLocalScale, base, {NAN, NAN, NAN});
-        target.authoredPosition = il.ReadValue<Vec3>(getLocalPosition, base, {NAN, NAN, NAN});
-        auto position = il.ReadValue<Vec3>(getPosition, base, {NAN, NAN, NAN});
+        const Vec3 invalid{NAN,NAN,NAN};
+        auto scaleNow=il.ReadValue<Vec3>(getLocalScale,base,invalid);
+        const auto localNow=il.ReadValue<Vec3>(getLocalPosition,base,invalid);
+        const auto worldNow=il.ReadValue<Vec3>(getPosition,base,invalid);
+        if (!Near(scaleNow,scaleNow) || !Near(localNow,localNow) || !Near(worldNow,worldNow)) return false;
+        auto position=worldNow;
+        // hkne001 only keys base rotation. Never adopt a perturbed display
+        // transform as authored input during a native scale lease.
+        const bool fixedBase=normalization.nativePivot && target.scaleWritten && transformPoint;
+        if (!fixedBase && (!target.scaleWritten || !Near(scaleNow,target.writtenScale))) target.authoredScale=scaleNow;
+        if (!fixedBase && (!target.scaleWritten || !Near(localNow,target.writtenPosition))) target.authoredPosition=localNow;
+        else {
+            auto* parent=target.propTransform ? il.gcTarget(target.propTransform) : nullptr;
+            if (!parent || !transformPoint) return false;
+            void* args[]{target.authoredPosition.data()};
+            position=il.ReadValue<Vec3>(transformPoint,parent,invalid,args);
+        }
         // Map the authored box pose through the same pivot, uniform scale and root
         // placement shift as the actor's rig. The animated children keep their pose.
-        for (size_t axis = 0; axis < position.size(); ++axis) {
-            const auto pivot = normalization.pivot[axis];
-            const auto originalPivot = pivot - normalization.placementOffset[axis];
-            position[axis] = pivot + (position[axis] - originalPivot) * factor;
+        const float authoredY=position[1];
+        position=MapBox(position,normalization);
+        float railRatio=1.f;
+        if (normalization.nativePivot && target.rail && target.grip) {
+            // The authored wheel origin already follows the raised stage and tilt.
+            // Undo only the extra height from magnification along the moving rail.
+            auto* rail=il.gcTarget(target.rail);
+            auto* grip=il.gcTarget(target.grip);
+            if (!rail || !grip) return false;
+            auto span=il.ReadValue<Vec3>(getPosition,grip,invalid);
+            const auto start=il.ReadValue<Vec3>(getPosition,rail,invalid);
+            const auto currentRail=il.ReadValue<Vec3>(getLocalScale,rail,invalid);
+            if (!(currentRail[1]>0.f && scaleNow[1]>0.f)) return false;
+            for (int j=0;j<3;++j)
+                span[j]=(span[j]-start[j])*factor*target.authoredScale[1]/(scaleNow[1]*currentRail[1]);
+            FitRails(position,span,position[1]-authoredY,railRatio);
         }
         if (!std::all_of(target.authoredPosition.begin(), target.authoredPosition.end(),
                          [](float value) { return std::isfinite(value); }) ||
@@ -137,12 +223,20 @@ private:
         if (!std::all_of(scale.begin(), scale.end(), [](float value) { return std::isfinite(value); }))
             return false;
         void* args[]{scale.data()};
-        if (!il.InvokeSetter(setLocalScale, base, args)) return false;
+        const bool resize=!Near(scaleNow,scale);
+        if (resize && !il.InvokeSetter(setLocalScale,base,args)) return false;
         void* positionArgs[]{position.data()};
-        if (!il.InvokeSetter(setPosition, base, positionArgs)) return false;
+        if (!Near(worldNow,position) && !il.InvokeSetter(setPosition,base,positionArgs)) {
+            if (resize) {
+                void* restore[]{scaleNow.data()};
+                il.InvokeSetter(setLocalScale,base,restore);
+            }
+            return false;
+        }
         target.writtenPosition = il.ReadValue<Vec3>(getLocalPosition, base, {NAN, NAN, NAN});
         target.writtenScale = il.ReadValue<Vec3>(getLocalScale, base, {NAN, NAN, NAN});
         target.scaleWritten = true;
+        if (!SetRails(il,target,railRatio)) { RestoreSuitcaseScale(il,target); return false; }
         suitcaseScale = target.authoredScale[0] != 0.f ? target.writtenScale[0] / target.authoredScale[0] : factor;
         return std::isfinite(suitcaseScale);
     }
@@ -191,6 +285,7 @@ private:
             Release(il, target.hand);
             Release(il, target.propTransform);
             Release(il, target.suitcaseBase);
+            Release(il,target.rail); Release(il,target.grip); target.railRatio=1.f;
             target.scaleWritten = false;
             target.sampledClip = SIZE_MAX;
         }
@@ -255,11 +350,31 @@ private:
             target.constraint = constraint ? il.gcNew(constraint, false) : nullptr;
             target.propTransform = propTransform ? il.gcNew(propTransform, false) : nullptr;
             if (!target.constraint) return false;
-            if (prop.branch == "Root_Hknesuitcase") {
+            if (manualConstraints || prop.branch=="Root_Hknesuitcase") {
+                // This clone is sampled explicitly after its sources are updated.
+                // Keep Unity from scheduling a second LateUpdate on the same clone.
+                auto* behaviour=il.FindClass("UnityEngine","Behaviour");
+                auto* disable=behaviour ? il.classGetMethod(behaviour,"set_enabled",1) : nullptr;
+                bool automatic=false;
+                void* args[]{&automatic};
+                if (!disable || !il.InvokeSetter(disable,constraint,args)) {
+                    prop.failure=prop.branch=="Root_Hknesuitcase"?"prop_suitcase_manual_update_failed":
+                        "prop_manual_update_failed";
+                    return false;
+                }
+            }
+            if (prop.branch=="Root_Hknesuitcase") {
                 void* basePath[]{il.stringNew("base1_Hknesuitcase")};
                 auto* base = propTransform && basePath[0] ? il.Invoke(transformFind, propTransform, basePath) : nullptr;
                 target.suitcaseBase = base && getLocalScale && setLocalScale && getLocalPosition && setLocalPosition &&
                     isChildOf ? il.gcNew(base, false) : nullptr;
+                if (target.suitcaseBase) {
+                    void* r[]{il.stringNew("base2_Hknesuitcase/Suitcase/handle_1")};
+                    void* h[]{il.stringNew("handle_2/handle_3")};
+                    auto* rail=il.Invoke(transformFind,base,r);
+                    auto* grip=rail?il.Invoke(transformFind,rail,h):nullptr;
+                    if (grip) { target.rail=il.gcNew(rail,false); target.grip=il.gcNew(grip,false); }
+                }
                 if (!target.suitcaseBase) {
                     prop.failure = "prop_suitcase_base_unavailable";
                     return false;
@@ -414,6 +529,7 @@ private:
     }
 
 public:
+    void SetManualConstraints(bool enabled) { manualConstraints=enabled; }
     size_t Ready() const { return props.size(); }
     bool SlotReady(size_t slot) const {
         return std::any_of(props.begin(), props.end(), [&](const Prop& prop) {
@@ -456,6 +572,7 @@ public:
                     R"(,"visible":)" + (prop.visible ? "true" : "false") +
                     R"(,"displayTransform":)" + pose(display) +
                     R"(,"propTransform":)" + pose(object(target.propTransform)) +
+                    R"(,"suitcaseBase":)" + pose(object(target.suitcaseBase)) +
                     R"(,"fieldAnchor":)" + pose(object(prop.fieldTarget)) +
                     R"(,"fieldWeights":)" + vectorField(constraint, fieldConstraintWeight) +
                     R"(,"sources":[)";
@@ -476,6 +593,20 @@ public:
         return json + ']';
     }
 
+    // The prop constraint can move its parent after Tick. Recompute only the
+    // suitcase skin root from that final parent pose, never resample its clip.
+    void FinishSuitcase(UnityIl2CppBridge& il,size_t slot,int actor,const Normalization& n) {
+        if (!actor || !transformPoint || !n.nativePivot) return;
+        for (auto& prop:props) {
+            if (prop.actorId!=actor || prop.slot!=static_cast<int>(slot) || !prop.visible ||
+                prop.branch!="Root_Hknesuitcase") continue;
+            for (auto& target:prop.targets) {
+                if (!target.suitcaseBase || !target.propTransform || target.sampledClip>=target.clips.size()) continue;
+                if (!ApplySuitcaseScale(il,target,n))
+                    status="prop_suitcase_scale_failed";
+            }
+        }
+    }
     float SuitcaseScale() const { return suitcaseScale; }
     void* Watergun(UnityIl2CppBridge& il) const {
         if (!sampledCount) return nullptr;
@@ -512,6 +643,7 @@ public:
     }
 
     void Reset(UnityIl2CppBridge& il) {
+        manualConstraints=false;
         for (auto& prop : props) {
             RemoveClone(il, prop);
             Release(il, prop.prefab);
@@ -524,6 +656,7 @@ public:
             }
         }
         props.clear();
+        suitcaseScale=1.f;
         dropChoices = {};
         Release(il, anchor);
         Release(il, transformType);
@@ -580,6 +713,7 @@ public:
         getDescendants = il.FindMethodWithParams(gameObjectClass, "GetComponentsInChildren", 2, "System.Type", "Boolean");
         getAnimator = il.FindMethodWithParams(gameObjectClass, "GetComponentInChildren", 2, "System.Type", "Boolean");
         getHumanBone = il.FindMethodWithParams(animatorClass, "GetBoneTransform", 1, "HumanBodyBones");
+        transformPoint=il.FindMethodWithParams(transform,"TransformPoint",1,"Vector3");
         getPosition = il.classGetMethod(transform, "get_position", 0);
         setPosition = il.classGetMethod(transform, "set_position", 1);
         getLocalScale = il.classGetMethod(transform, "get_localScale", 0);
@@ -814,16 +948,17 @@ public:
             }
             if (id && !actorRoot) { status = "actor_root_unavailable"; ++failedCount; continue; }
             if (!actorRoot) continue;
-            std::vector<size_t> activeIndices(prop.targets.size(), SIZE_MAX);
             size_t firstActive = SIZE_MAX;
             for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
-                const auto& t = prop.targets[ti];
+                auto& t = prop.targets[ti];
+                t.activeClip=SIZE_MAX;
+                t.boundNow=false;
                 const auto clip = std::find_if(t.clips.rbegin(), t.clips.rend(), [&](const Clip& item) {
                     return seconds >= item.start - 0.00001 && seconds < item.end;
                 });
                 if (clip != t.clips.rend()) {
-                    activeIndices[ti] = static_cast<size_t>(std::distance(clip, t.clips.rend()) - 1);
-                    if (firstActive == SIZE_MAX) firstActive = activeIndices[ti];
+                    t.activeClip = static_cast<size_t>(std::distance(clip, t.clips.rend()) - 1);
+                    if (firstActive == SIZE_MAX) firstActive = t.activeClip;
                 }
             }
             if (firstActive == SIZE_MAX) {
@@ -858,20 +993,21 @@ public:
                 prop.visible = true;
             }
             bool ok = true;
-            std::vector<bool> boundNow(prop.targets.size(), false);
             for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
-                if (activeIndices[ti] == SIZE_MAX) continue;
+                if (prop.targets[ti].activeClip == SIZE_MAX) continue;
                 auto& target = prop.targets[ti];
-                const auto& clip = target.clips[activeIndices[ti]];
+                const auto& clip = target.clips[target.activeClip];
                 auto* constraint = target.constraint ? il.gcTarget(target.constraint) : nullptr;
                 if (!constraint) { fail("prop_instance_unavailable"); ok = false; break; }
-                if (!RestoreSuitcaseScale(il, target)) {
+                // The suitcase clip animates base1 rotation, never its translation or scale.
+                // Retain those two channels until the final native pose is available.
+                if ((!normalizations[prop.slot].nativePivot || !transformPoint) && !RestoreSuitcaseScale(il, target)) {
                     fail("prop_suitcase_scale_restore_failed");
                     ok = false;
                     break;
                 }
-                const bool binding = activeIndices[ti] != target.sampledClip;
-                boundNow[ti] = binding;
+                const bool binding = target.activeClip != target.sampledClip;
+                target.boundNow = binding;
                 if (binding) {
                     std::array<void*, maxSources> targets{};
                     if (!BindBones(il, clip, actorRoot, actorController, constraint, targets)) {
@@ -920,8 +1056,8 @@ public:
             void* lastAnim = nullptr;
             float lastTime = NAN;
             for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
-                if (activeIndices[ti] == SIZE_MAX) continue;
-                const auto& clip = prop.targets[ti].clips[activeIndices[ti]];
+                if (prop.targets[ti].activeClip == SIZE_MAX) continue;
+                const auto& clip = prop.targets[ti].clips[prop.targets[ti].activeClip];
                 auto* anim = il.gcTarget(clip.animation);
                 float time = static_cast<float>(std::max(0.0, seconds - clip.start) * clip.speed + clip.clipIn);
                 if (anim == lastAnim && time == lastTime) continue;
@@ -932,9 +1068,9 @@ public:
             }
             if (!ok) continue;
             for (size_t ti = 0; ti < prop.targets.size(); ++ti) {
-                if (activeIndices[ti] == SIZE_MAX) continue;
+                if (prop.targets[ti].activeClip == SIZE_MAX) continue;
                 auto& target = prop.targets[ti];
-                const auto& clip = target.clips[activeIndices[ti]];
+                const auto& clip = target.clips[target.activeClip];
                 auto* constraint = il.gcTarget(target.constraint);
                 float time = static_cast<float>(std::max(0.0, seconds - clip.start) * clip.speed + clip.clipIn);
                 // The phone prefab starts with zero weights. The compiled character clips
@@ -967,7 +1103,7 @@ public:
                     }
                     if (!ready) { fail("prop_field_weight_curve_unavailable"); ok = false; break; }
                 }
-                if (boundNow[ti] && !SourcesReady(il, clip, constraint)) {
+                if (target.boundNow && !SourcesReady(il, clip, constraint)) {
                     fail("prop_constraint_sources_rejected");
                     ok = false;
                     break;
@@ -990,11 +1126,7 @@ public:
                         ok = false;
                         break;
                     }
-                    for (size_t axis = 0; axis < position.size(); ++axis) {
-                        const auto pivot = normalization.pivot[axis];
-                        position[axis] = pivot + (position[axis] - pivot) * inverseScale -
-                            normalization.placementOffset[axis];
-                    }
+                    position=AuthoredSource(position,normalization,inheritsScale);
                     void* args[]{position.data()};
                     if (!source || !reference ||
                         !std::all_of(position.begin(), position.end(), [](float value) { return std::isfinite(value); }) ||
@@ -1016,7 +1148,7 @@ public:
                     ok = false;
                     break;
                 }
-                target.sampledClip = activeIndices[ti];
+                target.sampledClip = target.activeClip;
             }
             if (!ok) continue;
             prop.failedActor = 0;

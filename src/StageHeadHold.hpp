@@ -5,6 +5,7 @@
 
 namespace GakuStage {
 class StageHeadHold {
+    friend class StageFaceOwnership;
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
     struct Bone { void* handle; Vec position; Quat rotation; };

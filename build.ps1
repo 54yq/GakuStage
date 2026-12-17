@@ -30,7 +30,7 @@ $sdkVersion = Get-ChildItem -LiteralPath (Join-Path $sdk 'Include') -Directory |
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 
 $env:INCLUDE = @((Join-Path $msvc.FullName 'include'), (Join-Path $sdk "Include\$($sdkVersion.Name)\ucrt"),
-    (Join-Path $sdk "Include\$($sdkVersion.Name)\um"), (Join-Path $sdk "Include\$($sdkVersion.Name)\shared"), (Join-Path $sdk "Include\$($sdkVersion.Name)\winrt")) -join ';'
+    (Join-Path $sdk "Include\$($sdkVersion.Name)\um"), (Join-Path $sdk "Include\$($sdkVersion.Name)\shared"), (Join-Path $sdk "Include\$($sdkVersion.Name)\winrt"), (Join-Path $sdk "Include\$($sdkVersion.Name)\cppwinrt")) -join ';'
 $env:LIB = @((Join-Path $msvc.FullName 'lib\x64'), (Join-Path $sdk "Lib\$($sdkVersion.Name)\ucrt\x64"),
     (Join-Path $sdk "Lib\$($sdkVersion.Name)\um\x64")) -join ';'
 $env:PATH = (Join-Path $msvc.FullName 'bin\Hostx64\x64') + ';' + (Join-Path $sdk "bin\$($sdkVersion.Name)\x64") + ';' + $env:PATH
@@ -49,7 +49,7 @@ New-Item -ItemType Directory -Force -Path $panelOut | Out-Null
 
 $compiler = Join-Path $msvc.FullName 'bin\Hostx64\x64\cl.exe'
 $args = @(
-    '/nologo', '/LD', '/std:c++20', '/utf-8', '/O2', '/EHsc', '/MT', '/W3',
+    '/nologo', '/bigobj', '/LD', '/std:c++20', '/utf-8', '/O2', '/EHsc', '/MT', '/W3',
     '/DWIN32', '/DNOMINMAX', '/DNDEBUG', '/D_WINDOWS', '/D_USRDLL',
     "/I$objOut", "/I$(Join-Path $repo 'include')",
     "/Fo$objOut\\",

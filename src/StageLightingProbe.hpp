@@ -2,6 +2,7 @@
 
 #pragma once
 #include "NativeFocusVolume.hpp"
+#include "StageShotPhysicsPolicy.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -11,6 +12,7 @@
 
 namespace GakuStage {
 class StageLightingProbe {
+    friend struct CameraFineTest;
 public:
     using Rotation = std::array<float, 4>;
     struct Light {
@@ -470,8 +472,14 @@ private:
     void *depthCamera{}, *depthLease{}, *depthRestoreSetter{}, *depthActiveLease{};
     void (*beforeStageVolume)(void*, uint32_t, void*){};
     void* beforeStageVolumeContext{};
+    void (*afterActorPhysicsVolume)(void*,const ShotPhysicsSample&){};
+    void* actorPhysicsContext{};
+    void* physicsVolumeType{};
+    std::array<void*,2> physicsVolumeFields{};
     bool depthLeaseActive{}, depthEnabled{true};
     float depthDistance{NAN}, depthOriginalValue{};
+    float focusShift{}, spreadFactor{1.f}, spreadOriginal{};
+    void *spreadLease{}, *spreadSetter{};
     uint64_t depthHookCalls{}, depthHookNanoseconds{};
     void *bokehType{}, *bokehField{}, *bokehLease{}, *bokehSetter{};
     int mediumBokeh{-1}, originalBokeh{};
@@ -504,6 +512,7 @@ private:
         const auto afterOriginal = measure ? std::chrono::steady_clock::now() : beforeOriginal;
         if (onUnityThread) {
             self->ApplyStageDepth(manager, stack, trigger);
+            self->SampleActorPhysicsVolume(manager,stack,trigger);
             if (measure) {
                 ++self->depthHookCalls;
                 self->depthHookNanoseconds += std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1029,6 +1038,14 @@ private:
     void RestoreDepthLease() {
         if (!bridge) return;
         auto& il = *bridge;
+        if (spreadLease) {
+            if (auto* value = il.gcTarget(spreadLease)) {
+                void* args[]{&spreadOriginal};
+                il.InvokeSetter(spreadSetter,value,args);
+            }
+            il.gcFree(spreadLease);
+            spreadLease = spreadSetter = nullptr;
+        }
         if (depthLease) {
             if (auto* value = il.gcTarget(depthLease)) {
                 void* args[]{&depthOriginalValue};
@@ -1052,7 +1069,7 @@ private:
         }
     }
 
-    bool OverrideDepthValue(UnityIl2CppBridge& il, void* parameter, float desired) {
+    bool OverrideDepthValue(UnityIl2CppBridge& il, void* parameter, float desired, bool spread = false) {
         if (!parameter) return false;
         auto* type = classOf(parameter);
         auto* get = il.classGetMethod(type, "get_value", 0);
@@ -1060,10 +1077,10 @@ private:
         const float original = il.ReadValue<float>(get, parameter, NAN);
         if (!set || !std::isfinite(original)) return false;
         if (std::abs(original - desired) < 0.001f) return true;
-        depthLease = il.gcNew(parameter, false);
-        if (!depthLease) return false;
-        depthRestoreSetter = set;
-        depthOriginalValue = original;
+        auto& pin = spread ? spreadLease : depthLease;
+        if (pin || !(pin = il.gcNew(parameter,false))) return false;
+        (spread ? spreadSetter : depthRestoreSetter) = set;
+        (spread ? spreadOriginal : depthOriginalValue) = original;
         void* args[]{&desired};
         return il.InvokeSetter(set, parameter, args) &&
             std::abs(il.ReadValue<float>(get, parameter, NAN) - desired) < 0.001f;
@@ -1090,6 +1107,36 @@ private:
             originalBokeh = quality;
             bokehApplied = true;
         } else il.gcFree(handle);
+    }
+
+    void SampleActorPhysicsVolume(void* manager,void* stack,void* trigger) {
+        if (!afterActorPhysicsVolume || !depthCamera || !stack) return;
+        auto& il=*bridge;
+        auto* data=CameraData(depthCamera);
+        if(!data) return;
+        auto* own=il.Invoke(cameraStack,data);
+        auto* expected=il.Invoke(cameraTrigger,data);
+        if(!expected) expected=il.Invoke(cameraTransform,depthCamera);
+        if(trigger && trigger!=expected) return;
+        if(stack!=own && (!trigger || stack!=il.Invoke(globalStack,manager))) return;
+        ShotPhysicsSample sample;
+        void* args[]{physicsVolumeType};
+        auto* profile=physicsVolumeType ? il.Invoke(getVolumeComponent,stack,args) : nullptr;
+        bool active=false;
+        if(profile) readField(profile,activeField,&active);
+        if(active) for(unsigned i=0;i<physicsVolumeFields.size();++i){
+            void* p=nullptr;
+            if(physicsVolumeFields[i]) readField(profile,physicsVolumeFields[i],&p);
+            auto* cls=p ? classOf(p) : nullptr;
+            if(!cls) continue;
+            auto* state=il.classGetMethod(cls,"get_overrideState",0);
+            auto* value=il.classGetMethod(cls,"get_value",0);
+            if(!state || !value || !IsType(il,methodReturn(state),"System.Boolean") ||
+               !IsType(il,methodReturn(value),"System.Single") || !il.ReadValue<bool>(state,p,false)) continue;
+            auto v=il.ReadValue<float>(value,p,NAN);
+            if(std::isfinite(v)){sample.values[i]=v;sample.mask|=1u<<i;}
+        }
+        afterActorPhysicsVolume(actorPhysicsContext,sample);
     }
 
     void ApplyStageDepth(void* manager, void* stack, void* trigger) {
@@ -1126,12 +1173,30 @@ private:
         }
         if (!active || !depthFields[0]) { depthStatus = "render_stack_dof_inactive"; return; }
         ApplyBokehBudget(il, stack);
+        // Only the current Stage output stack, after native volume blending.
+        if (spreadFactor != 1.f && depthFields[3]) {
+            void* spread{};
+            readField(depth,depthFields[3],&spread);
+            if (spread) {
+                const float radius=il.ReadValue<float>(il.classGetMethod(classOf(spread),"get_value",0),spread,NAN);
+                if (std::isfinite(radius) && radius>0.f)
+                    OverrideDepthValue(il,spread,radius*spreadFactor,true);
+            }
+        }
         void* focal = nullptr;
         readField(depth, depthFields[0], &focal);
         if (!focal) { depthStatus = "render_stack_focal_point_missing"; return; }
         if (!std::isfinite(depthDistance)) {
             auto* type = classOf(focal);
             const bool overridden = il.ReadBool(il.classGetMethod(type, "get_overrideState", 0), focal);
+            if (overridden && focusShift != 0.f) {
+                float source=il.ReadValue<float>(il.classGetMethod(type,"get_value",0),focal,NAN);
+                if (std::isfinite(source) && source>0.f) {
+                    depthStatus=OverrideDepthValue(il,focal,std::max(.051f,source+focusShift)) ?
+                        "render_stack_shifted_focus" : "render_stack_write_unconfirmed";
+                    return;
+                }
+            }
             depthStatus = overridden ? "render_stack_authored_focus" : "render_stack_missing_target";
             return;
         }
@@ -1390,6 +1455,22 @@ public:
         return true;
     }
 
+    bool ObserveActorPhysicsVolume(void (*callback)(void*,const ShotPhysicsSample&),void* context) {
+        if(!depthCamera || !bridge) return false;
+        auto& il=*bridge;
+        const auto assembly=GetModuleHandleW(L"GameAssembly.dll");
+        const auto field=assembly ? reinterpret_cast<void*(*)(void*,const char*)>(
+            GetProcAddress(assembly,"il2cpp_class_get_field_from_name")) : nullptr;
+        auto* cls=il.FindClass("ActorAnimation","ActorAnimationParameter");
+        if(!field || !cls) return false;
+        physicsVolumeType=il.typeGetObject(il.classGetType(cls));
+        physicsVolumeFields={field(cls,"weight"),field(cls,"swingPowerWeight")};
+        if(!physicsVolumeType || !physicsVolumeFields[0] || !physicsVolumeFields[1]) return false;
+        afterActorPhysicsVolume=callback;
+        actorPhysicsContext=context;
+        return true;
+    }
+
     bool ObserveStageVolume(void (*callback)(void*, uint32_t, void*), void* context) {
         if (!depthCamera) return false;
         beforeStageVolume = callback;
@@ -1397,7 +1478,9 @@ public:
         return true;
     }
 
-    void SetStageDepth(bool enabled, float distance = NAN) {
+    void SetStageDepth(bool enabled, float distance = NAN, float shift = 0.f, float spread = 1.f) {
+        focusShift=shift;
+        spreadFactor=spread;
         if (depthEnabled != enabled) depthStatus = "waiting_for_volume_blend";
         depthEnabled = enabled;
         depthDistance = distance;
@@ -1451,7 +1534,11 @@ public:
         depthCamera = nullptr;
         beforeStageVolume = nullptr;
         beforeStageVolumeContext = nullptr;
+        afterActorPhysicsVolume=nullptr;
+        actorPhysicsContext=nullptr;
         depthDistance = NAN;
+        spreadFactor=1.f;
+        focusShift=0.f;
         depthEnabled = true;
         if (!Recording()) observer.store(nullptr, std::memory_order_release);
     }

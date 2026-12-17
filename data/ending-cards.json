@@ -1,0 +1,1414 @@
+[
+  {
+    "id": "ending-01",
+    "category": "结局舞台",
+    "displayName": "结局 01",
+    "slots": 1,
+    "endingChoices": [
+      {
+        "version": "ending-001-hski-hski-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · Fighting My Way",
+        "artId": "env_3d_live_hski001-00-noon",
+        "timeline": "tln_live_hski-001-normal-001",
+        "duration": 82.66666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-hski-001_a"
+      },
+      {
+        "version": "ending-001-hski-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-hski-001_a"
+      },
+      {
+        "version": "ending-001-hski-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-hski-002_a"
+      },
+      {
+        "version": "ending-001-hski-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-hski-016_a"
+      },
+      {
+        "version": "ending-001-ttmr-ttmr-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · Luna say maybe",
+        "artId": "env_3d_live_ttmr001-00-noon",
+        "timeline": "tln_live_ttmr-001-normal-001",
+        "duration": 72.533,
+        "thumbnailAssetId": "img_general_live_music-char-ttmr-001_a"
+      },
+      {
+        "version": "ending-001-ttmr-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-001_a"
+      },
+      {
+        "version": "ending-001-ttmr-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-002_a"
+      },
+      {
+        "version": "ending-001-ttmr-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-016_a"
+      },
+      {
+        "version": "ending-001-fktn-fktn-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 世界第一可爱的我",
+        "artId": "env_3d_live_fktn001-00-noon",
+        "timeline": "tln_live_fktn-001-normal-001",
+        "duration": 80.86666666666666,
+        "thumbnailAssetId": "img_general_live_music-char-fktn-001_a"
+      },
+      {
+        "version": "ending-001-fktn-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-001_a"
+      },
+      {
+        "version": "ending-001-fktn-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-002_a"
+      },
+      {
+        "version": "ending-001-fktn-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-016_a-before"
+      },
+      {
+        "version": "ending-001-amao-amao-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · Fluorite",
+        "artId": "env_3d_live_amao001-00-noon",
+        "timeline": "tln_live_amao-001-normal-001",
+        "duration": 128.33333333333334,
+        "thumbnailAssetId": "img_general_live_music-char-amao-001_a"
+      },
+      {
+        "version": "ending-001-amao-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-amao-001_a"
+      },
+      {
+        "version": "ending-001-amao-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-amao-002_a"
+      },
+      {
+        "version": "ending-001-amao-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-amao-016_a-before"
+      },
+      {
+        "version": "ending-001-kllj-kllj-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 白线",
+        "artId": "env_3d_live_kllj001-00-noon",
+        "timeline": "tln_live_kllj-001-normal-001",
+        "duration": 80.93333435058594,
+        "thumbnailAssetId": "img_general_live_music-char-kllj-001_a"
+      },
+      {
+        "version": "ending-001-kllj-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-001_a"
+      },
+      {
+        "version": "ending-001-kllj-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-002_a"
+      },
+      {
+        "version": "ending-001-kllj-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-016_a"
+      },
+      {
+        "version": "ending-001-kcna-kcna-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · Wonder Scale",
+        "artId": "env_3d_live_kcna001-00-noon",
+        "timeline": "tln_live_kcna-001-normal-001",
+        "duration": 121.96666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-kcna-001_a"
+      },
+      {
+        "version": "ending-001-kcna-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-001_a"
+      },
+      {
+        "version": "ending-001-kcna-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-002_a"
+      },
+      {
+        "version": "ending-001-kcna-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-016_a"
+      },
+      {
+        "version": "ending-001-ssmk-ssmk-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · Tame-Lie-One-Step",
+        "artId": "env_3d_live_ssmk001-00-noon",
+        "timeline": "tln_live_ssmk-001-normal-001",
+        "duration": 92.76666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-ssmk-001_a"
+      },
+      {
+        "version": "ending-001-ssmk-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-001_a"
+      },
+      {
+        "version": "ending-001-ssmk-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-002_a"
+      },
+      {
+        "version": "ending-001-ssmk-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-016_a-before"
+      },
+      {
+        "version": "ending-001-shro-shro-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 光景",
+        "artId": "env_3d_live_shro001-00-noon",
+        "timeline": "tln_live_shro-001-normal-001",
+        "duration": 91.46666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-shro-001_a"
+      },
+      {
+        "version": "ending-001-shro-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-shro-001_a"
+      },
+      {
+        "version": "ending-001-shro-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-shro-002_a"
+      },
+      {
+        "version": "ending-001-shro-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-shro-016_a"
+      },
+      {
+        "version": "ending-001-hrnm-hrnm-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · clumsy trick",
+        "artId": "env_3d_live_hrnm001-00-noon",
+        "timeline": "tln_live_hrnm-001-normal-001",
+        "duration": 73.16666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-hrnm-001_a"
+      },
+      {
+        "version": "ending-001-hrnm-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-001_a"
+      },
+      {
+        "version": "ending-001-hrnm-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-002_a"
+      },
+      {
+        "version": "ending-001-hrnm-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-016_a"
+      },
+      {
+        "version": "ending-001-hume-hume-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · The Rolling Riceball",
+        "artId": "env_3d_live_hume001-00-noon",
+        "timeline": "tln_live_hume-001-normal-001",
+        "duration": 100.0,
+        "thumbnailAssetId": "img_general_live_music-char-hume-001_a"
+      },
+      {
+        "version": "ending-001-hume-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-hume-001_a"
+      },
+      {
+        "version": "ending-001-hume-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-hume-002_a"
+      },
+      {
+        "version": "ending-001-hume-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-hume-016_a-before"
+      },
+      {
+        "version": "ending-001-jsna-jsna-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 小小的野心",
+        "artId": "env_3d_live_jsna001-00-noon",
+        "timeline": "tln_live_jsna-001-normal-001",
+        "duration": 103.0,
+        "thumbnailAssetId": "img_general_live_music-char-jsna-001_a"
+      },
+      {
+        "version": "ending-001-jsna-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-001_a"
+      },
+      {
+        "version": "ending-001-jsna-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-002_a"
+      },
+      {
+        "version": "ending-001-jsna-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-016_a"
+      },
+      {
+        "version": "ending-001-hmsz-hmsz-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 月之龟",
+        "artId": "env_3d_live_hmsz001-00-noon",
+        "timeline": "tln_live_hmsz-001-normal-001",
+        "duration": 108.8,
+        "thumbnailAssetId": "img_general_live_music-char-hmsz-001_a"
+      },
+      {
+        "version": "ending-001-hmsz-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-001_a"
+      },
+      {
+        "version": "ending-001-hmsz-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-002_a"
+      },
+      {
+        "version": "ending-001-hmsz-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-016_a"
+      },
+      {
+        "version": "ending-001-hkne-hkne-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · メタモルフォーゼ",
+        "artId": "env_3d_live_hkne001-00-noon",
+        "timeline": "tln_live_hkne-001-normal-001",
+        "duration": 84.56666666666666,
+        "thumbnailAssetId": "img_general_live_music-char-hkne-001_a"
+      },
+      {
+        "version": "ending-001-hkne-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-hkne-001_a"
+      },
+      {
+        "version": "ending-001-atbm-atbm-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 用理论武装",
+        "artId": "env_3d_live_atbm001-00-noon",
+        "timeline": "tln_live_atbm-001-normal-001",
+        "duration": 89.13333333333334,
+        "thumbnailAssetId": "img_general_live_music-char-atbm-001_a"
+      },
+      {
+        "version": "ending-001-atbm-all-001",
+        "scene": "env_3d_live_courtyard-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_cmmn_all-001-normal-001",
+        "duration": 105.0,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-001_a"
+      },
+      {
+        "version": "ending-001-atbm-all-002",
+        "scene": "env_3d_live_audition-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · Campus mode!!",
+        "artId": "env_3d_live_all002-00-noon",
+        "timeline": "tln_live_cmmn_all-002-normal-001",
+        "duration": 99.83333333333333,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-002_a"
+      },
+      {
+        "version": "ending-001-atbm-all-016",
+        "scene": "env_3d_live_unit003-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 荆棘之路",
+        "artId": "env_3d_live_all016-00-noon",
+        "timeline": "tln_live_cmmn_all-016-normal-001",
+        "duration": 82.9,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-016_a"
+      }
+    ]
+  },
+  {
+    "id": "ending-02",
+    "category": "结局舞台",
+    "displayName": "结局 02",
+    "slots": 1,
+    "endingChoices": [
+      {
+        "version": "ending-002-hski-hski-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · Fighting My Way",
+        "artId": "env_3d_live_hski001-00-noon",
+        "timeline": "tln_live_hski-001-normal-002",
+        "duration": 80.41210770606995,
+        "thumbnailAssetId": "img_general_live_music-char-hski-001_b"
+      },
+      {
+        "version": "ending-002-hski-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hski_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-hski-001_b"
+      },
+      {
+        "version": "ending-002-ttmr-ttmr-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · Luna say maybe",
+        "artId": "env_3d_live_ttmr001-00-noon",
+        "timeline": "tln_live_ttmr-001-normal-002",
+        "duration": 70.1792902648449,
+        "thumbnailAssetId": "img_general_live_music-char-ttmr-001_b"
+      },
+      {
+        "version": "ending-002-ttmr-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ttmr_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-001_b"
+      },
+      {
+        "version": "ending-002-fktn-fktn-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 世界第一可爱的我",
+        "artId": "env_3d_live_fktn001-00-noon",
+        "timeline": "tln_live_fktn-001-normal-002",
+        "duration": 80.20000004768372,
+        "thumbnailAssetId": "img_general_live_music-char-fktn-001_b"
+      },
+      {
+        "version": "ending-002-fktn-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_fktn_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-001_b"
+      },
+      {
+        "version": "ending-002-amao-amao-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · Fluorite",
+        "artId": "env_3d_live_amao001-00-noon",
+        "timeline": "tln_live_amao-001-normal-002",
+        "duration": 126.90047609806061,
+        "thumbnailAssetId": "img_general_live_music-char-amao-001_b"
+      },
+      {
+        "version": "ending-002-amao-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_amao_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-amao-001_b"
+      },
+      {
+        "version": "ending-002-kllj-kllj-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 白线",
+        "artId": "env_3d_live_kllj001-00-noon",
+        "timeline": "tln_live_kllj-001-normal-002",
+        "duration": 78.80858159065247,
+        "thumbnailAssetId": "img_general_live_music-char-kllj-001_b"
+      },
+      {
+        "version": "ending-002-kllj-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kllj_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-001_b"
+      },
+      {
+        "version": "ending-002-kcna-kcna-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · Wonder Scale",
+        "artId": "env_3d_live_kcna001-00-noon",
+        "timeline": "tln_live_kcna-001-normal-002",
+        "duration": 119.87512803077698,
+        "thumbnailAssetId": "img_general_live_music-char-kcna-001_b"
+      },
+      {
+        "version": "ending-002-kcna-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kcna_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-001_b"
+      },
+      {
+        "version": "ending-002-ssmk-ssmk-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · Tame-Lie-One-Step",
+        "artId": "env_3d_live_ssmk001-00-noon",
+        "timeline": "tln_live_ssmk-001-normal-002",
+        "duration": 91.92479095607996,
+        "thumbnailAssetId": "img_general_live_music-char-ssmk-001_b"
+      },
+      {
+        "version": "ending-002-ssmk-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ssmk_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-001_b"
+      },
+      {
+        "version": "ending-002-shro-shro-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 光景",
+        "artId": "env_3d_live_shro001-00-noon",
+        "timeline": "tln_live_shro-001-normal-002",
+        "duration": 87.94971132278442,
+        "thumbnailAssetId": "img_general_live_music-char-shro-001_b"
+      },
+      {
+        "version": "ending-002-shro-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_shro_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-shro-001_b"
+      },
+      {
+        "version": "ending-002-hrnm-hrnm-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · clumsy trick",
+        "artId": "env_3d_live_hrnm001-00-noon",
+        "timeline": "tln_live_hrnm-001-normal-002",
+        "duration": 69.8945038318634,
+        "thumbnailAssetId": "img_general_live_music-char-hrnm-001_b"
+      },
+      {
+        "version": "ending-002-hrnm-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hrnm_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-001_b"
+      },
+      {
+        "version": "ending-002-hume-hume-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · The Rolling Riceball",
+        "artId": "env_3d_live_hume001-00-noon",
+        "timeline": "tln_live_hume-001-normal-002",
+        "duration": 98.5,
+        "thumbnailAssetId": "img_general_live_music-char-hume-001_b"
+      },
+      {
+        "version": "ending-002-hume-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hume_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-hume-001_b"
+      },
+      {
+        "version": "ending-002-jsna-jsna-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 小小的野心",
+        "artId": "env_3d_live_jsna001-00-noon",
+        "timeline": "tln_live_jsna-001-normal-002",
+        "duration": 100.0,
+        "thumbnailAssetId": "img_general_live_music-char-jsna-001_b"
+      },
+      {
+        "version": "ending-002-jsna-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_jsna_all-001-normal-002",
+        "duration": 102.4288,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-001_b"
+      },
+      {
+        "version": "ending-002-hmsz-hmsz-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 月之龟",
+        "artId": "env_3d_live_hmsz001-00-noon",
+        "timeline": "tln_live_hmsz-001-normal-002",
+        "duration": 108.76666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-hmsz-001_b"
+      },
+      {
+        "version": "ending-002-hmsz-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hmsz_all-001-normal-002",
+        "duration": 102.42879283428192,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-001_b"
+      },
+      {
+        "version": "ending-002-hkne-hkne-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · メタモルフォーゼ",
+        "artId": "env_3d_live_hkne001-00-noon",
+        "timeline": "tln_live_hkne-001-normal-002",
+        "duration": 84.53333333333333,
+        "thumbnailAssetId": "img_general_live_music-char-hkne-001_b"
+      },
+      {
+        "version": "ending-002-hkne-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hkne_all-001-normal-002",
+        "duration": 102.4288,
+        "thumbnailAssetId": "img_general_live_music-all-hkne-001_b"
+      },
+      {
+        "version": "ending-002-atbm-atbm-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 用理论武装",
+        "artId": "env_3d_live_atbm001-00-noon",
+        "timeline": "tln_live_atbm-001-normal-002",
+        "duration": 89.13333333333334,
+        "thumbnailAssetId": "img_general_live_music-char-atbm-001_b"
+      },
+      {
+        "version": "ending-002-atbm-all-001",
+        "scene": "env_3d_live_rooftop-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_atbm_all-001-normal-002",
+        "duration": 102.4288,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-001_b"
+      }
+    ]
+  },
+  {
+    "id": "ending-03",
+    "category": "结局舞台",
+    "displayName": "结局 03",
+    "slots": 1,
+    "endingChoices": [
+      {
+        "version": "ending-003-hski-hski-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · Fighting My Way",
+        "artId": "env_3d_live_hski001-00-noon",
+        "timeline": "tln_live_hski-001-normal-003",
+        "duration": 46.86666703224182,
+        "thumbnailAssetId": "img_general_live_music-char-hski-001_c"
+      },
+      {
+        "version": "ending-003-hski-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hski_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-hski-001_c"
+      },
+      {
+        "version": "ending-003-ttmr-ttmr-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · Luna say maybe",
+        "artId": "env_3d_live_ttmr001-00-noon",
+        "timeline": "tln_live_ttmr-001-normal-003",
+        "duration": 42.27689692378044,
+        "thumbnailAssetId": "img_general_live_music-char-ttmr-001_c"
+      },
+      {
+        "version": "ending-003-ttmr-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ttmr_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-001_c"
+      },
+      {
+        "version": "ending-003-fktn-fktn-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 世界第一可爱的我",
+        "artId": "env_3d_live_fktn001-00-noon",
+        "timeline": "tln_live_fktn-001-normal-003",
+        "duration": 53.6347496509552,
+        "thumbnailAssetId": "img_general_live_music-char-fktn-001_c"
+      },
+      {
+        "version": "ending-003-fktn-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_fktn_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-001_c"
+      },
+      {
+        "version": "ending-003-amao-amao-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · Fluorite",
+        "artId": "env_3d_live_amao001-00-noon",
+        "timeline": "tln_live_amao-001-normal-003",
+        "duration": 78.1541839838028,
+        "thumbnailAssetId": "img_general_live_music-char-amao-001_c"
+      },
+      {
+        "version": "ending-003-amao-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_amao_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-amao-001_c"
+      },
+      {
+        "version": "ending-003-kllj-kllj-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 白线",
+        "artId": "env_3d_live_kllj001-00-noon",
+        "timeline": "tln_live_kllj-001-normal-003",
+        "duration": 55.895102739334106,
+        "thumbnailAssetId": "img_general_live_music-char-kllj-001_c"
+      },
+      {
+        "version": "ending-003-kllj-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kllj_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-001_c"
+      },
+      {
+        "version": "ending-003-kcna-kcna-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · Wonder Scale",
+        "artId": "env_3d_live_kcna001-00-noon",
+        "timeline": "tln_live_kcna-001-normal-003",
+        "duration": 71.63805985450745,
+        "thumbnailAssetId": "img_general_live_music-char-kcna-001_c"
+      },
+      {
+        "version": "ending-003-kcna-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kcna_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-001_c"
+      },
+      {
+        "version": "ending-003-ssmk-ssmk-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · Tame-Lie-One-Step",
+        "artId": "env_3d_live_ssmk001-00-noon",
+        "timeline": "tln_live_ssmk-001-normal-003",
+        "duration": 59.454667665064335,
+        "thumbnailAssetId": "img_general_live_music-char-ssmk-001_c"
+      },
+      {
+        "version": "ending-003-ssmk-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ssmk_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-001_c"
+      },
+      {
+        "version": "ending-003-shro-shro-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 光景",
+        "artId": "env_3d_live_shro001-00-noon",
+        "timeline": "tln_live_shro-001-normal-003",
+        "duration": 57.88847780227661,
+        "thumbnailAssetId": "img_general_live_music-char-shro-001_c"
+      },
+      {
+        "version": "ending-003-shro-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_shro_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-shro-001_c"
+      },
+      {
+        "version": "ending-003-hrnm-hrnm-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · clumsy trick",
+        "artId": "env_3d_live_hrnm001-00-noon",
+        "timeline": "tln_live_hrnm-001-normal-003",
+        "duration": 47.892314195632935,
+        "thumbnailAssetId": "img_general_live_music-char-hrnm-001_c"
+      },
+      {
+        "version": "ending-003-hrnm-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hrnm_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-001_c"
+      },
+      {
+        "version": "ending-003-hume-hume-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · The Rolling Riceball",
+        "artId": "env_3d_live_hume001-00-noon",
+        "timeline": "tln_live_hume-001-normal-003",
+        "duration": 66.63333333333334,
+        "thumbnailAssetId": "img_general_live_music-char-hume-001_c"
+      },
+      {
+        "version": "ending-003-hume-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hume_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-hume-001_c"
+      },
+      {
+        "version": "ending-003-jsna-jsna-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 小小的野心",
+        "artId": "env_3d_live_jsna001-00-noon",
+        "timeline": "tln_live_jsna-001-normal-003",
+        "duration": 72.18333333333334,
+        "thumbnailAssetId": "img_general_live_music-char-jsna-001_c"
+      },
+      {
+        "version": "ending-003-jsna-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_jsna_all-001-normal-003",
+        "duration": 53.548,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-001_c"
+      },
+      {
+        "version": "ending-003-hmsz-hmsz-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 月之龟",
+        "artId": "env_3d_live_hmsz001-00-noon",
+        "timeline": "tln_live_hmsz-001-normal-003",
+        "duration": 77.35,
+        "thumbnailAssetId": "img_general_live_music-char-hmsz-001_c"
+      },
+      {
+        "version": "ending-003-hmsz-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hmsz_all-001-normal-003",
+        "duration": 53.54799830913544,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-001_c"
+      },
+      {
+        "version": "ending-003-hkne-hkne-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · メタモルフォーゼ",
+        "artId": "env_3d_live_hkne001-00-noon",
+        "timeline": "tln_live_hkne-001-normal-003",
+        "duration": 50.0,
+        "thumbnailAssetId": "img_general_live_music-char-hkne-001_c"
+      },
+      {
+        "version": "ending-003-hkne-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hkne_all-001-normal-003",
+        "duration": 53.548,
+        "thumbnailAssetId": "img_general_live_music-all-hkne-001_c"
+      },
+      {
+        "version": "ending-003-atbm-atbm-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 用理论武装",
+        "artId": "env_3d_live_atbm001-00-noon",
+        "timeline": "tln_live_atbm-001-normal-003",
+        "duration": 53.516666666666666,
+        "thumbnailAssetId": "img_general_live_music-char-atbm-001_c"
+      },
+      {
+        "version": "ending-003-atbm-all-001",
+        "scene": "env_3d_live_schoolgarden-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_atbm_all-001-normal-003",
+        "duration": 53.548,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-001_c"
+      }
+    ]
+  },
+  {
+    "id": "ending-04",
+    "category": "结局舞台",
+    "displayName": "结局 04",
+    "slots": 1,
+    "endingChoices": [
+      {
+        "version": "ending-004-hski-hski-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · Fighting My Way",
+        "artId": "env_3d_live_hski001-00-noon",
+        "timeline": "tln_live_hski-001-normal-004",
+        "duration": 25.613813042640686,
+        "thumbnailAssetId": "img_general_live_music-char-hski-001_d"
+      },
+      {
+        "version": "ending-004-hski-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hski",
+        "label": "花海咲季 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hski_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-hski-001_d"
+      },
+      {
+        "version": "ending-004-ttmr-ttmr-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · Luna say maybe",
+        "artId": "env_3d_live_ttmr001-00-noon",
+        "timeline": "tln_live_ttmr-001-normal-004",
+        "duration": 41.11012601852417,
+        "thumbnailAssetId": "img_general_live_music-char-ttmr-001_d"
+      },
+      {
+        "version": "ending-004-ttmr-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "ttmr",
+        "label": "月村手毬 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ttmr_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-ttmr-001_d"
+      },
+      {
+        "version": "ending-004-fktn-fktn-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 世界第一可爱的我",
+        "artId": "env_3d_live_fktn001-00-noon",
+        "timeline": "tln_live_fktn-001-normal-004",
+        "duration": 38.82404297590256,
+        "thumbnailAssetId": "img_general_live_music-char-fktn-001_d"
+      },
+      {
+        "version": "ending-004-fktn-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "fktn",
+        "label": "藤田琴音 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_fktn_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-fktn-001_d"
+      },
+      {
+        "version": "ending-004-amao-amao-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · Fluorite",
+        "artId": "env_3d_live_amao001-00-noon",
+        "timeline": "tln_live_amao-001-normal-004",
+        "duration": 47.36699828505516,
+        "thumbnailAssetId": "img_general_live_music-char-amao-001_d"
+      },
+      {
+        "version": "ending-004-amao-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "amao",
+        "label": "有村麻央 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_amao_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-amao-001_d"
+      },
+      {
+        "version": "ending-004-kllj-kllj-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 白线",
+        "artId": "env_3d_live_kllj001-00-noon",
+        "timeline": "tln_live_kllj-001-normal-004",
+        "duration": 35.93333327770233,
+        "thumbnailAssetId": "img_general_live_music-char-kllj-001_d"
+      },
+      {
+        "version": "ending-004-kllj-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "kllj",
+        "label": "葛城莉莉娅 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kllj_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-kllj-001_d"
+      },
+      {
+        "version": "ending-004-kcna-kcna-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · Wonder Scale",
+        "artId": "env_3d_live_kcna001-00-noon",
+        "timeline": "tln_live_kcna-001-normal-004",
+        "duration": 49.118792712688446,
+        "thumbnailAssetId": "img_general_live_music-char-kcna-001_d"
+      },
+      {
+        "version": "ending-004-kcna-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "kcna",
+        "label": "仓本千奈 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_kcna_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-kcna-001_d"
+      },
+      {
+        "version": "ending-004-ssmk-ssmk-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · Tame-Lie-One-Step",
+        "artId": "env_3d_live_ssmk001-00-noon",
+        "timeline": "tln_live_ssmk-001-normal-004",
+        "duration": 46.062291860580444,
+        "thumbnailAssetId": "img_general_live_music-char-ssmk-001_d"
+      },
+      {
+        "version": "ending-004-ssmk-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "ssmk",
+        "label": "紫云清夏 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_ssmk_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-ssmk-001_d"
+      },
+      {
+        "version": "ending-004-shro-shro-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 光景",
+        "artId": "env_3d_live_shro001-00-noon",
+        "timeline": "tln_live_shro-001-normal-004",
+        "duration": 41.06201934814453,
+        "thumbnailAssetId": "img_general_live_music-char-shro-001_d"
+      },
+      {
+        "version": "ending-004-shro-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "shro",
+        "label": "筱泽广 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_shro_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-shro-001_d"
+      },
+      {
+        "version": "ending-004-hrnm-hrnm-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · clumsy trick",
+        "artId": "env_3d_live_hrnm001-00-noon",
+        "timeline": "tln_live_hrnm-001-normal-004",
+        "duration": 39.171084105968475,
+        "thumbnailAssetId": "img_general_live_music-char-hrnm-001_d"
+      },
+      {
+        "version": "ending-004-hrnm-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hrnm",
+        "label": "姬崎莉波 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hrnm_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-hrnm-001_d"
+      },
+      {
+        "version": "ending-004-hume-hume-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · The Rolling Riceball",
+        "artId": "env_3d_live_hume001-00-noon",
+        "timeline": "tln_live_hume-001-normal-004",
+        "duration": 44.99864426255226,
+        "thumbnailAssetId": "img_general_live_music-char-hume-001_d"
+      },
+      {
+        "version": "ending-004-hume-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hume",
+        "label": "花海佑芽 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hume_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-hume-001_d"
+      },
+      {
+        "version": "ending-004-jsna-jsna-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 小小的野心",
+        "artId": "env_3d_live_jsna001-00-noon",
+        "timeline": "tln_live_jsna-001-normal-004",
+        "duration": 72.18333,
+        "thumbnailAssetId": "img_general_live_music-char-jsna-001_d"
+      },
+      {
+        "version": "ending-004-jsna-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "jsna",
+        "label": "十王星南 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_jsna_all-001-normal-004",
+        "duration": 32.28771,
+        "thumbnailAssetId": "img_general_live_music-all-jsna-001_d"
+      },
+      {
+        "version": "ending-004-hmsz-hmsz-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 月之龟",
+        "artId": "env_3d_live_hmsz001-00-noon",
+        "timeline": "tln_live_hmsz-001-normal-004",
+        "duration": 48.86666666666667,
+        "thumbnailAssetId": "img_general_live_music-char-hmsz-001_d"
+      },
+      {
+        "version": "ending-004-hmsz-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hmsz",
+        "label": "秦谷美铃 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hmsz_all-001-normal-004",
+        "duration": 32.287708044052124,
+        "thumbnailAssetId": "img_general_live_music-all-hmsz-001_d"
+      },
+      {
+        "version": "ending-004-hkne-hkne-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · メタモルフォーゼ",
+        "artId": "env_3d_live_hkne001-00-noon",
+        "timeline": "tln_live_hkne-001-normal-004",
+        "duration": 52.63333333333333,
+        "thumbnailAssetId": "img_general_live_music-char-hkne-001_d"
+      },
+      {
+        "version": "ending-004-hkne-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "hkne",
+        "label": "冰渡香名江 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_hkne_all-001-normal-004",
+        "duration": 32.28771,
+        "thumbnailAssetId": "img_general_live_music-all-hkne-001_d"
+      },
+      {
+        "version": "ending-004-atbm-atbm-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 用理论武装",
+        "artId": "env_3d_live_atbm001-00-noon",
+        "timeline": "tln_live_atbm-001-normal-004",
+        "duration": 53.516666666666666,
+        "thumbnailAssetId": "img_general_live_music-char-atbm-001_d"
+      },
+      {
+        "version": "ending-004-atbm-all-001",
+        "scene": "env_3d_lesson_danceroom-00-00-noon",
+        "actor": "atbm",
+        "label": "雨夜燕 · 初",
+        "artId": "env_3d_live_all001-00-noon",
+        "timeline": "tln_live_atbm_all-001-normal-004",
+        "duration": 32.28771,
+        "thumbnailAssetId": "img_general_live_music-all-atbm-001_d"
+      }
+    ]
+  }
+]

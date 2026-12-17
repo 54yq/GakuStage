@@ -6,7 +6,8 @@
 namespace GakuStage {
 class PhotographyLighting {
     struct Tint { float r,g,b,a; };
-    struct Grade { void* handle; Tint original; };
+    struct Grade { void* handle; Tint original; int property; };
+    static constexpr const char* gradeNames[]{"_StageGrade","_BaseColor","_Color"};
     std::vector<Grade> grades;
     struct Overlay {void* ref; float cutoff;};
     std::vector<Overlay> overlays;
@@ -48,7 +49,7 @@ public:
     }
 
 private:
-    void BindMeniMaterials(UnityIl2CppBridge& il, int scene) {
+    void BindExternalMaterials(UnityIl2CppBridge& il, int scene, bool meni) {
         auto* material = il.FindClass("UnityEngine", "Material");
         auto* texture = il.FindClass("UnityEngine", "Texture2D");
         if (!material || !texture || !il.mObjectGetName) return;
@@ -82,7 +83,7 @@ private:
                 auto* shader = il.Invoke(getShader, value);
                 if (!shader) continue;
                 const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, shader));
-                if(name==L"GakuMotion/ExternalStageGroundOverlay" && cutoffGetter && cutoffSetter &&
+                if(meni && name==L"GakuMotion/ExternalStageGroundOverlay" && cutoffGetter && cutoffSetter &&
                     LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName,value))==L"material_08"){
                     void* key[]{il.stringNew("_Cutoff")};
                     float cutoff=il.ReadValue<float>(cutoffGetter,value,NAN,key);
@@ -90,14 +91,16 @@ private:
                 }
                 const size_t property = name == L"GakuMotion/ExternalStageStatic" ? 0 :
                                         name == L"GakuMotion/ExternalStageAdditive" ? 1 : 2;
-                if (property == 2 || !textureNames[property] || !neutralTextures[property]) continue;
                 if (getColor && has && setColor) {
-                    void* key[]{il.stringNew("_StageGrade")};
-                    if (key[0] && il.ReadValue<bool>(has, value, false, key)) {
-                        auto tint = il.ReadValue<Tint>(getColor, value, Tint{}, key);
-                        if (tint.a > 0) if (auto* ref = il.gcNew(value, false)) grades.push_back({ref, tint});
+                    for(int channel=0;channel<(meni?1:3);++channel){
+                        void* key[]{il.stringNew(gradeNames[channel])};
+                        if(!key[0] || !il.ReadValue<bool>(has,value,false,key)) continue;
+                        auto tint=il.ReadValue<Tint>(getColor,value,Tint{},key);
+                        if(tint.a>0) if(auto* ref=il.gcNew(value,false)) grades.push_back({ref,tint,channel});
+                        break;
                     }
                 }
+                if (!meni || property == 2 || !textureNames[property] || !neutralTextures[property]) continue;
                 void* args[]{il.gcTarget(textureNames[property])};
                 auto* original = il.Invoke(getTexture, value, args);
                 auto* originalHandle = original ? il.gcNew(original, false) : nullptr;
@@ -125,15 +128,19 @@ public:
     size_t GradeCount() const { return grades.size(); }
     void ApplyGrade(UnityIl2CppBridge& il, int rgb, int strength) {
         if (grades.empty() || (appliedColor == rgb && appliedStrength == strength)) return;
-        void* key = il.stringNew("_StageGrade");
-        if (!key) return;
+        if(rgb<0 && appliedColor<0) return;
+        void* keys[]{il.stringNew(gradeNames[0]),il.stringNew(gradeNames[1]),il.stringNew(gradeNames[2])};
+        if(!keys[0] || !keys[1] || !keys[2]) return;
         for (const auto& entry : grades) {
             auto* mat = il.gcTarget(entry.handle);
             if (!mat) continue;
             Tint tint = entry.original;
-            if (rgb >= 0) tint = {((rgb >> 16)&255)/255.f, ((rgb >> 8)&255)/255.f, (rgb&255)/255.f,
+            if(rgb>=0 && entry.property){
+                auto factor=[&](int shift){return std::max(0.f,std::lerp(1.f,((rgb>>shift)&255)/255.f,strength*.01f));};
+                tint.r*=factor(16); tint.g*=factor(8); tint.b*=factor(0);
+            } else if (rgb >= 0) tint = {((rgb >> 16)&255)/255.f, ((rgb >> 8)&255)/255.f, (rgb&255)/255.f,
                 rgb == 0xffffff ? 0.f : std::clamp(tint.a * strength * .02f, 0.f, 1.f)};
-            void* args[]{key, &tint};
+            void* args[]{keys[entry.property], &tint};
             il.InvokeSetter(setColor, mat, args);
         }
         appliedColor = rgb;
@@ -185,7 +192,7 @@ public:
     enum class Scope { Imported, OriginalEnvironment, OriginalActors };
 
     bool Bind(UnityIl2CppBridge& il, int scene, bool meni, GakuLogService* log,
-              Scope scope = Scope::Imported, int additionalScene = 0) {
+              Scope scope = Scope::Imported, int additionalScene = 0, bool external = false) {
         Reset(il);
         auto* behaviour = il.FindClass("UnityEngine", "Behaviour");
         if (!behaviour) return false;
@@ -219,7 +226,7 @@ public:
                     entries.push_back({handle, il.ReadBool(getEnabled, component)});
             }, additionalScene);
         }
-        if (meni) BindMeniMaterials(il, scene);
+        if (meni || external) BindExternalMaterials(il, scene, meni);
         if (log && log->write) {
             const auto message = "[GakuStage] Photography lighting scan: scene=" + std::to_string(scene) +
                 (scope == Scope::OriginalActors ? " source=original-actors" :

@@ -16,15 +16,29 @@ def main():
     if len(replacements) != len(args.asset):
         parser.error("asset filenames must be unique")
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
+    from stage_ffmpeg import ffmpeg_files
+    replacements.update(ffmpeg_files())
+    from stage_audio_payload import audio_files
+    replacements.update(audio_files())
     from stage_ui_resources import panel_files
     locations = {"GakuStage.Assets/": "GakuStage/Assets/",
                  "GakuStage.ExternalStage/": "GakuStage/ExternalStage/",
                  "GakuStage.UI/": "GakuStage/UI/"}
-    with ZipFile(args.previous) as previous, ZipFile(args.output, "w", ZIP_DEFLATED, compresslevel=4) as out:
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=args.output.parent) as temp:
+        partial = Path(temp) / args.output.name
+        assemble(args, replacements, index, panel_files, locations, partial)
+        from cri_marker_audit import check_package
+        check_package(partial)
+        partial.replace(args.output)
+
+
+def assemble(args, replacements, index, panel_files, locations, partial):
+    with ZipFile(args.previous) as previous, ZipFile(partial, "w", ZIP_DEFLATED, compresslevel=4) as out:
         for name in previous.namelist():
             target = name if name.startswith("GakuStage/") else next(
                 (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
-            if (not target or target in replacements
+            if (not target or target in replacements or target.startswith("GakuStage/Tools/FFmpeg/")
                     or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
                     or "/Generated/" in target
                     or (target.startswith("GakuStage/ExternalStage/") and target not in {
@@ -44,7 +58,7 @@ def main():
         for path in sorted(panel_files(args.ui)):
             if path.is_file():
                 out.write(path, "GakuStage/UI/" + path.relative_to(args.ui).as_posix())
-    with ZipFile(args.output) as out:
+    with ZipFile(partial) as out:
         if bad := out.testzip():
             raise ValueError(f"Archive integrity check failed: {bad}")
 

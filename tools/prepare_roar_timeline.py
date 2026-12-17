@@ -4,6 +4,7 @@ import hashlib
 import sys
 import json
 import math
+import warnings
 import struct
 import zlib
 import wave
@@ -13,6 +14,7 @@ import shutil
 import UnityPy
 
 from prepared_bundle_source import bundle_input
+from cri_marker_audit import native_cuts, verify_cuts
 from restore_old_stage_originals import stage_bundle_input
 from UnityPy.enums import ClassIDType
 
@@ -369,6 +371,23 @@ def cri_tracks(inventory, director_name="Other"):
     return branches
 
 
+def cri_cut_times(markers):
+    """Accept either spelling on CRI tracks. Rev103 Roar's class was already Sync."""
+    cuts = set()
+    for marker in markers:
+        kind = marker["type"]
+        if kind not in ("CampusCriVideoSyncMarker", "CampusCriVideoResetMarker"):
+            if kind.startswith("CampusCriVideo") and kind.endswith("Marker"):
+                warnings.warn(f"Unrecognized CRI marker type: {kind}", RuntimeWarning)
+            continue
+        time = marker.get("time")
+        if type(time) not in (int, float) or not math.isfinite(time):
+            warnings.warn(f"Invalid CRI marker time: {marker}", RuntimeWarning)
+            continue
+        cuts.add(time)
+    return sorted(cuts)
+
+
 def authored_cri_targets(env, inventory, director_name="Other"):
     branches = cri_tracks(inventory, director_name)
     if not branches:
@@ -417,8 +436,7 @@ def authored_cri_targets(env, inventory, director_name="Other"):
                                 player.read().m_GameObject.read().m_Component
                                 if entry.component.type.name in ("Transform", "RectTransform"))),
                             "branch": branch, "trackId": track["pathId"],
-                            "markers": [m["time"] for m in track["markers"]
-                                        if m["type"] == "CampusCriVideoSyncMarker"],
+                            "markers": cri_cut_times(track["markers"]),
                             "clips": [{key: cue[key] for key in ("start", "duration", "clipIn", "timeScale")}
                                       for cue in track["clips"]]})
     return records, {branch: ["GroupTrack", "AnimationTrack", "ActivationTrack", "CampusCriVideoPlayerTrack"]
@@ -564,6 +582,9 @@ def authored_actor_props(timeline, dependencies, inventory, actor_tracks):
                 for constraint in authored.get("propConstraints", []):
                     animation = authored["baseAnimation"]
                     paths = [b for b in animation["bindings"] if b["name"] == constraint["prop"]]
+                    if not paths and "-normal-" in motion_bundle and constraint["prop"] == "Prop_Microphone":
+                        # These ending motions contain a constraint without a matching animation binding.
+                        continue
                     if len(paths) != 1:
                         raise ValueError(f"No unique path for {constraint['prop']}")
                     path = paths[0]["path"]
@@ -712,7 +733,7 @@ def titan_child_names(environment):
 
 def all_director_tracks(environment):
     return {obj.read().m_GameObject.read().m_Name: (bool(obj.read().m_Enabled), track_inventory(obj.read()))
-            for obj in environment.objects if obj.type.name == "PlayableDirector"}
+            for obj in environment.objects if obj.type.name == "PlayableDirector" and obj.read().m_PlayableAsset.m_PathID}
 
 
 def track_controls(source, packaged, profile, equipment):
@@ -816,6 +837,7 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
             return default
 
     env = UnityPy.load(bundle_input(timeline, game_cache))
+    original_cuts = native_cuts(env) if performance else {}
     master = read_master(env)
     inventory = inspect_master(master, include_clip_details=performance)
     master_tracks = track_inventory(master, include_clip_details=performance)
@@ -846,6 +868,8 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
     if screen_sources and not background_canvas:
         unavailable["backgroundCanvas"] = "CRI players use multiple native canvases"
         screen_sources, video_branches = [], {}
+    if performance:
+        verify_cuts(original_cuts, {"nativeScreenSources": screen_sources}, timeline["id"])
     background_frame = {row["movieName"]: row["canvasFrame"] for row in screen_sources}
     mixed_branches = {**mixed["branches"], **video_branches}
     if audio_source:
@@ -1114,7 +1138,7 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
                                              for clip in row["clips"]]} for row in actor_props],
             "actorSweat": actor_sweat,
             "actorRigMotionBundles": [model_rig_bundle_name(name) for name in spec["actorRigMotionBundles"]],
-            "actorLayout": actor_layout(assets, spec["layoutSource"], spec["actorTracks"]),
+            "actorLayout": actor_layout(assets, spec["layoutSource"], spec["actorTracks"]) if spec["layoutSource"] else [],
             "blackSceneSky": spec.get("blackSceneSky", False),
             "cameraRenderShadows": spec["cameraRenderShadows"],
             "nativeScreenSources": screen_sources,
@@ -1144,7 +1168,12 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
                 }
                 for row in tongue_overrides
             ]
-        (output / (profile["stage"] + ".performance.json")).write_text(json.dumps(profile, separators=(",", ":")), encoding="utf-8")
+        from live_warmup import bake as bake_warmup
+        bake_warmup(profile, scene)
+        payload = json.dumps(profile, separators=(",", ":"))
+        count = verify_cuts(original_cuts, json.loads(payload), timeline["id"])
+        print(f"Verified native CRI: {timeline['id']} videos={len(original_cuts)} markers={count}")
+        (output / (profile["stage"] + ".performance.json")).write_text(payload, encoding="utf-8")
         catalog = track_controls(source_track_graph, all_director_tracks(collection), profile,
                                  audit_report["equipmentBindings"])
         (output.parent / (profile["stage"] + ".tracks.json")).write_text(

@@ -27,7 +27,7 @@ def render_bgm(files, live, destination, duration, vocal=None):
                  and obj.read().m_GameObject.read().m_Name == "Audio")
     tracks = track_inventory(director)
     clips = [clip for track in tracks if track["name"] == "BGM" and not track["muted"]
-             for clip in track["clips"]]
+             for clip in track["clips"] if clip["duration"] > 1e-300]
     if len(clips) != 1:
         raise ValueError("Only one unmuted native BGM clip can be rendered directly")
     clip = clips[0]
@@ -55,7 +55,11 @@ def render_bgm(files, live, destination, duration, vocal=None):
     matches = []
     if vocal:
         prefix = "sud_music_live_" + live.removeprefix("tln_live_") + "-"
-        if not vocal["id"].startswith(prefix) or not vocal["id"].endswith("_true-001"):
+        suffix = "_true-001"
+        if live.startswith("tln_live_cmmn_all-") and live.endswith("-normal-001"):
+            prefix = "sud_music_live_" + live[len("tln_live_cmmn_"):-len("-normal-001")] + "-"
+            suffix = "_normal-001"
+        if not vocal["id"].startswith(prefix) or not vocal["id"].endswith(suffix):
             raise ValueError("Vocal bundle is not a version of this native Live")
         clips = [obj for obj in UnityPy.load(vocal["data"]).objects if obj.type.name == "AudioClip"]
         if len(clips) != 1:
@@ -83,6 +87,14 @@ def render_bgm(files, live, destination, duration, vocal=None):
     if len(matches) != 1:
         raise ValueError(f"Cannot resolve unique native BGM at {cab}/{reference['m_PathID']}")
     resource_id, sound = matches[0]
+    rendered = bake_window(sound, clip, destination, duration, volume)
+    return {"resource": resource_id, "cab": cab, "pathId": reference["m_PathID"],
+            "start": clip["start"], "clipIn": clip["clipIn"], "duration": clip["duration"],
+            "renderedSeconds": rendered, "volume": volume,
+            "unmixedAudioTracks": additional_tracks, "unboundVoicePlaceholders": unbound_voice}
+
+
+def bake_window(sound, clip, destination, duration, volume):
     sample, = sound.samples.values()
     with wave.open(io.BytesIO(sample), "rb") as source:
         rate = source.getframerate()
@@ -110,7 +122,4 @@ def render_bgm(files, live, destination, duration, vocal=None):
             output.writeframesraw(silence * start)
             output.writeframesraw(pcm)
             output.writeframesraw(silence * (total - start - frames))
-    return {"resource": resource_id, "cab": cab, "pathId": reference["m_PathID"],
-            "start": clip["start"], "clipIn": clip["clipIn"], "duration": clip["duration"],
-            "renderedSeconds": frames / rate, "volume": volume,
-            "unmixedAudioTracks": additional_tracks, "unboundVoicePlaceholders": unbound_voice}
+    return frames / rate

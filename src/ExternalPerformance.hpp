@@ -173,7 +173,7 @@ struct Show {
         bound=savedBound;hidden=savedHidden;
     }
     bool changed{}, seek{}, ground{}, first=true,second=true,props=true;
-    int ambient=100, gain=75, contacts{}, lit{}, hidden{}, bound{}, propCount{};
+    int gain=75, contacts{}, lit{}, hidden{}, bound{}, propCount{};
     std::string issue;
     float height{};
     struct Bone {void* handle{}; Quaternion saved;};
@@ -604,7 +604,10 @@ struct Show {
     std::vector<Light> lights;
     std::vector<Angle> angles;
     struct Lighting {
-        bool fixed{};
+        bool fixed{}, grade{}, follow=true;
+        int color=0xe0b8d6, strength=100, ambient=100;
+        int GradeStrength() const {return grade?strength:0;}
+        int FollowStrength() const {return follow && !fixed?ambient:0;}
         struct Lamp {int rgb=0xffffff, power=100, x=0,y=0;};
         std::array<Lamp,3> lamps{};
         std::vector<AmbientKey> keys{std::begin(meniAmbient),std::end(meniAmbient)};
@@ -614,6 +617,12 @@ struct Show {
             if(!colors || !colors->IsArray() || colors->Size()!=3 || !frames || !frames->IsArray() ||
                 !frames->Size() || frames->Size()>256) return false;
             Lighting next;
+            next.grade=data.BoolPath("grade",false);
+            next.follow=data.BoolPath("follow",true);
+            next.color=data.IntPath("color",0xe0b8d6);
+            next.strength=data.IntPath("strength",100);
+            next.ambient=data.IntPath("ambient",100);
+            if(next.color<0 || next.color>0xffffff || next.strength<0 || next.strength>200 || next.ambient<0 || next.ambient>200) return false;
             next.fixed=data.BoolPath("fixed",false);
             for(int i=0;i<3;++i){
                 auto& item=colors->arrayItems[i];
@@ -643,7 +652,8 @@ struct Show {
                 if(result.back()!='[')result+=',';
                 result+=R"({"frame":)"+n(k.frame)+R"(,"r":)"+n(k.rgb[0])+R"(,"g":)"+n(k.rgb[1])+R"(,"b":)"+n(k.rgb[2])+"}";
             }
-            return result+"]}";
+            return result+R"(],"grade":)"+(grade?"true":"false")+R"(,"follow":)"+(follow?"true":"false")+
+                R"(,"color":)"+n(color)+R"(,"strength":)"+n(strength)+R"(,"ambient":)"+n(ambient)+"}";
         }
     } lighting;
     bool restoreAngles{};
@@ -883,7 +893,7 @@ struct Show {
         SetDuration(duration);
         ResetTimeline();
         ResetLighting();
-        ambient=100; first=second=props=true;ground=false;
+        first=second=props=true;ground=false;
     }
     float RequiredSeconds() const {
         int last=0;
@@ -1235,7 +1245,7 @@ struct Show {
         if(!meni) ApplyGeneral(il,seconds);
         if(meni){
             Props(il,seconds*30.f,props && !follow);
-            LightFrame(il,seconds*30.f,color,strength,ambient,lighting.fixed);
+            LightFrame(il,seconds*30.f,color,strength,lighting.FollowStrength(),lighting.fixed);
             costumeShadow.Apply(il,suppressCostumeShadow && tracks && !follow && bound && issue.empty());
             Shadows(il,shadows,size);
         }
@@ -1254,9 +1264,9 @@ struct Show {
             hidden+=int(hide);
         }
         Props(il,seconds*30.f,props);
-        if(lighting.fixed || lit || restoreAngles || lighting.keys.size()>1 ||
+        if(lighting.fixed || lit || restoreAngles || lighting.GradeStrength() || lighting.keys.size()>1 ||
            lighting.keys.front().rgb!=std::array<float,3>{1,1,1})
-            LightFrame(il,seconds*30.f,0,0,ambient,lighting.fixed);
+            LightFrame(il,seconds*30.f,lighting.color,lighting.GradeStrength(),lighting.FollowStrength(),lighting.fixed);
     }
     std::string Status(bool shadows,float size) const {
         auto num=[](auto n){return std::to_string(n);};
@@ -1308,7 +1318,7 @@ struct Show {
             ",\"audio\":"+json(tracks?tracks->audioFile:"")+",\"actors\":"+num(actors.size())+
             ",\"bound\":"+num(bound)+",\"cameraActive\":"+num(view.camera!=nullptr)+",\"audioReady\":"+num(audio.Ready())+
             ",\"directors\":"+num(directors.size())+",\"issue\":"+json(issue)+",\"height\":"+num(height)+
-            ",\"gain\":"+num(gain)+",\"ambient\":"+num(ambient)+",\"lit\":"+num(lit)+",\"ground\":"+num(ground)+
+            ",\"gain\":"+num(gain)+",\"ambient\":"+num(lighting.ambient)+",\"lit\":"+num(lit)+",\"ground\":"+num(ground)+
             ",\"shadows\":"+num(shadows)+",\"size\":"+num(size)+",\"contacts\":"+num(contacts)+
             ",\"first\":"+num(first)+",\"second\":"+num(second)+",\"props\":"+num(props)+
             ",\"hidden\":"+num(hidden)+",\"propCount\":"+num(propCount)+"}";

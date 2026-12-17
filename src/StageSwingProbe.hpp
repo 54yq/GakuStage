@@ -16,13 +16,13 @@ class StageSwingProbe {
         RotationValue rotation{};
         bool seek{};
         float dt{};
-        std::array<RotationValue, 2> beforeTimeline{}, afterTimeline{}, beforeReset{}, afterReset{};
+        std::array<RotationValue, 8> beforeTimeline{}, afterTimeline{}, beforeReset{}, afterReset{};
     };
     void *frameCount{}, *getChild{}, *getBone{}, *getAnimatorType{}, *getTransform{};
     void *rootPosition{}, *rootRotation{}, *localPosition{}, *localRotation{}, *gravityGetter{};
     void *animatorHandle{};
-    std::array<void*, 4> targets{};
-    std::array<std::string, 2> sampledNames{};
+    std::array<void*, 10> targets{};
+    std::array<std::string, 8> sampledNames{};
     bool recording{};
     std::vector<RootSample> poseRows;
     const char* status = "idle";
@@ -33,7 +33,7 @@ class StageSwingProbe {
     ULONGLONG deadline{};
     RootSample previous{};
 
-    static constexpr std::array<const char*, 2> names{"LeftHair1_S", "LeftFrontJacket1_S"};
+    static constexpr std::array<const char*, 8> names{"LeftHair1_S","LeftFrontJacket1_S","LeftBackSideHair2_S","CenterBackHair1_S","LeftHipRibbon1_S","LeftHipRibbon2_S","LeftBackSideSkirtA7_S","LeftBackSideSkirtA8_S"};
     static constexpr float invalid = std::numeric_limits<float>::quiet_NaN();
     Position unityGravity{invalid,invalid,invalid};
 
@@ -46,7 +46,7 @@ class StageSwingProbe {
     }
     static std::string Text(const char* str) { return ExternalPackages::JsonString(str); }
 
-    void ReadBoneRotations(UnityIl2CppBridge& il, std::array<RotationValue, 2>& rotations) {
+    void ReadBoneRotations(UnityIl2CppBridge& il, std::array<RotationValue, 8>& rotations) {
         for (size_t i = 0; i < rotations.size(); ++i) {
             auto* transform = targets[i+2] ? il.gcTarget(targets[i+2]) : nullptr;
             rotations[i] = transform ? il.ReadValue<RotationValue>(localRotation, transform)
@@ -121,7 +121,7 @@ class StageSwingProbe {
             }
             if ((!targets[2] || !targets[3]) && skirtCount) {
                 for (size_t i = 0; i < skirtCount; ++i) {
-                    if (targets[i+2]) il.gcFree(targets[i+2]);
+                    if (targets[i+2]) continue;
                     targets[i+2] = std::exchange(skirtTargets[i], nullptr);
                     sampledNames[i] = std::move(skirtNames[i]);
                 }
@@ -131,7 +131,7 @@ class StageSwingProbe {
         }
         unityGravity = il.ReadValue<Position>(gravityGetter, nullptr, {invalid,invalid,invalid});
         status = "target_bones_unavailable";
-        return targets[0] && targets[1] && (targets[2] || targets[3]);
+        return targets[0] && targets[1] && std::any_of(targets.begin()+2,targets.end(),[](void* p){return p!=nullptr;});
     }
 
 public:

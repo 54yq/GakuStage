@@ -165,6 +165,9 @@ public:
     }
 
     const NativeBackgroundMovies& Movies() const { return movies; }
+    void PrimeLayout(UnityIl2CppBridge& il,double target) {
+        if (managedClock) movies.PrimeLayout(il,target);
+    }
     NativeBackgroundMovies::Preparation PrepareMovies(UnityIl2CppBridge& il) {
         return managedClock ? movies.PrepareAll(il) : NativeBackgroundMovies::Preparation::Ready;
     }
@@ -191,7 +194,7 @@ public:
             status = "disabled";
             return;
         }
-        if (!std::any_of(cues.begin(), cues.end(), [seconds](const Cue& cue) {
+        if (!(managedClock && movies.Staging()) && !std::any_of(cues.begin(), cues.end(), [seconds](const Cue& cue) {
             return cue.start <= seconds && seconds < cue.end;
         })) {
             viewport.fill(-1.f);

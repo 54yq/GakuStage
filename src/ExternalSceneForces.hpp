@@ -58,6 +58,7 @@ struct EnvironmentalChannels {
 
 class SceneForces {
     friend struct LiveWind;
+    friend struct NativeWindRouteTest;
     using IL=UnityIl2CppBridge;
     using Sample=EnvironmentalChannels::Sample;
     using Data=std::array<unsigned char,512>;

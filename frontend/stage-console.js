@@ -1,3 +1,6 @@
+import { initPhoto } from './stage-photo.js'
+import { place } from './ending-songs.js'
+import { identity, endingActor, matchEndingSinger } from './ending-session.js'
 import { initSubtitleStyle } from './subtitle-style.js'
 import { createTrackInspector } from "./track-inspector.js"
 import { I } from './icons.js'
@@ -155,7 +158,8 @@ function makeSwitch(parent, id, labelText, onChange, muted = false) {
   return input
 }
 
-export function createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage }) {
+export function createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage, setEndingAutomatic }) {
+  const photo = initPhoto(requestStage)
   const position = byId('transport-position')
   const elapsed = byId('transport-time')
   const durationLabel = byId('duration')
@@ -263,6 +267,24 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   let changing = false
   let activeSlot = 0
   let autoFilledStage = ''
+  let endingSong=null, manualEndingActor, syncEndingActor=true, matchingSinger=false
+  function endingBound(version,actor){
+    manualEndingActor=actor
+    autoFilledStage=actor===0?version:''
+  }
+  function switchEndingSinger(version,auto=false){
+    const current=endingSong?.ending
+    if(!current||changing||current.version!==snapshot.performanceVersion)return
+    const choice=auto?(matchEndingSinger(endingSong,current.number,snapshot,manualEndingActor)??current):
+      endingSong.endingChoices.find(v=>v.version===version&&v.number===current.number)
+    if(!choice||choice.number!==current.number)return
+    if(auto)syncEndingActor=true
+    if(choice.version===current.version){
+      setEndingAutomatic(auto)
+      return
+    }
+    void changeStage('stage.mountNative',{id:choice.scene,version:choice.version},undefined,auto)
+  }
 
   function feedback(message) {
     const element = byId('console-feedback')
@@ -276,9 +298,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   function command(method, params) {
     if (changing || !snapshot?.activeStageId) return
     const stageId = snapshot.activeStageId
-    const offset = method === 'stage.performance.set' && params.target === 'placement' &&
-      ['x','y','z','yaw'].some(key => key in params)
-    if (offset && queuedPlacement?.stageId === stageId && queuedPlacement.params.slot === params.slot) {
+    const offset = method === 'stage.performance.set' && (
+      (params.target === 'placement' && ['x','y','z','yaw'].some(key => key in params)) ||
+      (params.target?.startsWith('camera') && 'value' in params))
+    if (offset && queuedPlacement?.stageId === stageId && queuedPlacement.params.slot === params.slot && queuedPlacement.params.target === params.target) {
       Object.assign(queuedPlacement.params, params)
       return
     }
@@ -414,6 +437,17 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       const actor = Number(select.value)
       const boundActor = snapshot?.presetCast?.[slot] ?? 0
       select.value = String(boundActor)
+      if(actor!==boundActor && slot===0 && endingSong && !changing){
+        manualEndingActor=actor
+        autoFilledStage=endingSong.ending.version
+        const selected=snapshot.performers?.find(p=>p.id===actor)
+        const match=actor && syncEndingActor && endingSong.endingChoices.find(v=>
+          v.number===endingSong.ending.number && v.actorName===identity(selected))
+        if(match&&match.version!==snapshot.performanceVersion){
+          switchEndingSinger(match.version,matchingSinger)
+          return
+        }
+      }
       if (actor !== boundActor) void command('stage.performance.set', { target: 'actor', slot, actor })
     })
     const castHeading = document.createElement('div')
@@ -810,6 +844,77 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     enabled => settings('suppressOriginalColliders', enabled), true)
 
   camTop.parentElement.after(panoramaRow)
+  const endingRow = document.createElement('div')
+  endingRow.className = panoramaRow.className
+  endingRow.hidden = true
+  const endingLabel = document.createElement('label')
+  endingLabel.textContent = '结局机位'
+  const endingSelect = document.createElement('select')
+  endingLabel.htmlFor = endingSelect.id = 'stage-ending-camera'
+  endingSelect.addEventListener('change', () => void command('stage.performance.set',
+    {target:'endingCamera', index:Number(endingSelect.value)}))
+  const endingField = document.createElement('div')
+  endingField.className = panoramaField.className
+  const endingMode = document.createElement('span')
+  endingMode.className = 'pill'
+  endingField.append(endingSelect, endingMode)
+  const endingTitle = document.createElement('h3')
+  endingTitle.append(endingLabel)
+  endingRow.append(endingTitle, endingField)
+  const variantRow = document.createElement('div')
+  variantRow.className = panoramaRow.className
+  variantRow.hidden = true
+  const variantField = document.createElement('div')
+  variantField.className = panoramaField.className
+  const variant = document.createElement('select')
+  variant.id = 'stage-ending-version'
+  variant.setAttribute('aria-label','结局版本')
+  variant.addEventListener('change',()=>{
+    const entry=endingSong?.endingChoices.find(v=>v.version===variant.value && v.actor===endingSong.ending.actor)
+    if(!entry || changing || entry.version===snapshot.performanceVersion)return
+    void changeStage('stage.mountNative',{id:entry.scene,version:entry.version},undefined,matchingSinger)
+  })
+  const variantTitle=document.createElement('h3')
+  variantTitle.textContent='结局版本'
+  variantField.append(variant)
+  variantRow.append(variantTitle,variantField)
+  panoramaRow.after(variantRow,endingRow)
+  const fineCamera = cameraSection('镜头微调')
+  fineCamera.classList.add('cameraFine')
+  const resetCamera = document.createElement('button')
+  resetCamera.type = 'button'
+  resetCamera.className = 'btn btn-outline btn-sm'
+  resetCamera.textContent = '还原微调'
+  resetCamera.onclick = () => command('stage.performance.set', {target:'cameraFineReset'})
+  fineCamera.previousElementSibling.append(resetCamera)
+  const lensInputs = [
+    ['cameraHeightCm','高度偏移','cm',-100,100,1,0,'正值升高，负值降低'],
+    ['cameraMagnification','画面倍率','×',0.5,2,0.01,1,'大于 1 放大，小于 1 缩小'],
+    ['cameraFocusM','焦点偏移','m',-5,5,0.01,0,'正值移远，负值移近'],
+    ['cameraBlur','虚化强度','%',0,200,1,100,'100% 沿用原曲虚化半径']
+  ].map(([target,title,unit,min,max,step,base,hint]) => {
+    const field=document.createElement('div')
+    field.className='field-stack'
+    const label=document.createElement('label')
+    const input=document.createElement('input')
+    input.type='number'
+    input.id=label.htmlFor='fine-'+target
+    Object.assign(input,{min,max,step,value:base})
+    label.textContent=title+' · '+unit
+    field.title=hint+'。左右拖动，Shift 精调，Ctrl / Alt 加速'
+    const scale=target==='cameraBlur'?100:1
+    const send=value=>command('stage.performance.set',{target,value:value/scale})
+    input.addEventListener('change',()=>{
+      if(input.value!=='' && input.validity.valid) send(input.valueAsNumber)
+      else input.value=input.dataset.last
+    })
+    field.append(label,placementControl(input,send))
+    fineCamera.append(field)
+    return {input,target,base,scale}
+  })
+  const fineHint=document.createElement('small')
+  fineHint.className='muted'
+  fineCamera.append(fineHint)
   groupsHost.append(accCamera.wrap)
 
   // =========================================================================
@@ -880,8 +985,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const vocalVersion = document.createElement('select')
   vocalVersion.id = 'performance-vocal-version'
   vocalVersion.setAttribute('aria-label','演出音源')
-  vocalVersion.addEventListener('change', () => void command('stage.performance.set',
-    { target: 'vocalVersion', version: vocalVersion.value }))
+  vocalVersion.addEventListener('change', () => {
+    if(endingSong)return switchEndingSinger(vocalVersion.value,vocalVersion.value==="")
+    void command('stage.performance.set',{target:'vocalVersion',version:vocalVersion.value})
+  })
   vocalField.append(vocalVersion)
   vocalRow.append(vocalField)
   const vocalSync = document.createElement('label')
@@ -891,8 +998,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   const autoVocalActor = document.createElement('input')
   autoVocalActor.type = 'checkbox'
   autoVocalActor.id = 'performance-auto-vocal-actor'
-  autoVocalActor.addEventListener('change', () => void command('stage.performance.set',
-    { target: 'autoVocalActor', enabled: autoVocalActor.checked }))
+  autoVocalActor.addEventListener('change', () => {
+    if(endingSong){syncEndingActor=autoVocalActor.checked;return}
+    void command('stage.performance.set',{target:'autoVocalActor',enabled:autoVocalActor.checked})
+  })
   vocalSync.append(autoVocalActor)
   autoVocalActor.setAttribute('aria-label', vocalSync.title)
   byId('console-stage-name').parentElement.after(vocalRow)
@@ -995,7 +1104,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   }
   dockBtn.addEventListener('click', () => foldLyrics(!lyricsBar.hidden))
 
-  function render(next, catalogItem, busy, versions = []) {
+  function render(next, catalogItem, busy, versions = [], autoEnding=false) {
     const sameStage = snapshot?.activeStageId === next.activeStageId
     snapshot = next
     changing = busy || next.mountStatus === 2
@@ -1012,10 +1121,13 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       }
     }
     const mounted = next.mountStatus === 1
+    endingSong=mounted && catalogItem?.ending ? catalogItem : null
+    matchingSinger=autoEnding&&!!endingSong
+    if(!changing&&!endingSong){manualEndingActor=undefined;syncEndingActor=true}
     const native = mounted && next.sourceKind === 1
     const hifStage = native && (Boolean(next.hifActor?.ready) ||
       next.activeStageId === 'env_3d_live_hifstage-00-00-noon')
-    const endingStage = native && catalogItem?.category === '结局舞台'
+    const endingStage = native && !catalogItem?.ending && catalogItem?.category === '结局舞台'
     const standalone = native && (hifStage || endingStage || catalogItem?.category === '独立舞台')
     const roar = native && Boolean(next.nativeTimeline)
     const meni = mounted && next.sourceKind === 2 && Boolean(next.meni)
@@ -1023,7 +1135,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const timeline = (roar || external) && next.duration > 0
     const locked = changing || (meni && next.meniFollow)
 
-    inspector.render(next, roar && timeline && !next.externalProfile, locked)
+    inspector.render(next, roar && timeline && !next.externalProfile, locked, catalogItem?.ending?.timeline)
     accInspector.wrap.hidden = mounted ? !(roar && timeline) || !!next.externalProfile : false
 
     const name = next.externalPackageName || (native ? (catalogItem?.musicTitle || catalogItem?.displayName || next.activeStageId) :
@@ -1046,11 +1158,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (thumb) {
       thumb.classList.toggle('externalThumb',!!(external||next.externalProfile))
       if (native && catalogItem?.id) {
-        const vocalCh = vocalCoverCharacter(next.performanceVersion, next.performanceSinger)
         thumb.textContent = ''
-        thumb.style.backgroundImage = vocalCh
-          ? `url('./covers/${catalogItem.id}_${vocalCh}_jacket.webp'), url('./covers/${catalogItem.id}_jacket.webp'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
-          : `url('./covers/${catalogItem.id}_jacket.webp'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
+        const jacket = './covers/'+catalogItem.id+'_jacket.webp'
+        if (!thumb.style.backgroundImage.includes(jacket))
+          thumb.style.backgroundImage = `url('${jacket}'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
       } else if (mounted) {
         thumb.style.backgroundImage = ''
         thumb.innerHTML = external || next.externalProfile ? I('layers',28) : STAGE_ICON_SVG
@@ -1061,6 +1172,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     }
 
     unload.disabled = changing || !mounted
+    photo.update(next.activeStageId || next.stageId, unload.disabled, byId('console-stage-name').textContent, timeline && !locked, next.frameRate?.ssaa, next)
     byId('stage-transport').hidden = !timeline
     const dock = byId('console-dock')
     if (dock) dock.classList.toggle('dock-disabled', !mounted)
@@ -1078,7 +1190,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     externalPanels.alignment.hidden=!meni
     const arrangement = mounted && externalStage && !!next.external && (meni || next.duration>0)
     externalPanels.cues.hidden=!arrangement
-    externalEffects.hidden=!arrangement
+    externalEffects.hidden=!(mounted && externalStage && next.external)
     accCast.wrap.hidden = external || standalone
     accCamera.wrap.hidden = external || hifStage || (standalone && !next.cameraPresetReady)
     groupsHost.classList.toggle('console-idle', !mounted)
@@ -1101,15 +1213,26 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     renderVenueMarks(next, standalone && !hifStage, roster, currentCast)
     if (!mounted) {
       autoFilledStage = ''
-    } else if (!standalone && !changing && next.activeStageId && autoFilledStage !== next.activeStageId && roster.length > 0) {
+    } else if (!standalone && !changing && next.activeStageId && autoFilledStage !== (catalogItem?.ending?.version || next.activeStageId) && roster.length > 0) {
       const anySlotReady = cast.some((_, slot) => next.performanceActorSlots?.[slot] ?? (slot < 2 && next.actorPresetReady))
       if (anySlotReady) {
-        autoFilledStage = next.activeStageId
+        autoFilledStage = catalogItem?.ending?.version || next.activeStageId
         if (selectedCount === 0) {
-          triggerAutoFill(next)
+          if (catalogItem?.ending) {
+            const matched=matchingSinger&&matchEndingSinger(endingSong,catalogItem.ending.number,next,manualEndingActor)
+            if(matched&&matched.version!==next.performanceVersion){
+              queueMicrotask(()=>switchEndingSinger(matched.version,true))
+              return
+            }
+            const actor=endingActor(next,catalogItem.ending,manualEndingActor)
+            if(actor){
+              if(next.autoVocalActor)void command('stage.performance.set',{target:'autoVocalActor',enabled:false})
+              void command('stage.performance.set',{target:'actor',slot:0,actor})
+            }
+          } else triggerAutoFill(next)
           // Auto-binding slot 0 queues a singer match. Keep the explicit solo
           // version for this initial binding without changing future actor swaps.
-          if (native && stageArt[next.activeStageId]?.slots === 1 && next.autoVocalActor &&
+          if (native && !catalogItem?.ending && stageArt[next.activeStageId]?.slots === 1 && next.autoVocalActor &&
               vocalCoverCharacter(next.performanceVersion)) {
             void command('stage.performance.set', { target: 'vocalVersion', version: next.performanceVersion })
           }
@@ -1199,7 +1322,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const canSwitchVocal = roar && versions.length >= 2
     const fixedVocal = !canSwitchVocal && (roar || (external && timeline && next.external?.audioReady))
     const fixedLabel = fixedVocal && !external
-      ? characterName(vocalCoverCharacter(next.performanceVersion, next.performanceSinger)) || versions[0]?.label || '固定音源'
+      ? endingSong?.ending.actorName || characterName(vocalCoverCharacter(next.performanceVersion, next.performanceSinger)) || versions[0]?.label || '固定音源'
       : '固定音源'
     vocalRow.hidden = !canSwitchVocal && !fixedVocal
     source.parentElement.hidden = !mounted || !vocalRow.hidden
@@ -1213,7 +1336,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (vocalVersion.dataset.choices !== versionSignature) {
       vocalVersion.dataset.choices = versionSignature
       const options = canSwitchVocal
-        ? versions.map(({ id, label }) => new Option(id === '' ? '自动匹配人物音源' : label, id))
+        ? versions.map(({ id, label }) => new Option(id === '' ? '自动匹配' : label, id))
         : [new Option(fixedLabel, '')]
       if (globalThis.CSS?.supports?.('appearance', 'base-select')) {
         const trigger = document.createElement('button')
@@ -1224,9 +1347,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         vocalVersion.replaceChildren(...options)
       }
     }
-    vocalVersion.value = canSwitchVocal ? (next.performanceVersion ?? '') : ''
+    vocalVersion.value = canSwitchVocal && !matchingSinger && !next.automaticVocal ? (next.performanceVersion ?? '') : ''
     vocalVersion.disabled = !canSwitchVocal || changing || !next.audioReady
-    autoVocalActor.checked = canSwitchVocal && next.autoVocalActor !== false
+    autoVocalActor.checked = canSwitchVocal && (endingSong ? syncEndingActor : next.autoVocalActor !== false)
     autoVocalActor.disabled = !canSwitchVocal || changing || !next.actorPresetReady
 
     renderFineTuning()
@@ -1234,6 +1357,32 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     // Camera & Optics
     presetCamera.disabled = changing || !next.cameraPresetReady || Boolean(next.presetCameraSuspended)
     presetCamera.checked = mounted && Boolean(next.presetCameraRequested)
+    variantRow.hidden=!endingSong
+    variantRow.style.display=endingSong?'':'none'
+    if(endingSong){
+      const entries=endingSong.endingChoices.filter(v=>v.actor===endingSong.ending.actor)
+      if(variant.dataset.version!==next.performanceVersion){
+        variant.dataset.version=next.performanceVersion
+        variant.replaceChildren(...entries.map(v=>new Option('结局 '+v.number+' · '+place(v),v.version)))
+      }
+      variant.value=next.performanceVersion
+      variant.disabled=changing||entries.length<2
+    }
+    const endingCount = mounted && next.endingCameraCount === 6 ? 6 : 0
+    const endingVisible = mounted && Boolean(catalogItem?.ending || endingCount)
+    const autoCuts = next.performanceVersion?.startsWith('ending-001-')
+    endingRow.hidden = !endingVisible
+    endingRow.style.display = endingVisible ? '' : 'none'
+    endingSelect.hidden = !endingCount
+    endingSelect.style.display = endingCount ? '' : 'none'
+    endingMode.hidden = Boolean(endingCount)
+    endingMode.textContent = !endingVisible || endingCount ? '' : autoCuts ? '原版自动切镜'
+      : next.endingCameraCount == null ? '重启游戏后启用 6 个机位' : '机位尚未就绪'
+    endingLabel.textContent = endingCount ? '结局机位 · 单人' : '结局机位'
+    if (endingCount && !endingSelect.options.length)
+      endingSelect.replaceChildren(...Array.from({length:endingCount}, (_,i)=>new Option('机位 '+(i+1),String(i))))
+    endingSelect.disabled = changing || !endingCount
+    endingSelect.value = String(next.endingCameraIndex ?? 0)
     const mask = mounted ? (next.panoramaMask ?? 0) : 0
     panoramaRow.hidden = !mask
     panoramaRow.style.display = mask ? '' : 'none'
@@ -1272,11 +1421,14 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       : next.panoramaChoice && !next.panoramaActive && !panoramaSelect.disabled ? '机位未就绪 · 原曲自动' : ''
     exclusiveHint.hidden = !status
     if (exclusiveHint.textContent !== status) exclusiveHint.textContent = status
-    nativeCameraHeight.disabled = changing || !next.cameraPresetReady
+    const hasProportion = Boolean(next.actorProportion || next.actorFineTuning?.some(slot => slot?.proportion))
+    heightWrap.hidden = hasProportion
+    heightWrap.style.display = hasProportion ? "none" : "flex"
+    nativeCameraHeight.disabled = changing || !next.cameraPresetReady || hasProportion
     nativeCameraHeight.checked = next.nativeCameraHeightEnabled === true
     const cameraSamples = next.cameraHeightPoseSamples
     const cameraDeltaY = (cameraSamples?.selected?.position?.[1] - cameraSamples?.authored?.position?.[1]) * 100
-    nativeCameraHeightStatus.textContent = cameraSamples?.nativeHeightSource === 'source'
+    nativeCameraHeightStatus.textContent = cameraSamples?.nativeHeightSource === "source"
       ? (cameraSamples.nativeHeightApplied && Number.isFinite(cameraDeltaY) ? `ΔY ${cameraDeltaY.toFixed(1)} cm` : '未应用')
       : ''
     nativeCameraHeightStatus.hidden = !nativeCameraHeightStatus.textContent
@@ -1284,6 +1436,20 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     liveZoom.checked = next.presetCameraUseLiveZoom !== false
     liveDepth.disabled = changing || !next.cameraPresetReady
     liveDepth.checked = next.presetCameraUseLiveDepth !== false
+    const fineState=next.cameraFine
+    const fineReady=!changing && !!fineState && presetCamera.checked && next.cameraPresetReady
+    const depthReady=fineReady && liveDepth.checked && !endingCount
+    for(const {input,target,base,scale} of lensInputs){
+      input.disabled= !fineReady || (target==='cameraFocusM' && !depthReady) ||
+        (target==='cameraBlur' && !(depthReady && fineState.stack))
+      const value=Number(((fineState?.[target] ?? base/scale)*scale).toFixed(2))
+      input.dataset.last=String(value)
+      if(document.activeElement!==input && input.valueAsNumber!==value) input.value=String(value)
+    }
+    resetCamera.disabled=changing || !fineState || !next.cameraPresetReady
+    fineHint.textContent=!fineReady?'开启场景预设镜头后可微调':endingCount?'结局机位不使用舞台景深':
+      !liveDepth.checked?'开启原 Live 景深后可调焦点和虚化':!fineState.stack?'当前未连接景深渲染栈，虚化强度不可调':
+      '高度正值向上，焦点正值移远 · 左右拖动，Shift 精调'
     letterbox.disabled = changing || !next.cameraPresetReady
     letterbox.checked = Boolean(next.presetCameraLetterboxRequested)
     isolateColliders.disabled = changing || !next.originalBackgroundCollidersReady || Boolean(next.automaticColliderIsolation)
@@ -1404,5 +1570,5 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     speaker.innerHTML=I(stageMute.checked?'mute':'sound',17)
   }
 
-  return { render, feedback }
+  return { render, feedback, manualActor:()=>manualEndingActor, endingBound }
 }

@@ -51,7 +51,10 @@ def package(plugins, panel, dll, output):
     with ZipFile(source / "Prepare/timelines.zip") as patches:
         targets = json.loads(patches.read("targets.json"))
     library = Library(source / "Assets")
-    files = {}
+    from stage_ffmpeg import ffmpeg_files
+    files = ffmpeg_files()
+    from stage_audio_payload import audio_files
+    files.update(audio_files())
     overrides = {}
     for rel in RUNTIME:
         path = source / rel
@@ -75,7 +78,7 @@ def package(plugins, panel, dll, output):
     patches = {Path(key).name: data for key,data in overrides.items()}
     overrides = {"GakuStage/Assets/"+NAME: library.build(patches)}
     for script in ("stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py",
-                   "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py"):
+                   "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py", "stage_native_layout.py"):
         files["GakuStage/Prepare/"+script] = Path(__file__).with_name(script)
     if not list(track_copies(panel)):
         raise ValueError("Missing track data")
@@ -86,10 +89,23 @@ def package(plugins, panel, dll, output):
     files["GakuStage/Prepare/stage_legacy_cleanup.py"] = Path(__file__).with_name("stage_legacy_cleanup.py")
     files["GakuStage/Prepare/legacy-1.4.0.json"] = Path(__file__).resolve().parents[1] / "data/legacy-1.4.0.json"
     files["GakuStage.dll"] = dll
-    assert len(targets) == 80 and "GakuStage/UI/index.html" in files
-    partial = output.with_suffix(".zip.partial")
+    versions = (source / "Prepare/versions.tsv").read_text("utf-8-sig").splitlines()
+    expected = {row.split("\t")[0]: row.split("\t")[1] for row in versions if row and not row.startswith("#")}
+    if not targets or expected != {key: meta["sha256"] for key, meta in targets.items()}:
+        raise ValueError("Timeline targets disagree with versions.tsv")
+    if "GakuStage/UI/index.html" not in files:
+        raise ValueError("Missing Stage panel")
     if output.exists():
         raise FileExistsError(output)
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=output.parent) as temp:
+        partial = Path(temp) / output.name
+        write_checked_zip(partial, files, overrides)
+        partial.rename(output)
+    print(len(files), len(overrides), output.stat().st_size, hashlib.sha256(output.read_bytes()).hexdigest())
+
+
+def write_checked_zip(partial, files, overrides):
     with ZipFile(partial, "x", ZIP_DEFLATED, compresslevel=6) as z:
         for name, data in sorted(overrides.items()):
             z.writestr(name, data)
@@ -103,8 +119,8 @@ def package(plugins, panel, dll, output):
         for name, path in files.items():
             if z.read(name) != path.read_bytes():
                 raise ValueError(name)
-    partial.rename(output)
-    print(len(files), len(overrides), output.stat().st_size, hashlib.sha256(output.read_bytes()).hexdigest())
+    from cri_marker_audit import check_package
+    check_package(partial)
 
 
 if __name__ == "__main__":

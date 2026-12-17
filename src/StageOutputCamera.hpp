@@ -102,6 +102,12 @@ public:
         return outputVlData && getVlTarget ? il.Invoke(getVlTarget, il.gcTarget(outputVlData)) : nullptr;
     }
     void* PresentationTexture(UnityIl2CppBridge& il) const {
+        // Capture runs before SyncTargets. Never expose the scratch render.
+        if (settlingTarget) {
+            if (auto* original=Source(il); original && getTarget)
+                if (auto* target=il.Invoke(getTarget,original)) return target;
+            return sourceVlData && getVlTarget ? il.Invoke(getVlTarget,il.gcTarget(sourceVlData)) : nullptr;
+        }
         auto* camera = Output(il);
         if (camera && getTarget) {
             if (auto* target = il.Invoke(getTarget, camera)) return target;
@@ -130,6 +136,44 @@ public:
         return il.ReadValue<uint32_t>(getVolumeMask, data);
     }
 
+    // Keep the photography UI on its last complete texture for the render
+    // that moves shadow casters between sets. SyncTargets restores it next tick.
+    void* settlingTarget{};
+    void* releaseTemporary{};
+    void ReleaseTransient(UnityIl2CppBridge& il) {
+        if (!settlingTarget) return;
+        void* args[]{il.gcTarget(settlingTarget)};
+        if (args[0]) il.InvokeSetter(releaseTemporary,nullptr,args);
+        il.gcFree(settlingTarget);
+        settlingTarget=nullptr;
+    }
+    bool SettleCut(UnityIl2CppBridge& il) {
+        auto* camera=Output(il);
+        if (!camera || settlingTarget || !il.objectUnbox) return false;
+        auto* target=il.Invoke(getTarget,camera);
+        auto* vl=NativePresentationTexture(il);
+        if ((!target && !vl) || (target && vl && target!=vl)) return false;
+        auto* rt=il.FindClass("UnityEngine","RenderTexture");
+        if (!rt) return false;
+        auto* acquire=il.FindMethodWithParams(rt,"GetTemporary",1,"RenderTextureDescriptor");
+        releaseTemporary=il.classGetMethod(rt,"ReleaseTemporary",1);
+        auto* descriptor=il.classGetMethod(rt,"get_descriptor",0);
+        if (!acquire || !releaseTemporary || !descriptor) return false;
+        auto* desc=il.Invoke(descriptor,target?target:vl);
+        if (!desc) return false;
+        void* args[]{il.objectUnbox(desc)};
+        auto* temp=args[0]?il.Invoke(acquire,nullptr,args):nullptr;
+        if (!temp) return false;
+        args[0]=temp;
+        settlingTarget=il.gcNew(temp,false);
+        if (!settlingTarget) { il.InvokeSetter(releaseTemporary,nullptr,args); return false; }
+        if ((target && !il.InvokeSetter(setTarget,camera,args)) ||
+            (vl && !il.InvokeSetter(setVlTarget,il.gcTarget(outputVlData),args))) {
+            SyncTargets(il);
+            return false;
+        }
+        return true;
+    }
     bool SyncTargets(UnityIl2CppBridge& il) {
         auto* original = Source(il);
         auto* camera = Output(il);
@@ -140,13 +184,15 @@ public:
         void* args[]{target};
         if (il.Invoke(getTarget, camera) != target &&
             (!il.InvokeSetter(setTarget, camera, args) || il.Invoke(getTarget, camera) != target)) return false;
-        if (!sourceVlData) return true;
+        if (!sourceVlData) { ReleaseTransient(il); return true; }
         auto* from = il.gcTarget(sourceVlData);
         auto* to = il.gcTarget(outputVlData);
         if (!Exists(il, from) || !Exists(il, to)) return false;
         void* vlArgs[]{il.Invoke(getVlTarget, from)};
-        return il.Invoke(getVlTarget, to) == vlArgs[0] ||
-            (il.InvokeSetter(setVlTarget, to, vlArgs) && il.Invoke(getVlTarget, to) == vlArgs[0]);
+        if (il.Invoke(getVlTarget,to)!=vlArgs[0] &&
+            (!il.InvokeSetter(setVlTarget,to,vlArgs) || il.Invoke(getVlTarget,to)!=vlArgs[0])) return false;
+        ReleaseTransient(il);
+        return true;
     }
 
     bool Create(UnityIl2CppBridge& il, void* original) {
@@ -284,6 +330,7 @@ public:
     }
 
     void Clear(UnityIl2CppBridge& il) {
+        ReleaseTransient(il);
         testOriginalOcclusion.reset();
         auto* gameObject = root ? il.gcTarget(root) : nullptr;
         auto* original = Source(il);

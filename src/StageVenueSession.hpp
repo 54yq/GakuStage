@@ -1,33 +1,63 @@
 #pragma once
 #include <string_view>
+#include <array>
+#include <cmath>
 
 namespace GakuStage {
 
 // One photography session owns its actors and controls. Only the background
 // may be retired. A new session must never inherit an older restore request.
 struct StageVenueSession {
-    enum class Phase { Overlay, Removing, Vacant, Live, Restoring, Broken };
-    Phase phase{Phase::Overlay};
+    enum class Phase { Idle, Removing, Vacant, Environment, Live, Restoring, Broken };
+    Phase phase{Phase::Idle};
     int owner{}, room{};
     bool wasActive{};
-    static constexpr auto roomName = L"env_3d_adv_danceroom-00-00-night";
-    static constexpr auto liveName = L"env_3d_live_unit002-00-night";
+    int environment{};
+    static bool AcceptVisibility(bool independent, bool layers, bool known, bool hits) {
+        // At this point the Live camera is not bound yet.
+        return layers && (independent || !known || hits);
+    }
 
-    bool OwnsTransition() const { return phase != Phase::Overlay; }
+    // One-shot restore before the native controller resumes. Never clamp later movement.
+    static bool RestoreObserverPosition(const std::array<float,3>& saved, const std::array<float,3>& now) {
+        bool changed=false;
+        for (int i=0;i<3;++i) {
+            if (!std::isfinite(saved[i]) || !std::isfinite(now[i])) return false;
+            changed |= std::abs(saved[i]-now[i]) > .001f;
+        }
+        return changed;
+    }
+
+    static bool EnvironmentName(std::wstring_view name) {
+        return name.starts_with(L"env_3d_") && name.size() > 7 &&
+            name.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") ==
+                std::wstring_view::npos;
+    }
+
+    static bool MatchesRoomPath(std::wstring_view name, std::wstring_view path) {
+        if (!EnvironmentName(name)) return false;
+        const auto slash = path.find_last_of(L"/\\");
+        if (slash != std::wstring_view::npos) path.remove_prefix(slash + 1);
+        if (path.ends_with(L".unity")) path.remove_suffix(6);
+        return path == name;
+    }
+
+    bool OwnsTransition() const { return phase != Phase::Idle; }
     bool SameOwner(int current) const { return current && current == owner; }
     bool AllowsVacancy(int current) const {
         return SameOwner(current) && (phase == Phase::Removing || phase == Phase::Vacant ||
-            phase == Phase::Live || phase == Phase::Restoring);
+            phase == Phase::Environment || phase == Phase::Live || phase == Phase::Restoring);
     }
 
     // Call this only after the Live bundle and its single scene path are ready.
     template<class Host>
     bool Begin(Host& host, std::wstring_view target, int session, int background) {
-        if (OwnsTransition() || target != liveName || !session || !background ||
+        if (OwnsTransition() || !EnvironmentName(target) || !session || !background ||
             session == background || !host.Safe(session, background)) return false;
         const bool active = host.Active() == background;
         if (active && !host.Activate(session)) return false;
-        if (!host.Remove(background)) {
+        if (!host.PauseObserver(session) || !host.Remove(background)) {
+            host.ResumeObserver();
             if (active) host.Activate(background);
             return false;
         }
@@ -38,15 +68,21 @@ struct StageVenueSession {
         return true;
     }
 
+    template<class Host>
+    void Finish(Host& host) {
+        host.ResumeObserver();
+        *this = {};
+    }
+
     // The runner waits for Unity's asynchronous operation before advancing.
     template<class Host>
     bool Removed(Host& host) {
         if (phase != Phase::Removing) return false;
-        if (!SameOwner(host.Owner())) { *this = {}; return false; }
+        if (!SameOwner(host.Owner())) { Finish(host); return false; }
         if (host.Loaded(room)) {
             if (wasActive) host.Activate(room);
-            *this = {};
-            return true; // unchanged room, use the normal overlay
+            Finish(host);
+            return false; // A completed unload operation is not proof that the room is gone.
         }
         phase = Phase::Vacant;
         return host.OnlyEnvironment(0);
@@ -56,6 +92,22 @@ struct StageVenueSession {
     bool Commit(Host& host, int venue) {
         if (phase != Phase::Vacant || !SameOwner(host.Owner()) || !venue ||
             venue == owner || !host.OnlyEnvironment(venue) || !host.Activate(venue)) return false;
+        phase = Phase::Environment;
+        environment = venue;
+        return true;
+    }
+
+    // A venue can exist without a performance. When the manifest declares
+    // tracks, do not report Live readiness after just one successful binding.
+    struct Bindings {
+        bool stageTracks{}, actor{}, camera{}, needsActor{}, needsCamera{};
+        bool Ready() const {
+            return (stageTracks || actor || camera) && (!needsActor || actor) && (!needsCamera || camera);
+        }
+    };
+    bool BindPerformance(int currentOwner, int stage, int timeline, Bindings bindings) {
+        if (phase != Phase::Environment || !SameOwner(currentOwner) || !stage || stage != environment ||
+            !timeline || timeline == stage || timeline == owner || !bindings.Ready()) return false;
         phase = Phase::Live;
         return true;
     }
@@ -64,19 +116,22 @@ struct StageVenueSession {
     template<class Host>
     Result Restore(Host& host) {
         if (!OwnsTransition()) return Result::Done;
-        if (!SameOwner(host.Owner())) { *this = {}; return Result::Done; }
+        if (!SameOwner(host.Owner())) { Finish(host); return Result::Done; }
         // Never unload or replace a newer environment selected by the game.
         if (!host.OnlyEnvironment(0)) {
             const int restored = host.Room();
-            if (!restored || !host.OnlyEnvironment(restored)) { *this = {}; return Result::Done; }
+            if (!restored || !host.OnlyEnvironment(restored)) { Finish(host); return Result::Done; }
             if (wasActive && !host.Activate(restored)) {
+                host.ResumeObserver();
                 phase = Phase::Broken;
                 return Result::Failed;
             }
-            *this = {};
+            if (phase == Phase::Restoring && !host.RoomReady(restored)) return Result::Wait;
+            Finish(host);
             return Result::Done;
         }
         if (phase == Phase::Restoring || phase == Phase::Broken || !host.Reload()) {
+            host.ResumeObserver();
             phase = Phase::Broken;
             return Result::Failed;
         }

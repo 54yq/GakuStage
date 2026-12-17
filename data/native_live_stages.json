@@ -1,5 +1,5 @@
 {
-  "count": 74,
+  "count": 75,
   "stages": [
     {
       "id": "env_3d_live_all001-00-noon",
@@ -432,6 +432,25 @@
       "musicId": "music-char-hmsz-004",
       "musicTitle": "VEIL",
       "timelineAssetKey": "tln_live_hmsz-004"
+    },
+    {
+      "id": "env_3d_live_hmsz006-00-noon",
+      "displayName": "秦谷美铃 #006 舞台（白天）",
+      "category": "角色个人曲舞台",
+      "association": "关联：秦谷美铃 曲目 006",
+      "timeOfDay": "白天",
+      "sizeBytes": 6782487,
+      "dependencyCount": 8,
+      "musicId": "music-char-hmsz-006",
+      "musicTitle": "海奏ララバイ",
+      "timelineAssetKey": "tln_live_hmsz-006",
+      "art": [
+        "jacket",
+        "live"
+      ],
+      "slots": 1,
+      "duration": 143.5,
+      "venueAudio": false
     },
     {
       "id": "env_3d_live_hrnm001-00-noon",

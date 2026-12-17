@@ -16,26 +16,17 @@ type StageStatus = { time:number; duration:number; externalProfile?:string; exte
 }
 
 function MeniControls({ stage, onError }: { stage: StageStatus; onError: (message: string) => void }) {
-  const [grade, setGrade] = useState({ value: stage.meniGrade, color: stage.meniColor, strength: stage.meniStrength })
   const [confirmFollow,setConfirmFollow]=useState(false)
   const [placeNote,setPlaceNote]=useState('')
   const [place, setPlace] = useState(stage.meniPlacement)
-  const [notice, setNotice] = useState('')
   async function send(operation: string, fields: object) {
     onError('')
     try {
       await requestStage('stage.meni.transport', { operation, ...fields })
     } catch (e) {
       onError(String(e))
-      setGrade({ value: stage.meniGrade, color: stage.meniColor, strength: stage.meniStrength })
       setPlace(stage.meniPlacement)
     }
-  }
-  function tint(change: Partial<typeof grade>) {
-    const next = { ...grade, ...change }
-    setGrade(next)
-    setNotice('')
-    void send('grade', next)
   }
   const placementQueue=React.useRef<{busy:boolean;next?:number[]}>({busy:false})
   useEffect(()=>()=>{placementQueue.current.next=undefined},[])
@@ -53,20 +44,6 @@ function MeniControls({ stage, onError }: { stage: StageStatus; onError: (messag
         await send('place', { x,y,z,yaw })
       }
     } finally {queue.busy=false}
-  }
-  const key = 'gakustage.meni.tint.v1'
-  function preset(save: boolean) {
-    try {
-      if (save) {
-        localStorage.setItem(key, JSON.stringify(grade))
-        setNotice('已保存到本机')
-      } else {
-        const data = JSON.parse(localStorage.getItem(key) || 'null')
-        if (data && Number.isInteger(data.color) && Number.isInteger(data.strength) && typeof data.value === 'boolean')
-          tint({ color: data.color, strength: data.strength, value: data.value })
-        else setNotice('暂无已保存的调色')
-      }
-    } catch { setNotice('无法访问本机调色设置') }
   }
   return <>
     {createPortal(<section className="sub-box externalBox">
@@ -108,24 +85,6 @@ function MeniControls({ stage, onError }: { stage: StageStatus; onError: (messag
     </div>
     <small>左右拖动数值 · Shift 精调 · Ctrl / Alt 加速 · Esc 取消</small>
     </section>,document.getElementById('external-alignment')!)}
-    {createPortal(<section className="sub-box externalBox">
-    <h3>舞台调色</h3>
-    {stage.meniMaterials > 0 ? <>
-      <div className="btn-row">
-        <label><input type="checkbox" checked={grade.value} onChange={e => tint({ value: e.target.checked })}/> 舞台调色</label>
-        <input type="color" aria-label="舞台色调" value={'#'+grade.color.toString(16).padStart(6,'0')}
-          onChange={e => tint({ value: true, color: parseInt(e.target.value.slice(1),16) })}/>
-        <label>强度 {grade.strength}% <input type="range" min="0" max="200" value={grade.strength}
-          onChange={e => tint({ value: true, strength: e.target.valueAsNumber })}/></label>
-      </div>
-      <div className="btn-row">
-        <button className="btn btn-outline btn-sm" onClick={() => preset(true)}>保存调色</button>
-        <button className="btn btn-outline btn-sm" onClick={() => preset(false)}>读取调色</button>
-        <button className="btn btn-outline btn-sm" onClick={() => tint({ value:false, color:0xe0b8d6, strength:100 })}>恢复原色</button>
-        <span role="status">{notice}</span>
-      </div>
-    </> : <p className="muted">未找到支持调色的舞台材质。</p>}
-    </section>,document.getElementById('external-effects')!)}
   </>
 }
 

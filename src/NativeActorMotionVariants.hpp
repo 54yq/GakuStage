@@ -83,6 +83,13 @@ public:
         return nullptr;
     }
 
+    bool WeightsOnly(size_t slot, std::wstring_view character) const {
+        for (const auto& row : variants)
+            if (row.slot == slot && row.character == character)
+                return !row.asset && !row.motion && !row.original && !row.replacementOnly && !row.weights.empty();
+        return false;
+    }
+
     const FaceCurves* ActiveFace(size_t slot) const {
         for (const auto& variant : variants)
             if (variant.slot == slot && variant.applied && !variant.weights.empty()) return &variant.weights;

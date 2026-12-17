@@ -39,7 +39,7 @@
             </svg></span>GakuStage
   </button><a class="version" id="stage-version" title="查看最新版本" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener" hidden></a>
   <span id="stage-loading" tabindex="0" role="status" aria-live="polite"><span class="loadHint"></span></span></div>
-  <nav aria-label="页面"><button data-page="library" class="selected">舞台库</button><button data-page="console">控制台</button></nav>
+  <nav aria-label="页面"><button data-page="library" class="selected">舞台库</button><button data-page="console">控制台</button><button data-page="photo">拍摄</button></nav>
   <div class="appLinks row">
     <button id="page-reload" aria-label="刷新当前页面" title="刷新当前页面"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></svg><span>刷新</span></button>
     <button id="stage-check-update">检查更新</button>
@@ -52,8 +52,8 @@
 <div id="hero"><div class="notice">正在对接中…</div></div>
 <section class="shelf">
 <div class="sources" role="group" aria-label="舞台来源"><button data-library="internal" class="sel" aria-pressed="true">内置舞台 <small id="nav-lib-badge"></small></button><button data-library="external" aria-pressed="false">外部舞台<small id="nav-external-badge"> </small></button></div>
-<div id="filters" class="libraryFacets" role="group" aria-labelledby="stage-type-label">
-<span class="facetLabel" id="stage-type-label">舞台类型</span>
+<div id="filters" class="libraryFacets" role="group" aria-label="舞台类型">
+<div class="row quick"><button class="icon fav" title="仅看收藏" data-do="saved"></button></div>
 <div class="chips" id="category-tabs">
 <button class="chosen" data-category="ALL" type="button">全部 <span class="count" id="cnt-all">0</span></button>
 <button class="chip" data-category="全员 Live 舞台" type="button">全员 Live <span class="count" id="cnt-all-live">0</span></button>
@@ -62,7 +62,7 @@
 <button class="chip" data-category="独立舞台" type="button">独立舞台 <span class="count" id="cnt-standalone">0</span></button>
 <button class="chip" data-category="结局舞台" type="button">结局舞台 <span class="count" id="cnt-ending">0</span></button>
 </div>
-<div class="libraryTools" id="libActions"><div class="row quick"><button class="icon fav" title="仅看收藏" data-do="saved"></button></div><button class="icon fav" data-do="filter" title="筛选与排序"></button><div class="search"><input id="stage-search" aria-label="搜索曲名、角色或 ID" type="search" placeholder="搜索曲名、角色或 ID"></div></div>
+<div class="libraryTools" id="libActions"><button class="icon fav" data-do="filter" title="筛选与排序"></button><div class="search"><input id="stage-search" aria-label="搜索曲名、角色或 ID" type="search" placeholder="搜索曲名、角色或 ID"></div></div>
 </div>
 <div id="external-tools" class="libraryFacets" role="group" aria-labelledby="stage-source-label" hidden>
 <span class="facetLabel" id="stage-source-label">舞台来源</span>
@@ -129,56 +129,180 @@
 <hr class="playerDivider" aria-hidden="true">
 <div id="external-console"></div>
 <section class="desk panel"><div id="console-groups"></div></section>
-</section></main>
+</section>
+<section id="photo-page" hidden aria-labelledby="photo-title">
+<div id="photo-empty" class="empty"><h2>接入舞台后即可拍摄</h2><button type="button" class="primary" data-do="library">前往舞台库</button></div>
+<section id="stage-photo" class="panel" hidden>
+  <div class="photo-heading row"><h2 id="photo-title">拍摄</h2><span id="photo-track"></span></div>
+  <div id="photo-player" aria-label="拍摄播放器"></div>
+  <div class="row shot-mode" role="group" aria-label="拍摄方式">
+    <button type="button" id="mode-still" aria-pressed="true">照片</button>
+    <button type="button" id="mode-movie" aria-pressed="false">游戏内录</button>
+  </div>
+  <div id="movie-work" hidden>
+    <div class="movie-settings">
+      <label>画面来源<select id="movie-source"><option value="game">游戏窗口直录</option><option value="clean">演出净画面（纹理读取）</option></select></label>
+      <label>输出分辨率<select id="movie-size">
+        <option value="fit1080">自动 · 最高 1080p</option><option value="source">跟随源尺寸</option>
+        <option value="720">720p · 1280 × 720</option><option value="1080">1080p · 1920 × 1080</option>
+        <option value="1440">1440p · 2560 × 1440</option><option value="1602">2.8K · 2848 × 1602</option>
+        <option value="2160">4K · 3840 × 2160</option>
+        <option value="custom">自定义尺寸</option>
+      </select></label>
+      <label id="movie-custom" hidden>宽 × 高<span class="row"><input type="number" aria-label="输出宽度" id="movie-width" value="1920" min="64" max="4096" step="2">×<input type="number" aria-label="输出高度" id="movie-height" value="1080" min="64" max="4096" step="2"></span></label>
+      <label>输出帧率<select id="movie-rate"><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30" selected>30 FPS</option><option value="48">48 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select></label>
+      <label>视频格式<select id="movie-container"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="mov">MOV</option></select></label>
+      <label>视频编码器<select id="movie-encoder"></select></label>
+      <label>声音来源<select id="movie-audio"><option value="game">游戏进程混音</option><option value="mute">静音</option></select></label>
+    </div>
+    <div class="movie-settings">
+      <label>码率控制<select id="movie-control"><option value="quality">画质优先 · 预设</option><option value="target">CBR · 恒定码率</option><option value="vbr">VBR · 可变码率</option><option value="cq">CQ · 自定义画质</option></select></label>
+      <div class="movie-values">
+        <label id="movie-rate-box"><span id="movie-rate-title">码率（Mbps）</span><input id="movie-mbps" type="number" min="1" max="200" step="1" value="12" required disabled></label>
+        <label id="movie-peak-box" hidden>峰值（Mbps）<input id="movie-peak" type="number" min="2" max="200" value="100" required></label>
+        <label id="movie-cq-box" hidden>CQ 值（1–51）<input id="movie-cq" type="number" min="1" max="51" value="14" required></label>
+        <div id="movie-preset" hidden></div>
+      </div>
+      <label>音频编码<select id="movie-kbps"><option value="128">AAC · 128 kbps</option><option value="192">AAC · 192 kbps</option><option value="256" selected>AAC · 256 kbps</option><option value="320">AAC · 320 kbps</option><option value="alac">ALAC 无损 · 48 kHz / 24 bit</option></select></label>
+    </div>
+    <div id="movie-suggestions" hidden><span id="movie-suggest-title">推荐值</span>
+      <button type="button" class="soft" id="movie-pick-0"></button>
+      <button type="button" class="soft" id="movie-pick-1"></button>
+      <button type="button" class="soft" id="movie-pick-2"></button>
+    </div>
+    <div id="movie-estimate" aria-live="polite"></div>
+    <div class="movie-settings movie-interval">
+      <label>录制方式<select id="movie-mode"><option value="manual">手动启停</option><option value="range">区间自动录制</option><option value="offline">离线导出 · 60/120 FPS</option></select></label>
+      <label id="movie-from" hidden>入点（秒）<span class="row"><input id="movie-in" type="number" min="0" step="0.001" value="0" aria-label="录制入点"><button id="movie-mark-in" type="button" class="soft" aria-label="设当前时间为入点">取当前</button></span></label>
+      <label id="movie-to" hidden>出点（秒）<span class="row"><input id="movie-out" type="number" min="0" step="0.001" aria-label="录制出点"><button id="movie-mark-out" type="button" class="soft" aria-label="设当前时间为出点">取当前</button></span></label>
+    </div>
+    <div class="movie-options" role="group" aria-label="录制选项">
+    <label class="switch" id="movie-bars-row" hidden><input type="checkbox" id="movie-bars">录制黑边</label>
+    <label class="switch" id="movie-lyrics-row" hidden><input type="checkbox" id="movie-lyrics">录制歌词</label>
+    <label class="switch" id="movie-fast-row" hidden><input type="checkbox" id="movie-fast">降低渲染倍率提速（可能降低清晰度）</label>
+    <label class="switch" id="movie-sync-row"><input type="checkbox" id="movie-sync" checked>同步播放并开始录制</label>
+    </div>
+    <div class="movie-help" id="movie-sampling" hidden></div>
+    <div class="row" id="movie-span" hidden><span></span><button id="movie-all" type="button" class="soft">整曲</button></div>
+    <div class="movie-screen">
+      <div class="movie-head"><strong id="movie-label" role="status">待录制</strong><strong id="movie-percent"></strong></div>
+      <progress id="movie-progress" max="1" value="0" aria-label="录制进度" hidden></progress>
+      <div class="movie-times">
+        <div><span id="movie-position-label">录制时长</span><strong id="movie-time">00:00</strong><span id="movie-total"></span></div>
+        <div id="movie-spent-cell" hidden><span id="movie-spent-label">已用时间</span><strong id="movie-spent"></strong></div>
+        <div id="movie-eta-cell" hidden><span id="movie-eta-label">预计剩余</span><strong id="movie-eta"></strong></div>
+      </div>
+      <div class="movie-summary"><span id="movie-format"></span><span id="movie-stats"></span><span id="movie-quality" hidden></span></div>
+    </div>
+    <div id="movie-help" class="movie-help"></div>
+    <div id="movie-warnings" role="status" hidden></div>
+    <div id="movie-result" role="status"></div>
+    <div class="photo-actions row"><div class="row capture-folders"><button type="button" id="movie-open" class="soft">打开目录</button><button type="button" id="movie-choose" class="soft">设置目录</button></div><button type="button" id="movie-toggle" class="primary">开始录制</button></div>
+  </div>
+  <div id="still-work">
+  <div class="inside">
+    <div class="row photo-sources" role="group" aria-label="画面来源">
+      <button type="button" aria-pressed="true" id="photo-game">游戏当前画面</button>
+      <button type="button" aria-pressed="false" id="photo-clean">演出净画面</button>
+    </div>
+    <div id="photo-note"></div>
+    <div class="photo-view"><canvas id="photo-frame" hidden aria-label="输出预览"></canvas><span id="photo-hint">点击「取帧预览」查看实际构图</span></div>
+    <div id="photo-status" role="status" aria-live="polite"></div>
+  </div>
+  <div class="photo-actions row"><div class="row capture-folders"><button type="button" id="photo-folder" class="soft">打开目录</button><button type="button" id="photo-choose" class="soft">设置目录</button></div><button type="button" class="soft" id="photo-preview">取帧预览</button><button type="button" class="soft" id="photo-copy" disabled>复制图片</button><button type="button" class="primary" id="photo-save">直接截图 PNG</button></div>
+  </div>
+</section>
+</section>
+</main>
 <div class="stageToolBar" role="group" aria-label="舞台工具">  <div id="switches" class="row wrap">
 <label class="switch" id="stage-mute-scene-bgm-row">屏蔽场景音乐<input type="checkbox" id="stage-mute-scene-bgm"></label>
 <div class="appLinks cameraAction"><span class="toolsLabel">舞台工具：</span><button id="camera-toggle" type="button" aria-pressed="false" disabled>启用自由视角</button><div class="resourceActions">
  <button id="resource-toggle" class="soft" aria-expanded="false" aria-controls="resource-tray">资源管理</button>
  <div id="resource-tray" role="group" aria-label="资源管理" hidden>
-<div class="resourceRow">
+<div class="swingTitle">舞台显示</div>
+  <div class="settingGrid cols1">
+   <div class="resourceRow">
       <label class="switch">显示资产 ID<input type="checkbox" id="stage-show-asset-id" aria-describedby="asset-id-tip"></label>
       <button type="button" class="resourceHelp" aria-label="显示资产 ID 说明" aria-describedby="asset-id-tip">!</button>
       <span role="tooltip" id="asset-id-tip">在舞台卡片和控制台显示舞台资源的唯一编号，方便查找和核对资源。</span>
     </div>
-    <div class="resourceRow">
+  </div>
+  <div class="swingTitle">资源维护</div>
+  <div class="settingGrid cols2">
+   <div class="resourceRow">
       <button id="stage-cleanup" aria-describedby="stage-cleanup-tip">资源释放</button>
       <button type="button" class="resourceHelp" aria-label="资源释放说明" aria-describedby="stage-cleanup-tip">!</button>
       <span role="tooltip" id="stage-cleanup-tip">打开清理工具，检查可重新生成的时间轴缓存和旧版残留文件，释放磁盘空间。</span>
     </div>
-    <div class="resourceRow">
+   <div class="resourceRow">
       <button id="stage-cache-repair" aria-describedby="stage-cache-repair-tip">检查资源完整性</button>
       <button type="button" class="resourceHelp" aria-label="检查资源完整性说明" aria-describedby="stage-cache-repair-tip">!</button>
       <span role="tooltip" id="stage-cache-repair-tip">检查所有已安装内置舞台的游戏缓存，并尝试修复缺失或损坏的资源。</span>
     </div>
+  </div>
+ </div>
+</div>
+<div class="resourceActions">
+ <button id="cap-toggle" type="button" class="soft" aria-expanded="false" aria-controls="cap-tray">帧率与画质 <span id="cap-value">跟随游戏</span></button>
+ <div id="cap-tray" role="group" aria-label="帧率、画质与物理" hidden>
+  <div class="swingTitle">画面上限 <small id="cap-effective">FPS</small></div>
+  <div class="swingRates"><button type="button" data-cap="game" aria-pressed="false">跟随游戏</button><button type="button" data-cap="30" aria-pressed="false">30</button><button type="button" data-cap="60" aria-pressed="false">60</button><button type="button" data-cap="90" aria-pressed="false">90</button><button type="button" data-cap="120" aria-pressed="false">120</button><button type="button" data-cap="144" aria-pressed="false">144</button><button type="button" data-cap="165" aria-pressed="false">165</button><button type="button" data-cap="240" aria-pressed="false">240</button></div>
+  <div class="swingTitle"><span class="settingLabel">超采样抗锯齿 · SSAA<button type="button" class="resourceHelp" aria-label="SSAA 说明" aria-describedby="ssaa-tip">!</button><span role="tooltip" id="ssaa-tip">实时播放和离线导出共用。按游戏画面宽高的 1.5 倍或 2 倍渲染，再缩回原尺寸，减轻发丝和轮廓锯齿。像素量分别为 2.25 倍和 4 倍，显存占用会增加。</span></span><small id="ssaa-status" role="status"></small></div>
+  <div class="swingChoice"><button data-setting="ssaa" data-value="0">关闭</button><button data-setting="ssaa" data-value="1">1.5×</button><button data-setting="ssaa" data-value="2">2×</button></div>
+  <div class="swingTitle"><span class="settingLabel">FSR 1.0 · 性能优先<button type="button" class="resourceHelp" aria-label="FSR 说明" aria-describedby="fsr-tip">!</button><span role="tooltip" id="fsr-tip">FSR 1.0 不提供抗锯齿。它降低内部渲染分辨率，再放大并锐化，以减轻 GPU 负担，细节可能变少。仅实时播放使用，与超采样互斥。</span></span><small id="fsr-status" role="status"></small></div>
+  <div class="swingChoice"><button data-setting="fsr" data-value="0">关闭</button><button data-setting="fsr" data-value="1">超高 83%</button><button data-setting="fsr" data-value="2">质量 67%</button><button data-setting="fsr" data-value="3">平衡 59%</button><button data-setting="fsr" data-value="4">性能 50%</button></div>
+  <label class="swingChecks">锐化<input id="fsr-sharp" type="range" min="0" max="100" value="30"><output id="fsr-value">30%</output></label>
+  <div class="swingTitle">角色物理 <small>仅影响舞台演员</small></div>
+  <div class="swingChoice"><button data-setting="physics" data-value="0">自动 60 Hz</button><button data-setting="physics" data-value="1">固定步进</button><button data-setting="physics" data-value="2">原生</button></div>
+  <div id="swing-fixed" hidden>
+   <div class="swingChoice"><button data-setting="hz" data-value="30">30</button><button data-setting="hz" data-value="60">60</button><button data-setting="hz" data-value="120">120</button><label><input id="swing-hz" type="number" min="15" max="240" aria-label="自定义物理频率"> Hz</label></div>
+   <small>15–240 Hz，非 60 Hz 为实验设置</small>
+  </div>
+  <div id="swing-readout">
+    <span>目标频率<b id="swing-target">—</b></span>
+    <span>实际采样<b id="swing-actual">—</b></span>
+    <span>平均间隔<b id="swing-interval">—</b></span>
+  </div>
+  <div class="swingChecks"><label><input type="checkbox" id="swing-interpolate">姿态插值</label><label><input type="checkbox" id="swing-warm">跳转预热</label></div>
+  <div class="swingTitle">风场 <small id="swing-power"></small></div>
+  <div class="swingChoice"><button data-setting="wind" data-value="0">原曲</button><button data-setting="wind" data-value="1">关闭</button><button data-setting="wind" data-value="2">自定义</button></div>
+  <label id="swing-gain" hidden><input id="swing-percent" type="range" min="0" max="200" step="1" aria-label="风力倍率"><output id="swing-percent-value"></output></label>
+  <div id="cap-status" role="status" hidden></div>
  </div>
 </div>
 <div class="resourceActions">
  <button id="aa-toggle" type="button" class="soft" aria-expanded="false" aria-controls="aa-tray">抗锯齿 <span id="aa-value">跟随游戏</span></button>
  <div id="aa-tray" role="group" aria-label="抗锯齿管理" hidden>
-  <div class="resourceRow">
+  <div class="swingTitle">相机抗锯齿</div>
+  <div class="settingGrid cols2">
+   <div class="resourceRow">
    <button type="button" data-aa="game" aria-pressed="true" aria-describedby="aa-game-tip">跟随游戏</button>
    <button type="button" class="resourceHelp" aria-label="跟随游戏说明" aria-describedby="aa-game-tip">!</button>
    <span role="tooltip" id="aa-game-tip">默认选项。沿用游戏相机原本的抗锯齿设置。切回此项会撤销 Stage 的修改，恢复原有画面效果。</span>
   </div>
-  <div class="resourceRow">
+   <div class="resourceRow">
    <button type="button" data-aa="none" aria-pressed="false" aria-describedby="aa-none-tip">关闭抗锯齿</button>
    <button type="button" class="resourceHelp" aria-label="关闭抗锯齿说明" aria-describedby="aa-none-tip">!</button>
    <span role="tooltip" id="aa-none-tip">关闭相机的边缘平滑处理。画面看起来更锐利，但发丝和斜线上的锯齿更明显，镜头移动时细线容易闪烁。</span>
   </div>
-  <div class="resourceRow">
+  </div>
+  <div class="swingTitle">抗锯齿算法</div>
+  <div class="settingGrid cols3">
+   <div class="resourceRow">
    <button type="button" data-aa="fxaa" aria-pressed="false" aria-describedby="aa-fxaa-tip">FXAA</button>
    <button type="button" class="resourceHelp" aria-label="FXAA 说明" aria-describedby="aa-fxaa-tip">!</button>
    <span role="tooltip" id="aa-fxaa-tip">快速近似抗锯齿。平滑当前帧中明暗反差大的边缘。开销小，人物轮廓更平滑，但发丝和衣物纹理可能略显模糊。</span>
   </div>
-  <div class="resourceRow">
+   <div class="resourceRow">
    <button type="button" data-aa="smaa" aria-pressed="false" aria-describedby="aa-smaa-tip">SMAA</button>
    <button type="button" class="resourceHelp" aria-label="SMAA 说明" aria-describedby="aa-smaa-tip">!</button>
    <span role="tooltip" id="aa-smaa-tip">亚像素形态抗锯齿。按当前帧的边缘形状平滑锯齿，发丝通常比 FXAA 更清晰。暂停时舞台灯点仍在闪烁，可以试试这档。</span>
   </div>
-  <div class="resourceRow">
+   <div class="resourceRow">
    <button type="button" data-aa="taa" aria-pressed="false" aria-describedby="aa-taa-tip">TAA</button>
    <button type="button" class="resourceHelp" aria-label="TAA 说明" aria-describedby="aa-taa-tip">!</button>
    <span role="tooltip" id="aa-taa-tip">时域抗锯齿。结合前几帧与当前帧来平滑边缘。镜头移动时细线通常更稳定，但快速动作可能出现拖影，部分舞台的灯点可能闪烁。</span>
+  </div>
   </div>
   <div id="aa-status" role="status" hidden></div>
  </div>
@@ -186,7 +310,7 @@
 </div></div>
 </div>
 <dialog id="stage-dialog" aria-labelledby="dialog-title"></dialog>
-<div id="feedback" aria-live="polite"><div id="active-stage-desc" class="notice" hidden></div><div id="console-feedback" class="notice" hidden></div><span id="camera-status" class="notice" hidden></span></div>
+<div id="feedback" aria-live="polite"><span id="capture-notice" class="notice" hidden></span><div id="active-stage-desc" class="notice" hidden></div><div id="console-feedback" class="notice" hidden></div><span id="camera-status" class="notice" hidden></span></div>
 <aside id="stage-cache-report" class="stage-cache-notification" aria-labelledby="stage-cache-title" hidden>
       <div class="stage-cache-notification-head">
         <h2 id="stage-cache-title">游戏缓存</h2>

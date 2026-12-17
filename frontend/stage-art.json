@@ -1118,5 +1118,14 @@
   "env_3d_adv_danceroom-00-00-noon": {
     "art": [],
     "venueAudio": false
+  },
+  "env_3d_live_hmsz006-00-noon": {
+    "art": [
+      "jacket",
+      "live"
+    ],
+    "slots": 1,
+    "duration": 143.5,
+    "venueAudio": false
   }
 }

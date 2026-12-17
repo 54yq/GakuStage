@@ -37,7 +37,7 @@ struct StageFreeCamera {
     uint64_t lease{}, deadline{}, lastTick{};
     int scene{};
     void* leasedCamera{};
-    bool reconnecting{};
+    bool reconnecting{}, yieldingToPreset{};
     uint64_t retryAt{};
     const char* message = "自由视角未启用";
     GakuCameraStateV1 seed{};
@@ -110,6 +110,7 @@ struct StageFreeCamera {
         scene=0;
         leasedCamera=nullptr;
         reconnecting=false;
+        yieldingToPreset=false;
         if(id)auth.releaseLease(auth.context,id,GAKU_CAMERA_RELEASE_RESTORE_NATIVE);
         if(log.write && id)log.write(log.context,GAKU_LOG_INFO,reason);
         message=reason;
@@ -214,6 +215,20 @@ struct StageFreeCamera {
         pending=true;
         message="正在接管相机";
     }
+    bool SuspendsPreset() const { return active || pending || reconnecting || actorsOwn; }
+    // Unity thread only. Ask Actors to yield through the shared coordinator.
+    // Never start the free input provider for this temporary handoff.
+    void ReturnToPreset(int owner,uint64_t now){
+        if(yieldingToPreset)return;
+        if(lease || leasedCamera || reconnecting || pending || active)
+            Close("自由视角已交还演出镜头");
+        actorsOwn=registered && ActorsOwn();
+        if(!actorsOwn || !ready)return;
+        Begin(owner,now,false);
+        if(!lease)return;
+        yieldingToPreset=true;
+        Tick(owner,now);
+    }
     void Tick(int owner,uint64_t now){
         // Scene handles are optional. The live camera determines availability.
         void* current=nullptr;
@@ -224,6 +239,7 @@ struct StageFreeCamera {
         if(!lease && leasedCamera){Close("自由视角已让出相机控制权");return;}
         if(lease){
             if(!ready || (owner && scene && owner!=scene) || current!=leasedCamera){
+                if(yieldingToPreset){Close("演出镜头交接期间相机已变化");return;}
                 Close("等待新场景相机就绪");
                 reconnecting=true;
                 retryAt=now+200;
@@ -247,6 +263,11 @@ struct StageFreeCamera {
         }
         if(state==GAKU_CAMERA_LEASE_PENDING){
             if(now>=deadline)Close("相机交接超时");
+            return;
+        }
+        if(yieldingToPreset){
+            Close("自由视角已交还演出镜头");
+            actorsOwn=ActorsOwn();
             return;
         }
         if(pending){

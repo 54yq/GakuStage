@@ -3,11 +3,12 @@ import {requestStage} from './app.js'
 import {frameOf} from './ExternalTimeline'
 
 type Key={frame:number;r:number;g:number;b:number}
-type Settings={fixed:boolean;lamps:{rgb:number;power:number;x:number;y:number}[];keys:Key[]}
+type Settings={fixed:boolean;grade:boolean;color:number;strength:number;follow:boolean;ambient:number;lamps:{rgb:number;power:number;x:number;y:number}[];keys:Key[]}
 const hex=(rgb:number)=>'#'+rgb.toString(16).padStart(6,'0')
 const swatch=(k:Key)=>'rgb('+[k.r,k.g,k.b].map(x=>Math.round(255*x)).join(',')+')'
 export function ExternalLighting({time,seek,children,stageId,meni,limit}:{stageId:string;meni:boolean;limit:number;time:number;seek?:(frame:number)=>void;children:React.ReactNode}){
   const store=meni?'gakustage.meni.lighting.v1':'gakustage.external.lighting.v1.'+stageId
+  const tintStore=meni?'gakustage.meni.tint.v1':'gakustage.external.tint.v1.'+stageId
   const end=Math.max(1,limit-1)
   const [data,setData]=useState<Settings>()
   const [index,select]=useState(0)
@@ -61,9 +62,35 @@ export function ExternalLighting({time,seek,children,stageId,meni,limit}:{stageI
       value={value} onChange={e=>commit(e.target.valueAsNumber)}/></label>
   }
   return <fieldset className="trackFields" disabled={waiting}>
-    <div className="btn-row">
-      {['跟随舞台','固定打光'].map((name,i)=><button key={name} className={'chip'+(fixed===!!i?' chosen':'')}
-        aria-pressed={fixed===!!i} onClick={()=>update({fixed:!!i})}>{name}</button>)}
+    <div className="track-detail">
+      <div className="btn-row">
+        <label><input type="checkbox" checked={data.grade} onChange={e=>update({grade:e.target.checked})}/> 舞台调色板</label>
+        <input type="color" aria-label="舞台颜色" value={hex(data.color)} onChange={e=>update({grade:true,color:parseInt(e.target.value.slice(1),16)})}/>
+        {['#e0b8d6','#ffcf99','#b6dfff','#acf1ce','#c7baff','#ffffff'].map(c=>
+          <button type="button" key={c} className="chip" aria-label={'舞台颜色 '+c} aria-pressed={data.grade&&hex(data.color)===c}
+            style={{backgroundColor:c}} onClick={()=>update({grade:true,color:parseInt(c.slice(1),16)})}/>)}
+      </div>
+      <div className="btn-row">
+        <button className="btn btn-outline btn-sm" onClick={()=>{try{
+          localStorage.setItem(tintStore,JSON.stringify({value:data.grade,color:data.color,strength:data.strength}))
+          note('已保存调色')
+        }catch{note('无法保存调色')}}}>保存调色</button>
+        <button className="btn btn-outline btn-sm" onClick={()=>{try{
+          const t=JSON.parse(localStorage.getItem(tintStore)||'null')
+          if(typeof t?.value==='boolean'&&Number.isInteger(t.color)&&Number.isInteger(t.strength))
+            update({grade:t.value,color:t.color,strength:t.strength})
+          else note('暂无已保存的调色')
+        }catch{note('无法读取调色')}}}>读取调色</button>
+        <button className="btn btn-outline btn-sm" onClick={()=>update({grade:false,color:0xe0b8d6,strength:100})}>恢复原色</button>
+      </div>
+      {range('调色强度',data.strength,strength=>update({strength,grade:true}),0,200)}
+      <div className="btn-row">
+        <label><input type="checkbox" checked={!fixed&&data.follow} onChange={e=>update({fixed:false,follow:e.target.checked})}/> 角色跟随舞台调光</label>
+        <label><input type="checkbox" checked={fixed} onChange={e=>update({fixed:e.target.checked})}/> 角色固定打光</label>
+      </div>
+      <fieldset className="trackFields" disabled={fixed||!data.follow}>
+        {range('跟随调光强度',data.ambient,ambient=>update({ambient}),0,200)}
+      </fieldset>
     </div>
     {fixed?<div className="track-detail">
       <small>以接入时的角色灯光为基准。方向为相对角度，白色、100% 和 0° 保留原值。</small>
@@ -99,8 +126,8 @@ export function ExternalLighting({time,seek,children,stageId,meni,limit}:{stageI
       </details>
     </>}
     <div className="btn-row">
-      <button className="btn btn-outline" onClick={()=>{try{localStorage.setItem(store,JSON.stringify(data));note('已保存灯光轴和固定打光')}catch{note('无法保存灯光')}}}>保存灯光</button>
-      <button className="btn btn-outline" onClick={()=>{try{const value=localStorage.getItem(store);if(value)void load({settings:JSON.parse(value)});else note('暂无灯光存档')}catch{note('无法读取灯光')}}}>读取灯光</button>
+      <button className="btn btn-outline" onClick={()=>{try{localStorage.setItem(store,JSON.stringify(data));note('已保存调色、跟光和固定打光')}catch{note('无法保存灯光')}}}>保存灯光</button>
+      <button className="btn btn-outline" onClick={()=>{try{const value=localStorage.getItem(store);if(value)void load({settings:{ambient:Number(localStorage.getItem(meni?"gakustage.ambient":"gakustage.ambient."+stageId)??100),...JSON.parse(value)}});else note('暂无灯光存档')}catch{note('无法读取灯光')}}}>读取灯光</button>
       <button className="btn btn-outline" onClick={()=>confirm?void load({reset:true}):ask(true)}>{confirm?'确认恢复两种模式':'恢复原灯光'}</button>
       {confirm&&<button className="btn btn-outline" onClick={()=>ask(false)}>取消</button>}
       <span role="status">{notice}</span>

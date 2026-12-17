@@ -1,3 +1,5 @@
+import { bindEnding, matchEndingSinger } from './ending-session.js'
+import { endingCover, endingCategory, songCatalog, inCategory, findEnding, place } from './ending-songs.js'
 import { attachFreeCamera } from './free-camera.js'
 import { createStageConsole, vocalCoverCharacter } from './stage-console.js'
 
@@ -21,6 +23,25 @@ let download = null
 let category = 'ALL'
 let activeStageId = ''
 const selectedVersions = new Map()
+// Ending previews are page-local. Never pass a preview to playback on a filter change.
+const previews = new Map()
+// A resolved version is a playback target, not an explicit singer preference.
+const autoKey=number=>'auto-'+number
+const hasSingers=(song,number)=>song.endingChoices.filter(v=>v.number===number).length>1
+function playingPreview(song){
+ const entry=song?.endingChoices?.find(v=>v.version===lastStatus.performanceVersion)
+ return playingAuto&&entry?autoKey(entry.number):lastStatus.performanceVersion??''
+}
+let playingAuto=false
+function changeCategory(next){
+ if(next!==category && (category===endingCategory || next===endingCategory)) previews.clear()
+ category=next
+}
+function leaveEndings(){
+ if(category!==endingCategory)return
+ changeCategory('ALL')
+ renderStages()
+}
 
 let performanceVersions = {}
 let pendingStageId = ''
@@ -62,7 +83,14 @@ webview?.addEventListener('message', ({ data }) => {
   else waiter.reject(new Error(data.error?.message || '舞台接入失败。'))
 })
 
-const stageConsole = createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage })
+function setEndingAutomatic(value){
+  playingAuto=value
+  const song=stages[S.playing]
+  if(song && previews.has(song.id))previews.set(song.id,playingPreview(song))
+  if(lastStatus)applyMountStatus(lastStatus)
+  renderStages()
+}
+const stageConsole = createStageConsole({ requestStage, applyMountStatus, changeStage, repairCurrentStage, setEndingAutomatic })
 
 const loadingIndicator = document.getElementById('stage-loading')
 const loadingTasks = new Map()
@@ -302,6 +330,7 @@ function applyMountStatus(snapshot) {
     snapshot.performanceVersion !== lastStatus?.performanceVersion
   if (!lastStatus) showLoading('initialStatus')
   lastStatus = snapshot
+  renderCap(snapshot.frameRate)
   renderAA(snapshot.antialiasing)
   showLoading('runtime', !busy && snapshot.mountStatus === 2 ? '正在切换舞台' : '')
   showLoading('vocal', snapshot.vocalSwitchPending ? '正在切换演出音源' : '')
@@ -314,9 +343,16 @@ function applyMountStatus(snapshot) {
   if (muteSceneBgmRow) {
     muteSceneBgmRow.title = '静音摄影场景原有的背景音乐，避免与舞台歌曲同时播放。'
   }
-  const item = stages.find(stage => stage.id === activeStageId)
+  const card = stages.find(stage => stage.endingChoices?.some(v => v.scene === activeStageId && v.version === snapshot.performanceVersion))
+  const choice = card?.endingChoices.find(v => v.version === snapshot.performanceVersion)
+  const regular = !choice && stages.find(stage => stage.id === activeStageId)
+  const item = choice ? {...card, id: choice.artId, ending: choice}
+    : regular?.ending ? {...regular, ending:undefined, version:snapshot.performanceVersion, duration:regular.regularDuration} : regular
   updateTopStatus(snapshot, item)
-  stageConsole.render(snapshot, item, busy, performanceVersions[activeStageId] ?? [])
+  const versions=choice ? card.endingChoices.filter(v=>v.number===choice.number).map(v=>({id:v.version,label:v.actorName}))
+    : performanceVersions[activeStageId] ?? []
+  if(choice&&versions.length>1)versions.unshift({id:'',label:'自动匹配'})
+  stageConsole.render(snapshot, item, busy, versions, playingAuto)
   document.dispatchEvent(new CustomEvent('stage-status', { detail: snapshot }))
   if (previous !== activeStageId || (activeStageId && vocalChanged) || heroKey !== keyForHero()) queueStageRender()
   syncPlayer()
@@ -348,7 +384,8 @@ async function settledStatus(snapshot, showCacheNotice) {
 
 async function prepareNativeTimeline(params, name) {
   const state = lastStatus ?? await requestStage('stage.status')
-  if (!state.timelinePreparation) return
+  // Local ending bundles are complete files, not delta-cache requests.
+  if (!state.timelinePreparation || stages.some(x=>x.endingChoices?.some(v=>v.scene===params.id && v.version===params.version))) return
   let status = await requestStage('stage.cache.prepare', params)
   const started = performance.now()
   while (status.working) {
@@ -363,7 +400,7 @@ async function prepareNativeTimeline(params, name) {
   if (status.failed.length) throw new Error('无法补齐原生演出资源：' + status.failed.join('、'))
 }
 
-export async function changeStage(method, params = {}, beforeMount) {
+export async function changeStage(method, params = {}, beforeMount, autoEnding=false) {
   if (busy) return false
   const unloading = method === 'stage.unmount'
   const showCacheNotice = method === 'stage.mountNative'
@@ -371,7 +408,12 @@ export async function changeStage(method, params = {}, beforeMount) {
   mountingNative = showCacheNotice
   ++generation
   pendingStageId = params.id ?? (unloading ? activeStageId : '')
-  const item = stages.find(stage => stage.id === pendingStageId)
+  const item = stages.find(stage => stage.endingChoices?.some(v=>v.scene===pendingStageId && v.version===params.version)) ?? stages.find(stage => stage.id === pendingStageId)
+  let targetEnding=item?.endingChoices?.find(v=>v.scene===params.id&&v.version===params.version)
+  const previous=targetEnding && item.endingChoices.find(v=>v.scene===activeStageId&&v.version===lastStatus?.performanceVersion)
+  const lastBound=lastStatus?.presetCast?.[0]
+  const prior=previous&&previous.number===targetEnding.number ? lastStatus : null
+  const manual=previous ? stageConsole.manualActor() : undefined
   const name = item ? title(item) : params.fileName || (method === 'stage.mountMeniGeometry' ? 'Meni Shuki Rush' : lastStatus?.externalPackageName) || '外部舞台'
   const loadingText = name + (unloading ? ' · 正在卸载舞台' : ' · 正在载入舞台')
   showLoading('mount', loadingText)
@@ -393,7 +435,21 @@ export async function changeStage(method, params = {}, beforeMount) {
       ])
     }
     if (beforeMount) await beforeMount()
-    const result = await settledStatus(await requestStage(method, params, method==='stage.external.playPackage'?30000:5000), showCacheNotice)
+    let result = await settledStatus(await requestStage(method, params, method==='stage.external.playPackage'?30000:5000), showCacheNotice)
+    if (result.mountStatus===1 && targetEnding) {
+      // The photography roster may only become readable after the first mount.
+      if(autoEnding){
+        const matched=matchEndingSinger(item,targetEnding.number,result,manual??(previous?lastBound:undefined))
+        if(matched && matched.version!==targetEnding.version){
+          targetEnding=matched
+          result=await settledStatus(await requestStage(method,{id:matched.scene,version:matched.version}),showCacheNotice)
+        }
+      }
+      result=await bindEnding(requestStage,result,targetEnding,prior,manual)
+      stageConsole.endingBound(targetEnding.version,manual)
+      playingAuto=autoEnding
+      if(previews.has(item.id))previews.set(item.id,playingAuto?autoKey(targetEnding.number):targetEnding.version)
+    }else playingAuto=false
     applyMountStatus(result)
     if (result.mountStatus !== (unloading ? 0 : 1)) {
       throw new Error(unloading ? '卸载未完成，详细原因见 GakuLoader 日志。'
@@ -477,20 +533,25 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
 const S={active:-1, list:false, sort:'默认顺序',avail:'全部状态',view:'library'}
 const covers={},versions={},saved=new Set()
 try{for(const id of JSON.parse(localStorage.getItem('stage.saved')||'[]'))saved.add(id)}catch{}
-const needsDownload=i=>available&&!available.has(stages[i].id)
+const needsDownload=i=>available&&!available.has(stages[i].ending?.scene??stages[i].id)
 const esc=t=>String(t??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const btn=(a,t,c='',title='')=>`<button data-do="${a}" class="${c}" ${title?'title="'+esc(title)+'" aria-label="'+esc(title)+'"':''}>${t}</button>`
 const ib=(a,k,title,c='')=>btn(a,I(k),'icon '+c,title)
 const categoryText=x=>x.external?x.builtin?'内置':'已导入':x.category.replace(/(.+)舞台$/,(_,s)=>['结局','独立'].includes(s)?s+'舞台':s.trim())
 const title=x=>x.musicTitle||x.displayName
+function endingTitle(song,choice=song.ending){
+ return choice?[title(song),'结局 '+choice.number,choice.actorName].join(' · '):title(song)
+}
 const artist=x=>x.category==='角色个人曲舞台'?x.displayName.split(' #')[0]:categoryText(x)
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 const art=(i,kind='live')=>{
- const x=stages[i],key=(linkedVocal(x)?'':covers[i])||versions[i]||''
+ const x=stages[i]
+ const key=x.ending ? (x.autoEnding?'':x.ending.actor) : (linkedVocal(x)?'':covers[i])||versions[i]||''
+ if(x.ending&&kind==='live')return endingCover(x.ending)
  if(!x.art?.includes(kind))return ''
  return './covers/'+x.id+'_'+(key&&x.art.includes(key+'_'+kind)?key+'_':'')+kind+'.webp'
 }
-const picture=(i,k='live')=>art(i,k)?`<img alt="" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?2:1}" height="1" src="${art(i,k)}">`:`<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
+const picture=(i,k='live')=>art(i,k)?`<img alt="${esc(endingTitle(stages[i]))}" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" src="${art(i,k)}">`:`<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
 const current=()=>stages[S.active]
 const day=x=>x.timeOfDay?I(x.timeOfDay==='夜晚'?'moon':'sun',14)+x.timeOfDay:''
 const meta=x=>`<span class="meta">${esc(artist(x))}${day(x)?'<em></em>'+day(x):''}</span>`
@@ -511,13 +572,13 @@ const hero=()=>{
  <div class="visual" aria-hidden="true"><div class="heroGlow">${scene}</div>${scene}</div>
  <div class="heroText"><div class="eyebrow">${I('wave',19)}当前舞台</div>
  <div class="heroTitle"><h1 class="stageTitle">${esc(title(x))}</h1>${detailButton(S.active)}</div>
- <div class="sub">${x.musicTitle?esc(artist(x))+'<em></em>':''}${x.external?'外部舞台':x.category==='角色个人曲舞台'?'角色个人曲':x.musicTitle?'内置舞台':categoryText(x)}${day(x)?'<em></em>'+day(x):''}</div>
+ <div class="sub">${x.musicTitle?esc(x.ending?x.ending.actorName+' · 结局 '+x.ending.number:artist(x))+'<em></em>':''}${x.external?'外部舞台':x.category==='角色个人曲舞台'?'角色个人曲':x.musicTitle?'内置舞台':categoryText(x)}${day(x)?'<em></em>'+day(x):''}</div>
  <div class="row">${btn('console','进入控制台'+I('arrow',16),'primary')+btn('locate','定位舞台','soft locateStage','定位当前舞台')+btn('unmount','卸载舞台','danger quickUnload','卸载当前舞台')}
  ${lastStatus?.duration?btn('play','<span class="playIcon"></span><span class="now"></span><span class="separator">/</span>'+fmt(lastStatus.duration)+'<b id="shortBar"></b>','mini','播放或暂停'):''}</div></div></section>`
 }
 function stageAction(i){
  const name=title(stages[i])
- if(mountingNative && pendingStageId===stages[i].id)
+ if(mountingNative && pendingStageId===(stages[i].ending?.scene??stages[i].id))
   return '<button class="go mountBusy" disabled aria-busy="true">载入中</button>'
  if(S.active===i)return btn('unmount','卸载舞台','go removeStage','卸载舞台 '+name)
  if(!available)return btn('retry',availabilityError?'重试':'读取中','go')
@@ -525,11 +586,19 @@ function stageAction(i){
  if(needsDownload(i))return btn('download:'+i,'下载','go','下载舞台 '+name)
  return btn('mount:'+i,'载入舞台','go','载入舞台 '+name)
 }
+function performanceMode(i){
+ const x=stages[i]
+ if(!x.musicTitle&&!x.endingChoices)return ''
+ if(!x.endingChoices)return '<span class="liveMode fixedMode">常规 Live</span>'
+ const numbers=[...new Set(x.endingChoices.map(v=>v.number))].sort()
+ return '<span class="liveMode">'+
+  select('mode:'+i,'演出版本',[['','常规 Live'],...numbers.map(n=>[n,'结局 '+n])],x.ending?.number??'',true)+'</span>'
+}
 function cards(){
  const result=stages.map((x,i)=>i).filter(i=>{
   const x=stages[i]
-  return (category==='ALL'||x.category===category)&&(!S.saved||saved.has(stages[i].id))&&
-  (!S.query||[title(x),x.displayName,x.association,x.id,x.musicId,artist(x)].join(' ').toLowerCase().includes(S.query.trim().toLowerCase()))&&
+  return inCategory(x,category)&&(!S.saved||saved.has(stages[i].id))&&
+  (!S.query||[title(x),x.displayName,x.association,x.id,x.musicId,artist(x),x.endingChoices?.map(v=>v.label+' 结局 '+v.number+' '+place(v)).join(' ')].join(' ').toLowerCase().includes(S.query.trim().toLowerCase()))&&
   (S.avail==='全部状态'||(S.avail==='需下载'?needsDownload(i):!needsDownload(i)&&!x.referenceOnly))
  })
  if(S.sort==='按曲名')result.sort((i,j)=>title(stages[i]).localeCompare(title(stages[j]),'zh'))
@@ -540,12 +609,12 @@ function cards(){
  $('#cards').className=S.list?'playlist':'tiles'
  $('#cards').innerHTML=result.map((i,index)=>{
   const x=stages[i],active=S.active===i, need=needsDownload(i)
-  const selectable=x.versions?.length>1||x.coverOptions
+  const selectable=x.ending||x.versions?.length>1||x.coverOptions
   const pick=selectable?'<div class="pick">'+I(x.coverOptions?'layers':'mic',15)+(voice(i,true)||options(i,true))+'</div>':x.musicTitle?'<div class="pick">'+I('mic',15)+'<span class="fixedSource">原版音源'+(x.slots?' · '+esc(String(x.slots))+'人':'')+'</span></div>':''
   const save=ib('save:'+i,'heart',saved.has(stages[i].id)?'取消收藏':'收藏 '+title(x),'save '+(saved.has(stages[i].id)?'liked':''))
   const action=x.referenceOnly?'':stageAction(i)
-  const label='<span class="cardName"><strong title="'+esc(title(x))+'">'+esc(title(x))+'</strong>'+detailButton(i,'cardDetail')+'</span>'
-  const asset='<code class="asset">'+esc(x.id)+'</code>'
+  const label='<span class="cardName"><strong title="'+esc(endingTitle(x))+'">'+esc(title(x))+'</strong>'+detailButton(i,'cardDetail')+'</span>'
+  const asset='<code class="asset">'+esc(x.ending?.timeline??x.id)+'</code>'
   const jacket=art(i,'jacket')?picture(i,'jacket'):''
   if(S.list){
    const leading=active?btn('console:'+i,I('wave',17),'rowLive','已接入 · 打开控制台'):'<span class="rowIndex">'+String(index+1).padStart(2,'0')+'</span>'
@@ -553,7 +622,7 @@ function cards(){
    return `<article class="songRow ${active?'active':''}" id="card${i}">
     ${art(i)?'<div class="rowArt">'+picture(i)+'</div>':''}
     ${leading}${cover}
-    <div class="caption">${label}${meta(x)}${asset}</div>
+    <div class="caption"><div class="cardCopy">${label}${meta(x)}${asset}</div>${performanceMode(i)}</div>
     ${pick}
     <time>${x.duration?fmt(x.duration):'—'}</time>
     ${save}${action||'<span class="pendingStage">待核对</span>'}
@@ -562,7 +631,7 @@ function cards(){
   return `<article class="${active?'active':''}" id="card${i}">
    <div class="tile">
    <span class="pic">${picture(i)}${x.duration?'<time class="liveDuration">'+fmt(x.duration)+'</time>':''}${active?btn('console:'+i,I('wave',14)+'已接入'+I('right',12),'badge activeLink','打开控制台'):x.referenceOnly?'<span class="badge">待核对</span>':need?'<span class="badge">需下载</span>':''}</span>
-   <span class="caption">${jacket?'<span class="cardJacket">'+jacket+'</span>':''}<span class="cardCopy">${label}${meta(x)}${asset}</span></span></div>
+   <span class="caption">${jacket?'<span class="cardJacket">'+jacket+'</span>':''}<span class="cardCopy">${label}${meta(x)}${asset}</span>${performanceMode(i)}</span></div>
    <div class="cardActions">${pick||'<div class="pick staticPick">'+I(x.motionDuration?'wave':'person',15)+(x.motionDuration?'角色动作轨':x.venueAudio?'摄影站位 · 原版音源':'摄影站位')+'</div>'}${action}</div>${save}
   </article>`
  }).join('')||`<div class="empty">${I(S.saved?'heart':'search',34)}<h2>${S.saved&&!saved.size?'还没有收藏舞台':'没有匹配的舞台'}</h2>${btn('reset','查看全部舞台','soft')}</div>`
@@ -573,6 +642,13 @@ function linkedVocal(x){
 }
 function options(i,compact=false){
  const x=stages[i]
+ if(x.ending){
+  const actors=x.endingChoices.filter(v=>v.number===x.ending.number)
+  if(actors.length===1)return '<span class="fixedSource">'+esc(x.ending.actorName)+'</span>'
+  const choices=actors.map(v=>[v.version,v.actorName])
+  choices.unshift([autoKey(x.ending.number),'自动匹配'])
+  return select('ending:'+i,'演出音源',choices,x.autoEnding?autoKey(x.ending.number):x.ending.version,compact)
+ }
  if(x.coverOptions)return select('cover:'+i,'封面',x.coverOptions.map(o=>[o.id,o.label]),covers[i]||'',compact)
  if(linkedVocal(x)){
   const choices=x.versions.map(({id,label})=>{
@@ -600,11 +676,41 @@ async function copyAsset(button){
   button.title='已选中，请按 Ctrl+C 复制'
  }
 }
+async function downloadBackground(button,i){
+ const image=button.closest('.stageArt').querySelector('img[data-kind="live"]')
+ if(!image?.complete||!image.naturalWidth||button.disabled)return
+ const src=image.getAttribute('src')
+ if(!/^\.\/covers\/[^/\\?#]+\.(webp|png)$/i.test(src))return
+ const name=endingTitle(stages[i]).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim().slice(0,80)
+ button.disabled=true
+ try{
+  // The packed 2:1 textures are displayed at 16:9 by .stageArt.
+  const canvas=document.createElement('canvas')
+  canvas.width=image.naturalWidth
+  canvas.height=Math.round(canvas.width*9/16)
+  const ctx=canvas.getContext('2d')
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(image,0,0,canvas.width,canvas.height)
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+  if(!png)throw Error()
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(png)
+  link.download=(name?name+' - ':'')+'背景图-'+src.slice('./covers/'.length).replace(/\.\w+$/,'.png')
+  document.body.append(link)
+  try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
+  button.title='下载背景图'
+ }catch{
+  button.title='背景图生成失败，请重试'
+  button.textContent='!'
+ }finally{button.disabled=false}
+}
 function details(i){
  const x=stages[i],active=S.active===i
  const fact=(icon,key,value)=>`<div><dt>${I(icon,14)}${key}</dt><dd>${value}</dd></div>`
  const facts=[
   x.duration&&fact('clock','时长',fmt(x.duration)),
+  x.ending&&fact('layers','演出场地',place(x.ending)),
+  x.ending&&fact('camera','结局机位',x.ending.number==='01'?'原版自动切镜':'6 个可选机位'),
   x.slots&&fact('person','站位',x.slots+' 位'),
   x.sizeBytes&&fact('box','舞台包',(x.sizeBytes/1048576).toFixed(1)+' MB'),
   x.dependencyCount!=null&&fact('layers','依赖',x.dependencyCount+' 项')
@@ -615,19 +721,28 @@ function details(i){
  dialog.dataset.stage=i
  modal('舞台详情',`<div class="preview stageArt">${picture(i)}
   <span class="stageState">${I(active?'wave':needsDownload(i)?'download':'layers',15)}${status}</span>
+  ${art(i)?ib('backgroundDownload:'+i,'download','下载背景图','starStage backgroundDownload'):''}
   ${ib('save:'+i,'heart',saved.has(x.id)?'取消收藏':'收藏','starStage '+(saved.has(x.id)?'liked':''))}
  </div>
  <div class="row detailName">${art(i,'jacket')?'<div class="jacket">'+picture(i,'jacket')+'</div>':''}
- <div class="break"><h3>${esc(title(x))}</h3><p>${esc(x.musicTitle?x.displayName:categoryText(x))}</p></div></div>
+ <div class="break"><h3>${esc(title(x))}</h3><p>${esc(x.ending?['结局 '+x.ending.number,x.autoEnding?'自动匹配':x.ending.actorName,place(x.ending)].join(' · '):x.musicTitle?x.displayName:categoryText(x))}</p></div></div>
  ${facts.length?'<dl class="stageFacts">'+facts.join('')+'</dl>':''}
-  ${options(i)}
+  ${x.endingChoices?performanceMode(i):''}${options(i)}
  ${x.referenceOnly?'<p>结局版本待核对，暂时无法接入。</p>':''}
-  <div class="assetId"><span>资产 ID</span><code>${esc(x.id)}</code>${ib('copyAsset','copy','复制资产 ID')}</div>`,footer)
+  <div class="assetId"><span>资产 ID</span><code>${esc(x.ending?.timeline??x.id)}</code>${ib('copyAsset','copy','复制资产 ID')}</div>`,footer)
  dialog.classList.add('stageDetails')
+ const preview=dialog.querySelector('.stageArt img[data-kind="live"]')
+ const downloadButton=dialog.querySelector('.backgroundDownload')
+ if(preview&&downloadButton){
+  const update=()=>{downloadButton.hidden=!preview.complete||!preview.naturalWidth}
+  preview.addEventListener('load',update)
+  preview.addEventListener('error',update)
+  update()
+ }
  syncVocalSelectors(i)
 }
 function detailButton(i,kind='detailCue'){
- return btn('detail:'+i,'舞台详情',kind,title(stages[i])+' · 查看舞台详情')
+ return btn('detail:'+i,'详情',kind,title(stages[i])+' · 查看舞台详情')
 }
 const exits = new WeakMap()
 function showNotice(card){
@@ -665,7 +780,7 @@ for(const node of $$('#feedback>.notice')){
  card.hidden=true
  const refresh=()=>{
   const value=node.hidden?'':node.textContent
-  if(previous===value)return
+  if(previous===value && node.id!=='capture-notice')return
   clearTimeout(timer)
   fadingText.textContent=value?'':previous
   previous=value
@@ -726,10 +841,17 @@ window.addEventListener('scroll',()=>{
  if(delta>20||delta<-10||scrollY===0)lastShelfY=scrollY
 },{passive:true})
 function locateStage(){
- const id='#card'+S.active
+ if(S.playing<0)return
+ const id='#card'+S.playing
+ if(S.active!==S.playing){
+  const song=stages[S.playing]
+  previews.set(song.id,playingPreview(song))
+  renderStages()
+ }
  if(dialog.open)dialog.close()
  if(!$(id)){
   reset()
+  previews.set(stages[S.playing].id,playingPreview(stages[S.playing]))
   renderStages()
  }
  const card=$(id),box=card.getBoundingClientRect(),inset=pinTop+shelf.offsetHeight
@@ -757,14 +879,15 @@ function locateStage(){
 }
 function voice(i){
  const x=stages[i]
+ if(x.ending)return options(i,true)
  const choices=x.versions.map(v=>{
-  const label=v.id?v.label:'自动匹配人物音源'
+  const label=v.id?v.label:'自动匹配'
   return [v.id,S.list?label:v.id?label.replace(/\s*演唱$/,''):'自动匹配']
  })
  return x.versions.length>1?select('voice:'+i,'演出音源',choices,x.version,true):''
 }
 let heroKey=''
-const keyForHero=()=>[lastStatus?.mountStatus,lastStatus?.activeStageId,lastStatus?.externalPackageName,lastStatus?.duration,lastStatus?.mountStatus===1?'':stageNotice()].join('/')
+const keyForHero=()=>[lastStatus?.performanceVersion,lastStatus?.mountStatus,lastStatus?.activeStageId,lastStatus?.externalPackageName,lastStatus?.duration,lastStatus?.mountStatus===1?'':stageNotice()].join('/')
 // Coalesce asynchronous startup responses without delaying user actions.
 let stageRenderFrame = null, stageRenderTimer
 function queueStageRender(){
@@ -777,15 +900,36 @@ function renderStages(){
  if(stageRenderFrame!==null)cancelAnimationFrame(stageRenderFrame)
  clearTimeout(stageRenderTimer)
  stageRenderFrame=null
- S.active=stages.findIndex(x=>x.id===activeStageId)
+ const playingVersion=lastStatus?.performanceVersion??''
+ S.playing=stages.findIndex(x=>x.endingChoices?.some(v=>v.scene===activeStageId&&v.version===playingVersion))
+ if(S.playing<0)S.playing=stages.findIndex(x=>x.id===activeStageId)
+ S.active=S.playing
  S.query=search.value
  stages.forEach((x,i)=>{
   x.versions=performanceVersions[x.id]||[]
-  x.version=(i===S.active?lastStatus.performanceVersion:selectedVersions.get(x.id))??x.versions[0]?.id??''
-  versions[i]=vocalCoverCharacter(x.version,i===S.active?lastStatus.performanceSinger:'')
+  x.autoEnding=false
+  x.ending=i===S.playing?x.endingChoices?.find(v=>v.version===playingVersion):undefined
+  x.version=(i===S.playing?playingVersion:selectedVersions.get(x.id))??x.versions[0]?.id??''
+  x.duration=x.ending?.duration??x.regularDuration
+  versions[i]=vocalCoverCharacter(x.version,i===S.playing?lastStatus.performanceSinger:'')
  })
+ // Render the actual transport independently of the version being browsed.
  heroKey=keyForHero()
  $('#hero').innerHTML=hero()
+ stages.forEach((x,i)=>{
+  if(!x.endingChoices)return
+  const regular=(i===S.playing&&!x.ending?playingVersion:selectedVersions.get(x.id))??x.versions[0]?.id??''
+  const singer=x.ending?.actor||vocalCoverCharacter(regular,i===S.playing?lastStatus.performanceSinger:'')||covers[i]
+  const preview=previews.get(x.id)??(category===endingCategory?autoKey('01'):'')
+  const number=preview.startsWith('auto-')?preview.slice(5):''
+  x.autoEnding=!!number&&hasSingers(x,number)
+  x.ending=number?(matchEndingSinger(x,number,lastStatus)??findEnding(x,number,singer)):
+   x.endingChoices.find(v=>v.version===preview)
+  x.version=x.ending?.version??regular
+  x.duration=x.ending?.duration??x.regularDuration
+  versions[i]=x.ending?.actor||vocalCoverCharacter(regular,i===S.playing&&activeStageId===x.id?lastStatus.performanceSinger:'')
+  if(i===S.playing&&x.version!==playingVersion)S.active=-1
+ })
  if(dialog.open && dialog.classList.contains('stageDetails')){
   const i=Number(dialog.dataset.stage)
   const field=dialog.querySelector('select[data-key]')?.closest('.field')
@@ -895,6 +1039,168 @@ function syncFilters(){
 }
 const resourceButton=$('#resource-toggle')
 const resourceTray=$('#resource-tray')
+const capButton=$('#cap-toggle')
+const capTray=$('#cap-tray')
+const capStatus=$('#cap-status')
+const capOptions=[...capTray.querySelectorAll('[data-cap]')]
+const capLabel=mode=>capOptions.find(option=>option.dataset.cap===mode)?.textContent ?? '未知'
+let capSaving=false, capError=''
+function renderCap(state){
+ const sharp=$('#fsr-sharp')
+ sharp.disabled=capSaving||!state?.fsr
+ if(document.activeElement!==sharp)sharp.value=state?.fsrSharp??30
+ $('#fsr-value').textContent=sharp.value+'%'
+ const scaleStatus=({off:'跟随游戏',waiting:'等待舞台',offline:'离线期间暂停',unsupported:'URP 接口不可用或写入失败',readback:'URP 参数已读回',conflict:'游戏已改写，关闭后可重试',restore:'恢复失败，正在重试'})[state?.fsrStatus]??''
+
+ $('#ssaa-status').textContent=state?.ssaa?scaleStatus:'关闭'
+ $('#fsr-status').textContent=state?.ssaa?'关闭':scaleStatus
+ const mode=state?.mode ?? 'game'
+ const rt=lastStatus?.swingRuntime, wind=lastStatus?.actorRuntime?.wind
+ const physical=state?.physics??0
+ const frequency=physical===1?state.hz:60
+ const sampling=physical!==2&&rt?.service&&rt.ready&&rt.bound&&rt.responding&&lastStatus.playing&&rt.rate>0
+ $('#swing-target').textContent=physical===2?'原生':frequency+' Hz'
+ $('#swing-actual').textContent=sampling?rt.rate+' Hz':physical!==2&&rt?.bound&&lastStatus.playing?'等待采样':'—'
+ $('#swing-interval').textContent=sampling?(1000/rt.rate).toFixed(2)+' ms':'—'
+ $('#cap-effective').textContent=state?.fallback?'等待物理响应 · 暂限 60 FPS':
+  state?.overridden&&mode!=='game'?'舞台限帧 · '+mode+' FPS':'FPS'
+ $('#swing-power').textContent=wind?'波动力 '+Number(wind.lastSample?.[6]??0).toFixed(2):''
+ $('#swing-fixed').hidden=physical!==1
+ $('#swing-gain').hidden=state?.wind!==2
+ for(const el of capTray.querySelectorAll('[data-setting]')){
+  el.setAttribute('aria-pressed',String(Number(el.dataset.value)===(state?.[el.dataset.setting]??0)))
+  el.disabled=capSaving||(["fsr","ssaa"].includes(el.dataset.setting)&&state?.[el.dataset.setting]==null)
+ }
+ for(const key of ['warm','interpolate']){
+  const el=$('#swing-'+key)
+  el.disabled=physical===2||capSaving
+  el.checked=state?.[key]??true
+ }
+ for(const key of ['percent','hz']){
+  const el=$('#swing-'+key)
+  if(document.activeElement!==el)el.value=state?.[key]??(key==='hz'?60:100)
+ }
+ $('#swing-percent-value').textContent=$('#swing-percent').value+'%'
+ $('#cap-value').textContent=mode==='game'?capLabel(mode):mode+' 帧'
+ for(const option of capOptions){
+  option.setAttribute('aria-pressed',String(option.dataset.cap===mode))
+  option.disabled=capSaving||!state
+ }
+ capStatus.textContent=capError || (!state?'等待插件连接':
+  physical!==2&&rt?.bound&&rt.ready&&rt.responding&&state.interpolate&&rt.smooth===false?'姿态插值暂不可用':'')
+ capStatus.hidden=!capStatus.textContent
+}
+function positionSettingsTray(tray){
+ if(tray.hidden)return
+ tray.style.translate='none'
+ const r=tray.getBoundingClientRect()
+ const x=Math.max(8-r.left,Math.min(0,innerWidth-8-r.right))
+ tray.style.translate=Math.round(x)+'px '+Math.max(0,Math.ceil(8-r.top))+'px'
+}
+// Keep help outside the scrolling tray so it cannot clip at either edge.
+let shownHelp=null
+function hideSettingHelp(){
+ if(!shownHelp)return
+ shownHelp.tip.hidden=true
+ shownHelp=null
+}
+for(const button of document.querySelectorAll('.resourceActions .resourceHelp')){
+ const tip=document.getElementById(button.getAttribute('aria-describedby'))
+ tip.className='settingTip'
+ tip.hidden=true
+ document.body.append(tip)
+ function show(){
+  hideSettingHelp()
+  shownHelp={button,tip}
+  tip.hidden=false
+  const r=button.getBoundingClientRect()
+  const left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,r.right-tip.offsetWidth))
+  const above=r.top-tip.offsetHeight-6
+  tip.style.left=left+'px'
+  tip.style.top=Math.max(8,above>=8?above:Math.min(r.bottom+6,innerHeight-tip.offsetHeight-8))+'px'
+ }
+ function hide(){if(shownHelp?.button===button)hideSettingHelp()}
+ button.onmouseenter=button.onfocus=show
+ button.onmouseleave=()=>{if(document.activeElement!==button)hide()}
+ button.onblur=hide
+ button.onclick=show
+}
+window.addEventListener('scroll',hideSettingHelp,true)
+window.addEventListener('resize',()=>{
+ hideSettingHelp()
+ for(const tray of [capTray,aaTray,resourceTray])positionSettingsTray(tray)
+})
+function toggleCap(open){
+ if(open){
+  toggleAA(false)
+  toggleResources(false)
+  toggleFilters(false)
+  capError=''
+  renderCap(lastStatus?.frameRate)
+ }
+ if(!open&&shownHelp&&capTray.contains(shownHelp.button))hideSettingHelp()
+ capTray.hidden=!open
+ if(open)positionSettingsTray(capTray)
+ capButton.setAttribute('aria-expanded',String(open))
+}
+capButton.onclick=()=>toggleCap(capTray.hidden)
+capButton.parentElement.addEventListener('keydown',e=>{
+ if(e.target.closest('input,[data-setting]'))return
+ if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+ e.preventDefault()
+ if(capTray.hidden)toggleCap(true)
+ const current=capOptions.indexOf(e.target)
+ const index=e.key==='Home'?0:e.key==='End'?capOptions.length-1:
+  current<0?capOptions.findIndex(o=>o.getAttribute('aria-pressed')==='true'):
+  (current+(e.key==='ArrowUp'?-1:1)+capOptions.length)%capOptions.length
+ capOptions[index]?.focus({preventScroll:true})
+})
+async function saveSwing(patch){
+ if(capSaving)return
+ capSaving=true;capError=''
+ try{
+  const result=await requestStage('stage.frameRate',{mode:lastStatus?.frameRate?.mode??'game',...patch})
+  if(!result?.frameRate)throw Error('帧率与画质设置未保存')
+  applyMountStatus(result)
+ }catch(e){capError=e.message}
+ finally{capSaving=false;renderCap(lastStatus?.frameRate)}
+}
+for(const key of ['warm','interpolate','percent','hz']){
+ const el=$('#swing-'+key)
+ el.onchange=()=>{
+  const value=el.type==='checkbox'?el.checked:Math.min(+el.max,Math.max(+el.min,Math.round(+el.value)))
+  el.blur()
+  saveSwing({[key]:value})
+ }
+}
+$('#fsr-sharp').oninput=e=>$('#fsr-value').textContent=e.target.value+'%'
+$('#fsr-sharp').onchange=e=>saveSwing({fsrSharp:Number(e.target.value)})
+$('#swing-percent').oninput=e=>$('#swing-percent-value').textContent=e.target.value+'%'
+capTray.onclick=async e=>{
+ const setting=e.target.closest('[data-setting]')
+ if(setting)return saveSwing({[setting.dataset.setting]:Number(setting.dataset.value)})
+ const option=e.target.closest('[data-cap]')
+ if(!option||capSaving||option.disabled)return
+ if(option.getAttribute('aria-pressed')==='true'){
+  capError=''
+  renderCap(lastStatus?.frameRate)
+  return
+ }
+ capError=''
+ capSaving=true
+ renderCap(lastStatus?.frameRate)
+ try{
+  const snapshot=await requestStage('stage.frameRate',{mode:option.dataset.cap})
+  if(!snapshot?.frameRate)throw new Error('当前插件不支持最大帧率设置。')
+  applyMountStatus(snapshot)
+ }catch(error){
+  capError=error.message
+ }finally{
+  capSaving=false
+  renderCap(lastStatus?.frameRate)
+  if(!capTray.hidden && document.activeElement===document.body)option.focus({preventScroll:true})
+ }
+}
 const aaButton=$('#aa-toggle')
 const aaTray=$('#aa-tray')
 const aaStatus=$('#aa-status')
@@ -921,13 +1227,16 @@ function renderAA(state){
  if(aaStatus.textContent!==message)aaStatus.textContent=message
 }
 function toggleAA(open){
+ if(open)toggleCap(false)
  if(open){
   toggleResources(false)
   toggleFilters(false)
   aaError=''
   renderAA(lastStatus?.antialiasing)
  }
+ if(!open&&shownHelp&&aaTray.contains(shownHelp.button))hideSettingHelp()
  aaTray.hidden=!open
+ if(open)positionSettingsTray(aaTray)
  aaButton.setAttribute('aria-expanded',String(open))
 }
 aaButton.onclick=()=>toggleAA(aaTray.hidden)
@@ -965,8 +1274,10 @@ aaTray.onclick=async e=>{
  }
 }
 function toggleResources(open){
- if(open){toggleFilters(false);toggleAA(false)}
+ if(open){toggleFilters(false);toggleAA(false);toggleCap(false)}
+ if(!open&&shownHelp&&resourceTray.contains(shownHelp.button))hideSettingHelp()
  resourceTray.hidden=!open
+ if(open)positionSettingsTray(resourceTray)
  resourceButton.setAttribute('aria-expanded',String(open))
 }
 resourceButton.onclick=()=>toggleResources(resourceTray.hidden)
@@ -976,12 +1287,14 @@ resourceTray.onclick=e=>{
  resourceButton.focus({preventScroll:true})
 }
 function toggleFilters(open){
- if(open){toggleResources(false);toggleAA(false)}
+ if(open){toggleResources(false);toggleAA(false);toggleCap(false)}
  filterTray.hidden=!open
  filterButton.setAttribute('aria-expanded',String(open))
  syncFilters()
 }
 function dismissFilters(e){
+ if(shownHelp&&!shownHelp.button.contains(e.target))hideSettingHelp()
+ if(!capTray.hidden&&!capTray.contains(e.target)&&!capButton.contains(e.target))toggleCap(false)
  if(!aaTray.hidden&&!aaTray.contains(e.target)&&!aaButton.contains(e.target))toggleAA(false)
  if(!resourceTray.hidden&&!resourceTray.contains(e.target)&&!resourceButton.contains(e.target))toggleResources(false)
  if(!filterTray.hidden&&!filterTray.contains(e.target)&&!filterButton.contains(e.target))toggleFilters(false)
@@ -989,6 +1302,8 @@ function dismissFilters(e){
 document.addEventListener('pointerdown',dismissFilters,true)
 document.addEventListener('focusin',dismissFilters)
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&shownHelp){hideSettingHelp();return}
+ if(e.key==='Escape'&&!capTray.hidden){toggleCap(false);capButton.focus({preventScroll:true})}
  if(e.key==='Escape'&&!aaTray.hidden){
   toggleAA(false)
   aaButton.focus({preventScroll:true})
@@ -1002,8 +1317,8 @@ document.addEventListener('keydown',e=>{
   filterButton.focus({preventScroll:true})
  }
 })
-function reset(){category='ALL';search.value='';Object.assign(S,{saved:false,sort:'默认顺序',avail:'全部状态'})}
-for(const [page,icon] of [['library','layers'],['console','sliders']]){
+function reset(){changeCategory('ALL');search.value='';Object.assign(S,{saved:false,sort:'默认顺序',avail:'全部状态'})}
+for(const [page,icon] of [['library','layers'],['console','sliders'],['photo','camera']]){
  $('[data-page="'+page+'"]').insertAdjacentHTML('afterbegin',I(icon,17))
 }
 for(const k of ['toTop','saved','grid','list','filter'])$('[data-do='+k+']').innerHTML=I(k==='saved'?'heart':k)
@@ -1027,7 +1342,13 @@ document.addEventListener('click',e=>{
  if(!b)return
  const [action,id]=b.dataset.do.split(':'),i=Number(id),x=stages[i]
  switch(action){
- case 'detail':details(i);return
+ case 'detail':
+  if(b.closest('#hero') && S.playing===i && S.active!==i){
+   previews.set(x.id,playingPreview(x))
+   renderStages()
+  }
+  details(i);return
+ case 'backgroundDownload':downloadBackground(b,i);return
  case 'copyAsset':copyAsset(b);return
  case 'save':
   if(saved.has(x.id))saved.delete(x.id);else saved.add(x.id)
@@ -1050,8 +1371,8 @@ document.addEventListener('click',e=>{
   dialog.close()
   if(!available)return loadAvailability()
   if(busy||x.referenceOnly)return
-  if(needsDownload(i)){if(!download)downloadStage(x)}
-  else changeStage('stage.mountNative',{id:x.id,version:x.version})
+  if(needsDownload(i)){if(!download)downloadStage(stages.find(s=>s.id===x.ending?.scene)??x)}
+  else changeStage('stage.mountNative',{id:x.ending?.scene??x.id,version:x.version},undefined,x.autoEnding)
   return
  default:return
  }
@@ -1067,8 +1388,14 @@ function syncVocalSelectors(i){
 }
 function syncStageArt(i){
  for(const img of $$('img[data-art="'+i+'"]')){
+  if(i!==S.active && img.closest('#hero'))continue
   const url=art(i,img.dataset.kind)
-  if(url && img.getAttribute('src')!==url)img.src=url
+  if(url && img.getAttribute('src')!==url){
+   const downloadButton=img.closest('.stageArt')?.querySelector('.backgroundDownload')
+   if(downloadButton)downloadButton.hidden=true
+   img.src=url
+  }
+  img.alt=endingTitle(stages[i])
  }
  syncVocalSelectors(i)
 }
@@ -1076,6 +1403,30 @@ document.addEventListener('change',e=>{
  const el=e.target
  if(!el.dataset.key)return
  const [k,id]=el.dataset.key.split(':'),i=Number(id),x=stages[i]
+ if(k==='mode'||k==='ending'){
+  if(busy){renderStages();return}
+  const actor=x.ending?.actor||versions[i]||covers[i]
+  const number=k==='mode'?el.value:x.ending.number
+  const automatic=k==='ending'?el.value===autoKey(number):
+   (x.ending?x.autoEnding:!vocalCoverCharacter(selectedVersions.get(x.id)))
+  const autoEnding=!!number&&automatic&&hasSingers(x,number)
+  const v=autoEnding?(matchEndingSinger(x,number,lastStatus)??findEnding(x,number,actor)):
+   k==='mode'?findEnding(x,number,actor):x.endingChoices.find(v=>v.version===el.value)
+  if(!v&&el.value)return
+  previews.set(x.id,autoEnding?autoKey(number):v?.version??'')
+  const detail=dialog.open
+  if(detail)dialog.close()
+  if(i===S.active&&v?.version===lastStatus?.performanceVersion){
+   setEndingAutomatic(autoEnding)
+   if(detail)details(i)
+  }else if(i===S.active){
+   void changeStage('stage.mountNative',{id:v?.scene??x.id,version:v?.version??selectedVersions.get(x.id)??''},undefined,autoEnding)
+  }else{
+   renderStages()
+   if(detail)details(i)
+  }
+  return
+ }
  if(k==='cover'){
   covers[i]=el.value
   for(const s of $$('select[data-key="cover:'+i+'"]'))s.value=el.value
@@ -1100,6 +1451,9 @@ document.addEventListener('change',e=>{
 
 const stagePageKey = 'gakustage.activePage'
 
+// Share the actual controls, drag state and clock across both pages.
+const transportNode = document.getElementById('stage-transport')
+const transportHome = transportNode.parentElement
 let libraryScrollY = 0
 export function showStagePage(page) {
   if (S.view === "library") libraryScrollY = window.scrollY
@@ -1113,7 +1467,10 @@ export function showStagePage(page) {
     document.getElementById(`${tab.dataset.page}-page`).hidden = !selected
   }
   try { window.sessionStorage.setItem(stagePageKey, page) } catch {}
+  const player = page === 'photo' ? document.getElementById('photo-player') : transportHome
+  if (transportNode.parentElement !== player) player.append(transportNode)
   S.view=page
+  if(page!=='library')leaveEndings()
   measureShelf()
   window.scrollTo({top:page==='library'?libraryScrollY:0,behavior:'instant'})
 }
@@ -1144,6 +1501,7 @@ document.querySelectorAll('[data-library]').forEach(tab => {
     measureShelf()
     firstResult()
     if(internal)loadAvailability()
+    else leaveEndings()
   })
 })
 $('#external-tools').addEventListener('input',firstResult)
@@ -1170,7 +1528,7 @@ categoryTabs.addEventListener('wheel',event=>{
 categoryTabs.addEventListener('click', event => {
   const button = event.target.closest('[data-category]')
   if (!button) return
-  category = button.dataset.category
+  changeCategory(button.dataset.category)
   renderStages();firstResult()
 })
 showLoading('catalog', '正在读取内置舞台目录')
@@ -1185,7 +1543,7 @@ fetch('./native_live_stages.json').then(response => {
   if (!response.ok) throw new Error('无法读取内部舞台目录。')
   return response.json()
 }).then(data => {
-  stages=data.stages.map(x=>({...media[x.id],...x,coverOptions:x.coverOptions?.length>1?x.coverOptions:null}))
+  stages=songCatalog(data).map(x=>({...media[x.id],...x,coverOptions:x.coverOptions?.length>1?x.coverOptions:null}))
   const navLibBadge = document.getElementById('nav-lib-badge')
   if (navLibBadge) navLibBadge.textContent = String(stages.length)
   if (lastStatus) applyMountStatus(lastStatus)
@@ -1197,7 +1555,7 @@ fetch('./native_live_stages.json').then(response => {
     'cnt-standalone': '独立舞台',
     'cnt-ending': '结局舞台',
   })) {
-    document.getElementById(id).textContent = String(name === 'ALL' ? stages.length : stages.filter(item => item.category === name).length)
+    document.getElementById(id).textContent = String(name === 'ALL' ? stages.length : stages.filter(item => inCategory(item,name)).length)
   }
   if (stages.length) queueStageRender()
 }).catch(error => { libraryFeedback(error.message) }).finally(() => showLoading('catalog'))

@@ -23,7 +23,7 @@ def active_assets(ui):
 def panel_files(ui):
     yield from sorted(active_assets(ui))
     for name in ('index.html','version.txt','GakuMotion-LICENSE.txt','native_live_stages.json',
-                 'lyrics_zh.json','native_performance_versions.json','tracks.bin'):
+                 'lyrics_zh.json','native_performance_versions.json','tracks.bin','ending-tracks.bin'):
         if (ui/name).is_file():
             yield ui/name
     if not (ui/'tracks.bin').exists():

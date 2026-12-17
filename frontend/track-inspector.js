@@ -301,11 +301,11 @@ export function createTrackInspector({ seek, settings, setSweat }) {
   }
 
   return {
-    render(next, show, disabled) {
+    render(next, show, disabled, timelineId) {
       snapshot = next
       locked = disabled
       card.hidden = !show
-      const id = show ? next.activeStageId : ''
+      const id = show ? (timelineId || next.activeStageId) : ''
       if (id !== stageId) { stageId = id; open(id) }
       updateStatus()
     },

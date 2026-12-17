@@ -3,7 +3,7 @@
 export async function loadTrackCatalog(id, signal) {
   const size = 16384
   const get = async (start, end) => {
-    const response = await fetch('./tracks.bin', { signal, headers: { Range: 'bytes=' + start + '-' + end } })
+    const response = await fetch(id.startsWith('tln_live_')?'./ending-tracks.bin':'./tracks.bin', { signal, headers: { Range: 'bytes=' + start + '-' + end } })
     if (!response.ok) throw new Error('无法读取轨道资源库')
     const bytes = new Uint8Array(await response.arrayBuffer())
     if (response.status === 206 && bytes.length !== end - start + 1) throw new Error('轨道数据不完整')

@@ -341,9 +341,6 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     try{return localStorage.getItem(durationKey)||''}catch{return ''}
   })
   const limit=show.frameLimit??Math.max(1,Math.ceil(duration*30))
-  const ambientKey=meni?'gakustage.ambient':'gakustage.ambient.'+stageId
-  const [lightNote,setLightNote]=useState('')
-  const [ambient,setAmbient]=useState(show.ambient)
   const [busy,setBusy]=useState(false)
   const [slots,setSlots]=useState(show.motions)
   const [audio,setAudio]=useState(show.audio)
@@ -425,12 +422,11 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     try{await send('stage.external.transport',{stageId,operation:'cast',...fields})}
     finally{setBusy(false)}
   }
-  function slider(key:'gain'|'size'|'ambient',title:string,max:number) {
+  function slider(key:'gain'|'size',title:string,max:number) {
     const scale=key==='size'?100:1
     return <label>{title} {Math.round(show[key]*scale)}%
-      <input key={key} type="range" min={key==='size'?10:0} max={max} value={key==='ambient'?ambient:undefined} defaultValue={key==='ambient'?undefined:Math.round(show[key]*scale)}
+      <input key={key} type="range" min={key==='size'?10:0} max={max} defaultValue={Math.round(show[key]*scale)}
         onChange={e=>{
-          if(key==='ambient'){setLightNote('');setAmbient(e.target.valueAsNumber)}
           void effect({[key]:e.target.valueAsNumber/scale})
         }}/></label>
   }
@@ -515,18 +511,11 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     </section>,document.getElementById('external-tracks')!)}
     {createPortal(<ExternalMaterials key={stageId} stageId={stageId}/>,document.getElementById('external-materials')!)}
     </>}
-    {(meni||duration>0) && createPortal(<section className="sub-box externalBox">
+    {createPortal(<section className="sub-box externalBox">
       <h3>{meni?'灯光与接触阴影':'角色灯光'}</h3>
       {!meni&&!show.lightCount&&<small>当前场景未发现可写的角色光照参数，可先编辑并保存灯光。</small>}
       <ExternalLighting time={time} stageId={stageId} meni={meni} limit={limit} seek={follow?undefined:f=>seekFrame(f,onError,profile,stageId)}>
-      {!profile&&<div className="btn-row">{slider('ambient','角色跟随调光',200)}{meni&&tuning('beamStrength','舞台灯色映射',0,200,'%',65)}
-      {meni && <>
-        <button className="btn btn-outline btn-sm" onClick={()=>{try {localStorage.setItem(ambientKey,String(ambient));setLightNote('已保存跟随调光强度')} catch {onError('无法保存强度')}}}>保存强度</button>
-        <button className="btn btn-outline btn-sm" onClick={()=>{const value=Number(localStorage.getItem(ambientKey)??100);setAmbient(value);void effect({ambient:value})}}>读取</button>
-        <button className="btn btn-outline btn-sm" onClick={()=>{setAmbient(100);void effect({ambient:100})}}>重置</button>
-      </>}
-      {lightNote && <span role="status">{lightNote}</span>}
-      </div>}
+      {meni&&tuning('beamStrength','舞台灯色映射',0,200,'%',65)}
       </ExternalLighting>
       <span className="muted">已写入 {show.lit} 个角色灯光参数</span>
     {meni && <>
