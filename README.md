@@ -94,6 +94,8 @@ npm run build
 - [摄影演出预设](docs/摄影演出预设.md)
 - [缓存复用与精简发布](docs/缓存复用与精简发布计划.md)
 
-## 致谢
+## 致谢与许可
+
+GakuStage 的项目代码采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only），另有许可声明的部分除外。游戏本体及游戏资源不在本授权范围内。
 
 感谢 GakuLoader 及 GakuMotion 作者 [@crested-ezios](https://github.com/crested-ezios)，以及 [GakuActors](https://github.com/54yq/GakuActors)和 [GakuAutoTools](https://github.com/crested-ezios/GakuAutoTools) 的运行时支持。感谢 [GakuBurstBridge](https://github.com/crested-ezios/GakuBurstBridge) 对早期版本的支持。项目使用 UnityPy 处理离线资产，使用 Vite 与 React 构建界面。随源码分发的 GakuMotion 组件许可见 [GakuMotion-LICENSE.txt](include/GakuMotion-LICENSE.txt)。
