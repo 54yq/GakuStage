@@ -3100,7 +3100,7 @@ static void StageTick(void*, float deltaTime) {
         if (state.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE && state.roarBundle.empty() &&
             state.venueProfile.IsObject()) {
             state.roarPerformance.Bind(il, scene, state.venueProfile,
-                std::filesystem::path(state.pluginsDir).parent_path().parent_path(), {}, nullptr);
+                std::filesystem::path(state.pluginsDir).parent_path().parent_path(), {}, nullptr, nullptr, &state.host);
             state.roarPerformance.LoadVenueMarks(state.venueProfile);
             state.venueMarksActive = true;
             state.lightingGroups = NativeStageEquipment::all;
@@ -3362,7 +3362,7 @@ static void StageTick(void*, float deltaTime) {
                 const auto dependencies = state.roarRunner.AssetLookupDependencies();
                 state.roarPerformance.Bind(il, scene, state.performanceProfile,
                     std::filesystem::path(state.pluginsDir).parent_path().parent_path(),
-                    dependencies, &state.performanceError, state.runner.independentLive ? &state.liveBinder : nullptr);
+                    dependencies, &state.performanceError, state.runner.independentLive ? &state.liveBinder : nullptr, &state.host);
                 state.roarPerformance.WarmLive(il,scene,state.performanceProfile,mount.log);
                 state.roarPerformance.SetActorReturnLog(mount.log);
                 state.roarPerformance.BeginPlacementLog(state.activeStageId);
@@ -4041,6 +4041,7 @@ static void StageShutdown(void*) {
         State().roarLighting.Reset(State().il2cpp);
         State().stageLighting.Reset(State().il2cpp);
     }
+    State().roarPerformance.CloseSwing();
     UnmountStageImpl();
 }
 

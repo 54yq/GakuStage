@@ -54,6 +54,7 @@ class NativePerformance {
     friend struct SuitcaseTest;
     friend struct CameraFineTest;
     friend struct PhotographyLayoutTest;
+    friend struct SwingPolicyLinkTest;
     GakuLogService actorReturnLog{};
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
@@ -2222,7 +2223,7 @@ class NativePerformance {
     };
     std::array<EngineMark,nativeActorSlots> engineMarks{};
 
-    void BindEngineLive(UnityIl2CppBridge& il, void* directorClass, int scene) {
+    void BindEngineLive(UnityIl2CppBridge& il, void* directorClass, int scene, const GakuHostApi* host = nullptr) {
         engineTransport.Resolve(il, directorClass);
         engineTransport.ResolveRate(il, directorClass);
         engineCamera = engineTransport;
@@ -2251,7 +2252,7 @@ class NativePerformance {
         }
         liveWind.Bind(il,[&](void* cls,auto visit){Visit(il,cls,scene,visit,true);});
         liveWind.BindNativeSetter(il);
-        liveWind.BindClock(il);
+        liveWind.BindClock(il, host);
         engineWindSources=static_cast<unsigned>(liveWind.sources.size());
     }
 
@@ -5622,7 +5623,7 @@ public:
 
     void Bind(UnityIl2CppBridge& il, int scene, const GakuMotion::jsonlite::Value& profile,
               const std::filesystem::path& gameRoot, const std::vector<void*>& dependencies,
-              const char** hifError, NativeLiveBinder* binder = nullptr) {
+              const char** hifError, NativeLiveBinder* binder = nullptr, const GakuHostApi* host = nullptr) {
         Reset(il);
         liveBinder = binder;
         engineLive = binder != nullptr;
@@ -5768,10 +5769,10 @@ public:
         }
         // all-004 Monitor/Chare_Monitor clip 154 has physical focal keys only.
         monitorUsesPhysicalLens = profile.StringPath("stage", "") == "env_3d_live_all004-00-noon";
-        if (engineLive) BindEngineLive(il, director, scene);
+        if (engineLive) BindEngineLive(il, director, scene, host);
         else {
             liveWind.Bind(il,[&](void* cls,auto visit){Visit(il,cls,scene,visit,true);});
-            liveWind.BindClock(il);
+            liveWind.BindClock(il, host);
         }
         if (profile.BoolPath("offscreenMonitor", false)) {
             monitorGetTexture = il.classGetMethod(camera, "get_targetTexture", 0);
@@ -6424,8 +6425,9 @@ public:
         ApplyPlacement(il, selected, 0., marks, alignment, false, false);
     }
 
+    void CloseSwing(){liveWind.physics.Close();}
     void ConfigureSwing(const StagePhysics& config){liveWind.settings=config;}
-    bool SwingReady()const{return liveWind.physics.stats.available && liveWind.physics.responding;}
+    bool SwingReady()const{return liveWind.physics.active && liveWind.physics.stats.available && liveWind.physics.responding;}
     std::string SwingStatus()const{return liveWind.physics.Status();}
     bool ActorWindReady(size_t slot) const {
         return slot<liveWind.actorWind.follow.size() && ActorSlotReady(slot) && !liveWind.sources.empty() && (!engineLive || liveWind.nativeSetter);
