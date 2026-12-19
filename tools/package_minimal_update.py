@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+from stage_licenses import license_files, check_licenses
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -15,6 +16,7 @@ def main():
     replacements = {f"GakuStage/Assets/{path.name}": path for path in args.asset}
     if len(replacements) != len(args.asset):
         parser.error("asset filenames must be unique")
+    replacements.update(license_files())
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
     from stage_ui_resources import panel_files
     locations = {"GakuStage.Assets/": "GakuStage/Assets/",
@@ -24,7 +26,7 @@ def main():
         for name in previous.namelist():
             target = name if name.startswith("GakuStage/") else next(
                 (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
-            if (not target or target in replacements
+            if (not target or target.casefold().startswith("gakustage/licenses/") or target in replacements
                     or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
                     or "/Generated/" in target
                     or (target.startswith("GakuStage/ExternalStage/") and target not in {
@@ -45,6 +47,7 @@ def main():
             if path.is_file():
                 out.write(path, "GakuStage/UI/" + path.relative_to(args.ui).as_posix())
     with ZipFile(args.output) as out:
+        check_licenses(out)
         if bad := out.testzip():
             raise ValueError(f"Archive integrity check failed: {bad}")
 

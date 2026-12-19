@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from stage_licenses import license_files, check_licenses
 import shutil
 import zipfile
 
@@ -153,6 +154,9 @@ def main():
     write(payload / "GakuStage.AudioRecipes.json", recipes)
     write(args.output / "local-test-audio.json", {**seed_config, "stages": recipes})
     zip_path = args.output / "GakuStage-compact-acceptance.zip"
+    for name, source_path in license_files().items():
+        (payload / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_path, payload / name)
     files = [p for p in payload.rglob("*") if p.is_file()]
     if args.full_library and any(path.suffix == ".wav" or path.name.startswith("sud_music_live_") for path in files):
         raise RuntimeError("A song asset was found in the full package")
@@ -160,6 +164,7 @@ def main():
         for path in sorted(files):
             archive.write(path, path.relative_to(payload).as_posix())
     with zipfile.ZipFile(zip_path) as archive:
+        check_licenses(archive)
         if archive.testzip():
             raise RuntimeError("The compact archive did not pass its integrity check")
     write(args.output / "package-report.json", {
