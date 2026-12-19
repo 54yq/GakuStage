@@ -1,5 +1,6 @@
 """Assemble an offline-built, first-use Stage ZIP without generated timeline files."""
 from pathlib import Path
+from stage_licenses import license_files, check_licenses
 import hashlib
 import json
 import sys
@@ -89,6 +90,7 @@ def package(plugins, panel, dll, output):
     files["GakuStage/Prepare/stage_legacy_cleanup.py"] = Path(__file__).with_name("stage_legacy_cleanup.py")
     files["GakuStage/Prepare/legacy-1.4.0.json"] = Path(__file__).resolve().parents[1] / "data/legacy-1.4.0.json"
     files["GakuStage.dll"] = dll
+    files.update(license_files())
     versions = (source / "Prepare/versions.tsv").read_text("utf-8-sig").splitlines()
     expected = {row.split("\t")[0]: row.split("\t")[1] for row in versions if row and not row.startswith("#")}
     if not targets or expected != {key: meta["sha256"] for key, meta in targets.items()}:
@@ -112,6 +114,7 @@ def write_checked_zip(partial, files, overrides):
         for name, path in sorted(files.items()):
             z.write(path, name)
     with ZipFile(partial) as z:
+        check_licenses(z)
         assert len(z.namelist()) == len(files) + len(overrides)
         for name, data in overrides.items():
             if z.read(name) != data:

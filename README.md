@@ -161,3 +161,5 @@ GakuStage 的项目代码采用 [GNU Affero General Public License v3.0](LICENSE
 感谢 [@crested-ezios](https://github.com/crested-ezios) 的 GakuLoader、GakuMotion、GakuAutoTools 和早期的 GakuBurstBridge，以及 GakuActors 的支持。项目使用 UnityPy、Vite 和 React。
 
 第三方许可见 [GakuMotion](include/GakuMotion-LICENSE.txt)、[ScreenshotManager](include/ScreenshotManager/LICENSE)、[VideoExporter](include/VideoExporter/LICENSE) 和 [vgmstream](data/audio-decoder/vgmstream-COPYING.txt)。
+
+组件来源、改编范围与许可全文位置见[第三方声明](THIRD_PARTY_NOTICES.md)。
