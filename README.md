@@ -2,14 +2,14 @@
 <h1 align="center">GakuStage</h1>
 <p align="center">《学园偶像大师》摄影模式的 3D Live 舞台插件 · Windows x64 · GakuLoader</p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.1"><img alt="GakuStage v2.0.1" src="https://img.shields.io/badge/GakuStage-v2.0.1-5277d7"></a>
+  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.3"><img alt="GakuStage v2.0.3" src="https://img.shields.io/badge/GakuStage-v2.0.3-5277d7"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2476b9">
   <img alt="Native Live" src="https://img.shields.io/badge/Live-Native-7662bd">
   <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img alt="4K 120 FPS" src="https://img.shields.io/badge/4K-120%20FPS-ce568c"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-v2.0.1-minimal.zip"><b>下载 2.0.1 精简包 · 279 MiB</b></a> ·
-  <a href="#下载与安装">安装与升级</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.1">更新说明</a>
+  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-v2.0.3-minimal.zip"><b>下载 2.0.3 精简包 · 262 MiB</b></a> ·
+  <a href="#下载与安装">安装与升级</a> · <a href="docs/安装实例.md">安装实例</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.3">更新说明</a>
 </p>
 
 GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原曲的运镜、站位和舞台效果，只换一位演唱者；也可以停在喜欢的动作上，绕到舞台侧面重新构图，拍一张照片，或把整首演出导出成带双语歌词的 MV。
@@ -50,32 +50,50 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 
 ## 下载与安装
 
-**[下载 GakuStage 2.0.1 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-v2.0.1-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-CleanLegacy.exe)
+**[下载 GakuStage 2.0.3 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-v2.0.3-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-CleanLegacy.exe)
 
-1. 完全退出游戏。首次使用请先安装 [Windows x64 版 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)。已有旧版请先备份插件与个人配置。
-2. 将精简包完整解压到游戏目录下的 `GakuLoader/plugins/`。确认目录结构如下，避免多套一层压缩包同名文件夹。
-3. 启动游戏，进入摄影模式，从 GakuLoader 打开 **GakuStage**。
+### 第一次安装
+
+先完全退出游戏。在 DMM 版游戏目录找到 `gakumas.exe`，以它所在的文件夹为游戏根目录。下面两个压缩包的解压位置不同。
+
+| 下载内容 | 放置位置 | 完成后检查 |
+| --- | --- | --- |
+| [GakuLoader Windows x64](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest) | 游戏根目录 | `version.dll`、`WebView2Loader.dll` 与 `gakumas.exe` 同级 |
+| 上方的 `GakuStage-v2.0.3-minimal.zip` | 游戏根目录下的 `GakuLoader\plugins\`，没有就新建 | `GakuStage.dll` 与整个 `GakuStage` 文件夹同级 |
+
+请下载 Release 的 **Assets** 中带有 `minimal.zip` 的文件。GitHub 自动生成的 `Source code` 只供开发使用。解压后保留全部文件，目录应如下所示（仅列出部分内容）。
 
 ```text
-GakuLoader/
-└── plugins/
-    ├── GakuStage.dll
-    └── GakuStage/
-        ├── Prepare/
-        ├── Tools/
-        │   ├── FFmpeg/
-        │   └── AudioDecoder/
-        └── NativeAudio.json
+游戏目录/
+├── gakumas.exe
+├── version.dll
+├── WebView2Loader.dll
+└── GakuLoader/
+    └── plugins/
+        ├── GakuStage.dll
+        └── GakuStage/
+            ├── UI/index.html
+            ├── Assets/
+            ├── Prepare/
+            ├── Tools/
+            └── NativeAudio.json
 ```
 
-上图只列出部分文件。请保留包内其他目录。精简包已包含原声解码与视频编码工具，无需另装 Python 或 FFmpeg。首次接入时，缺少的游戏资源会通过游戏下载器补齐，请保持联网。
+从 DMM 启动游戏，按 **F1** 打开 GakuLoader，确认能看到 **GakuStage 2.0.3**。进入摄影模式后打开 **舞台库 → 内置舞台**，选一首歌，点击 **载入舞台**。首次准备需要联网补齐缺失资源。精简包已带原声解码、视频编码及资源准备工具，无需另装 Python 或 FFmpeg。播放内置 Live 无需先安装或升级 GakuMotion。
+
+[按实际路径一步步安装、试播和排错](docs/安装实例.md) · [第一次播放 Live](#第一次播放-live)
+
+### 升级与资源修补
+
+完全退出游戏，备份现有插件、个人配置和自备资源。使用 1.5.0、1.5.1 或 2.0.x 标准目录时，把新版精简包解压到原来的 `GakuLoader\plugins\`，合并文件夹并覆盖同名文件。保留游戏缓存，DLL 和 UI 一起更新。
+
+若仍有独立的 `GakuStage.Assets`、`GakuStage.UI` 或 `GakuStage.ExternalStage` 目录，请先备份，再使用上方旧目录清理工具处理残留，最后解压新版。首次安装或已使用标准目录时跳过清理工具。
 
 在「资源管理」里，选择「当前舞台资源修补」可以重新载入当前或上次加载失败的内置演出。没有选中舞台时按钮为灰色。「全游戏资源修补」会检查全部内置舞台依赖，显示缺失或损坏的资源数量和预计下载总量。点击「确认下载」后才开始补齐，取消不会下载。
 
-- **从 1.5.0 / 1.5.1 升级**　合并目录并覆盖同名文件，保留个人配置和游戏缓存。无需运行清理工具。
-- **更早的旧版布局**　若 plugins 下还留有 `GakuStage.Assets`、`GakuStage.UI` 或 `GakuStage.ExternalStage` 等独立目录，请先备份，使用上方清理工具处理残留，再解压新版。
-
 ## 第一次播放 Live
+
+第一次使用可先跟着[安装实例](docs/安装实例.md)完成从解压到首次载入的检查。
 
 1. 进入 **舞台库 → 内置舞台**，搜索曲名，选择舞台并接入。第一次加载请等资源检查与音源准备完成。
 2. 打开 **控制台**，保留原站位和预设镜头，点击播放。先听一段，确认动作、声音和切镜正常。
