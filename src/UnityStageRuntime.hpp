@@ -30,6 +30,7 @@
 #include "NativeOctoDownload.hpp"
 #include "StageResources.hpp"
 #include "StageVenueSession.hpp"
+#include "PhotographyHandoff.hpp"
 
 namespace GakuStage {
 
@@ -338,6 +339,30 @@ struct UnityIl2CppBridge {
     }
 };
 
+// Only at admission and transition boundaries. Unknown activity is never dormant.
+inline int RoomActivity(UnityIl2CppBridge& il, int scene) {
+    auto* go = il.FindClass("UnityEngine", "GameObject");
+    auto* active = go ? il.classGetMethod(go, "get_activeInHierarchy", 0) : nullptr;
+    if (!active) return -1;
+    bool all = true;
+    void* args[]{il.typeGetObject(il.classGetType(go)), &all};
+    auto* list = args[0] ? il.Invoke(il.mFindObjectsOfType, nullptr, args) : nullptr;
+    auto* pin = list ? il.gcNew(list, true) : nullptr;
+    if (!pin) return -1;
+    int result = -1;
+    auto** items = reinterpret_cast<void**>(static_cast<char*>(list) + 32);
+    for (uintptr_t i = 0, n = il.arrayLength(list); i < n; ++i) {
+        if (!items[i] || il.ReadSceneHandle(items[i]) != scene) continue;
+        auto* value = il.Invoke(active, items[i]);
+        auto* raw = value && il.objectUnbox ? il.objectUnbox(value) : nullptr;
+        if (!raw) { result = -1; break; }
+        result = *static_cast<const bool*>(raw) ? 1 : 0;
+        if (result) break;
+    }
+    il.gcFree(pin);
+    return result;
+}
+
 // One page-file-backed timeline, never a path in Assets. The offline
 // worker writes it before publication. Unity gets its own pinned copy.
 struct StageTimelineMemory {
@@ -427,6 +452,8 @@ struct LiveBundleMountRunner {
         }
         return incomplete ? -1 : disabled;
     }
+    int dormantRoom{}, dormantOwner{};
+    std::wstring dormantName;
     int32_t expectedBackground = 0;
     int32_t hiddenBackgroundScene = 0;
     bool replaceBackground = true;
@@ -861,6 +888,9 @@ struct LiveBundleMountRunner {
                 const bool mountedExternal = runner.externalVenue && scene == runner.mountedSceneHandle &&
                     name == runner.sceneName;
                 if (!mountedExternal && !name.starts_with(L"env_3d_")) continue;
+                if (scene == runner.dormantRoom && scene != expected && !mountedExternal &&
+                    name == runner.dormantName && Owner() == runner.dormantOwner &&
+                    Active() != scene && RoomActivity(il, scene) == 0) continue;
                 if (found || scene != expected) return false;
                 found = scene;
             }

@@ -11,6 +11,7 @@ struct StagePhotographyInput {
     float sourceSeconds{};
     void* primaryActor{};
     int activeScene{};
+    RoomPair rooms;
 };
 
 inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mountedStage,
@@ -45,6 +46,7 @@ inline StagePhotographyInput ReadStagePhotography(UnityIl2CppBridge& il, int mou
             if (input.ownerScene) return activeOnly;
             input.ownerScene = scene;
         } else if (name.starts_with(L"env_3d_")) {
+            input.rooms.Add(scene);
             if (scene == active) input.backgroundScene = scene;
             if (scene == previousBackground) previousBackgroundLoaded = true;
             if (environment) multipleEnvironments = true;

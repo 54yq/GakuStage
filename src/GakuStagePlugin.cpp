@@ -114,7 +114,7 @@ struct StageRuntimeState {
     bool requirePhotographyInput = false;
     bool outsidePhotography = false;
     std::atomic<bool> ownsPhotographyBackground{false};
-    ULONGLONG motionHandoffStarted = 0;
+    ULONGLONG motionHandoffStarted = 0, nextRoomProbe = 0;
     ULONGLONG backgroundMissingSince = 0;
     uint64_t externalOwnerSession = 0;
     int32_t externalOwnerScene = 0;
@@ -2850,21 +2850,6 @@ static GakuStageMotionInputV1 FindStageMotionInput(const GakuHostApi& host) {
     return {};
 }
 
-static bool MotionBackgroundReady(const GakuHostApi& host, int photographyOwner) {
-    const auto service = FindStageMotionInput(host);
-    GakuStageMotionInput input{};
-    return !service.read || (service.read(&input) &&
-        (!input.photography || !input.ownerScene || input.ownerScene == photographyOwner));
-}
-
-static GakuStageMotionInput ReadMotionPhotography(const GakuHostApi& host, int photographyOwner) {
-    const auto service = FindStageMotionInput(host);
-    GakuStageMotionInput input{};
-    if (service.read && service.read(&input) && input.photography && input.ownerScene == photographyOwner)
-        return input;
-    return {};
-}
-
 // Match the existing BeginCameraRendering hook ABI. Never wait for the
 // panel or perform Unity work on a foreign thread.
 struct MovieRenderHook {
@@ -3066,7 +3051,10 @@ static void StageTick(void*, float deltaTime) {
     const bool suspended=free.SuspendsPreset();
     if(st.presetCameraSuspended && !suspended && st.performanceCamera) st.requestMotionCamera=true;
     st.presetCameraSuspended=suspended;
-    const auto motion = input.photography ? ReadMotionPhotography(st.host, input.ownerScene) : GakuStageMotionInput{};
+    PhotographyHandoff handoff;
+    if (input.photography) handoff.Read(FindStageMotionInput(st.host), input.ownerScene);
+    const auto motion = !handoff.failure && handoff.sample.photography && handoff.sample.ownerScene == input.ownerScene
+        ? handoff.sample : GakuStageMotionInput{};
     if(st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && input.primaryActor && motion.primaryActor) input.primaryActor=motion.primaryActor;
     if (input.photography) st.ClaimMotion();
     st.motionOwnsActorPose = st.poseYielded || (!st.pairedMotion && motion.hasMotion &&
@@ -3081,12 +3069,48 @@ static void StageTick(void*, float deltaTime) {
     const bool opening = !st.runner.pendingBundlePath.empty() && !st.externalOwnerScene && !venueTransition;
     bool handoffExpired = false;
     if (opening && input.photography) {
-        if (!st.motionHandoffStarted) st.motionHandoffStarted = now;
+        if (!st.motionHandoffStarted) {
+            st.motionHandoffStarted = now;
+            st.nextRoomProbe = 0;
+        }
         const auto elapsed = now - st.motionHandoffStarted;
         // Advertise ownership first so Motion can restore its background on its next tick.
         if (elapsed < 100) return;
-        if (!input.backgroundScene || !MotionBackgroundReady(st.host, input.ownerScene)) {
+        auto& runner = st.runner;
+        runner.dormantRoom = runner.dormantOwner = 0;
+        runner.dormantName.clear();
+        const auto& rooms = input.rooms;
+        if (rooms.count > 1) {
+            const int activeRoom = input.activeScene == input.ownerScene ? 0 : input.activeScene;
+            input.backgroundScene = 0;
+            if (rooms.count == 2 && !handoff.failure && now >= st.nextRoomProbe) {
+                st.nextRoomProbe = now + 500;
+                auto name = [&](int id) {
+                    void* args[]{&id};
+                    return LiveBundleMountRunner::ReadString(il.Invoke(il.mSceneGetName, nullptr, args));
+                };
+                const auto a = name(rooms.first), b = name(rooms.second);
+                if (RoomPair::Variants(a, b)) {
+                    input.backgroundScene = rooms.Select(activeRoom, RoomActivity(il, rooms.first), RoomActivity(il, rooms.second));
+                    if (input.backgroundScene) {
+                        const bool first = input.backgroundScene == rooms.first;
+                        runner.dormantRoom = first ? rooms.second : rooms.first;
+                        runner.dormantName = first ? b : a;
+                        runner.dormantOwner = input.ownerScene;
+                    }
+                }
+            }
+        }
+        if (const char* reason = handoff.Blocked(input.backgroundScene, rooms.count)) {
             if (elapsed < 5000) return;
+            if (mountContext.log && mountContext.log->write) {
+                const auto message = std::string("[GakuStage] mount blocked reason=") + reason +
+                    " owner=" + std::to_string(input.ownerScene) + " active=" + std::to_string(input.activeScene) +
+                    " environments=" + std::to_string(rooms.count) + " background=" + std::to_string(input.backgroundScene) +
+                    " motionOwner=" + std::to_string(handoff.sample.ownerScene) +
+                    " motion=" + (handoff.failure ? handoff.failure : "ready-or-absent");
+                mountContext.log->write(mountContext.log->context, GAKU_LOG_WARNING, message.c_str());
+            }
             handoffExpired = true;
         }
     }
@@ -3122,7 +3146,7 @@ static void StageTick(void*, float deltaTime) {
             st.activeAssetKey.clear();
             if (mountContext.log && mountContext.log->write)
                 mountContext.log->write(mountContext.log->context, leavingPhotography ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
-                    handoffExpired ? "[GakuStage] Motion did not release the photography background; mount cancelled." :
+                    handoffExpired ? "[GakuStage] Photography handoff timed out; mount cancelled." :
                     leavingPhotography ? "[GakuStage] Photography ended; retiring Stage before native scene loading." :
                     "[GakuStage] Internal stage requires an active photography session.");
         } else {
