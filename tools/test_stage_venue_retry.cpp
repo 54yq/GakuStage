@@ -8,15 +8,35 @@ static void TestExamAssets(const std::filesystem::path& assets) {
     runtime.assetsDir=assets.wstring();
     runtime.pluginsDir=assets.parent_path().parent_path().wstring();
     stageResources.Bind(runtime.assetsDir);
-    for (int i=0;i<5;++i) {
-        const auto id=i==4 ? std::string("env_3d_live_courtyard-00-00-noon") :
+    struct Candidate { int id; bool ready, primary; };
+    auto eligible=[](const Candidate& a){return a.ready;};
+    auto primary=[](const Candidate& a){return a.primary;};
+    const std::array<Candidate,3> roster{{{-100,false,true},{101,true,false},{-73006,true,true}}};
+    for (int i=0;i<6;++i) {
+        const auto id=i==5 ? std::string("env_3d_live_audition-00-00-noon") :
+            i==4 ? std::string("env_3d_live_courtyard-00-00-noon") :
             "env_3d_prod_audition-0"+std::to_string(i)+"-00-noon";
         assert(MountNativeStageVersion(id.c_str(),"",{},{},{},"sud_bgm_produce_2nd-audition-001"));
-        assert(runtime.roarBundle.ends_with("exam-actor-only.bundle"));
+        assert(runtime.roarBundle.ends_with(i==5 ? "-venue-effects.bundle" : "exam-actor-only.bundle"));
+        auto& clock=runtime.hifActor;
+        assert(runtime.ExamActorTrack() && clock.autoCastPending);
+        assert(!clock.ChooseOnce(std::array<Candidate,0>{},eligible,primary));
+        assert(clock.autoCastPending && clock.ChooseOnce(roster,eligible,primary)==-73006);
+        assert(!clock.ChooseOnce(roster,eligible,primary));
+        clock.autoCastPending=true;
+        assert(clock.ChooseOnce(roster,eligible,[](const auto&){return false;})==101);
         assert(runtime.performanceProfile.Find("hifActorMarks")->Size()==3);
         assert(runtime.performanceProfile.Find("hifActorMotions")->Size()==4);
         assert(runtime.PlaybackLoop());
     }
+    std::string error;
+    const auto hif="env_3d_live_hifstage-00-00-noon";
+    assert(ReadStageProfile(NativeProfilePath(hif,""),hif,runtime.performanceProfile,error));
+    assert(runtime.ExamActorTrack());
+    const auto nia="env_3d_live_audition-00-00-noon";
+    assert(ReadStageProfile(NativeProfilePath(nia,"-ending-001-hski-all-002"),nia,runtime.performanceProfile,error));
+    assert(!runtime.ExamActorTrack());
+    std::puts("Exam actor selection, re-entry, HIF and ending separation OK");
     assert(!MountNativeStageVersion("env_3d_prod_audition-00-00-noon","",{},{},{},"../other"));
     int checked=0;
     for(const auto& file:std::filesystem::directory_iterator(assets)){

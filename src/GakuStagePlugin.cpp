@@ -284,7 +284,25 @@ struct StageRuntimeState {
         int motion{}, mark{}, appliedMark{-1};
         double time{}, offset{}, sampled{};
         bool follow{true}, playing{}, changed{};
+        // Arm only on mount. An explicit "unbound" choice must survive subsequent frames.
+        bool autoCastPending{};
+        template<class Actors, class Eligible, class Primary>
+        int ChooseOnce(const Actors& actors, Eligible eligible, Primary primary) {
+            if (!autoCastPending) return 0;
+            int choice = 0;
+            for (const auto& actor : actors) {
+                if (!actor.id || !eligible(actor)) continue;
+                if (!choice) choice = actor.id;
+                if (primary(actor)) { choice = actor.id; break; }
+            }
+            if (choice) autoCastPending = false;
+            return choice;
+        }
     } hifActor;
+
+    bool ExamActorTrack() const {
+        return performanceProfile.FloatPath("hifActorDuration", 0.f) > 0.f;
+    }
     int loggedBackgroundPlayer = -1;
     std::string_view loggedBackgroundStatus{};
     ULONGLONG nextBackgroundLog{};
@@ -794,6 +812,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.performanceAudioVersion = variant;
     st.automaticVocal = variant.empty();
     st.hifActor = {};
+    st.hifActor.autoCastPending = !externalProfile && variant.empty() && st.ExamActorTrack();
     st.performanceSinger = VocalCharacter(st.performanceProfile, variant);
     st.autoVocalActor = st.performanceProfile.FloatPath("hifActorDuration", 0.f) <= 0.f;
     st.pendingVocalActor = 0;
@@ -1572,6 +1591,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                     }
                 }
                 if (!failure) {
+                    if (slot == 0) st.hifActor.autoCastPending = false;
                     st.performanceCast = nextCast;
                     st.requestMotionPose = id != 0 || (st.requestMotionPose && std::any_of(nextCast.begin(), nextCast.end(), [](int v){ return v != 0; }));
                     if (!nextCast[0]) st.hifActor.playing = false;
@@ -2774,6 +2794,7 @@ static uint32_t ReleaseStagePerformance(uint32_t mask) noexcept {
                 if (st.roarPerformance.ActorsActive()) mask &= ~Pose;
             }
             st.performanceCast = {};
+            st.hifActor.autoCastPending = false;
             st.hifActor.playing = false;
         }
         return mask;
@@ -3489,12 +3510,16 @@ static void StageTick(void*, float deltaTime) {
             const bool hasStageTracks = state.roarTimeline.Bind(il, scene, mount.tracks,
                 state.stageEquipment.ReceiverBound(),
                 state.activeStageId == "env_3d_live_hifstage-00-00-noon" || state.performanceProfile.BoolPath("nativeLightingMaster", false),
-                muteGobo02OnMount, state.runner.independentLive);
+                muteGobo02OnMount, state.runner.independentLive &&
+                    (!state.ExamActorTrack() || state.performanceProfile.BoolPath("nativeLightingMaster",false)));
             if (state.performanceProfile.IsObject()) {
                 const auto dependencies = state.roarRunner.AssetLookupDependencies();
                 state.roarPerformance.Bind(il, scene, state.performanceProfile,
                     std::filesystem::path(state.pluginsDir).parent_path().parent_path(),
-                    dependencies, &state.performanceError, state.runner.independentLive ? &state.liveBinder : nullptr);
+                    dependencies, &state.performanceError,
+                    // Exam Actor tracks are created after scene setup. Their targets and marks
+                    // belong to the photography player, not the authored Live cast/layout.
+                    state.runner.independentLive && !state.ExamActorTrack() ? &state.liveBinder : nullptr);
                 state.roarPerformance.WarmLive(il,scene,state.performanceProfile,mount.log);
                 state.roarPerformance.SetActorReturnLog(mount.log);
                 state.roarPerformance.BeginPlacementLog(state.activeStageId);
@@ -3550,7 +3575,9 @@ static void StageTick(void*, float deltaTime) {
             }
             return hasStageTracks || state.roarPerformance.ActorReady() || state.roarPerformance.CameraReady();
         };
-        const bool nativeSetup=st.runner.independentLive;
+        // Actor-only exam scenes have no authored master or Live environment to set up.
+        const bool nativeSetup=st.runner.independentLive &&
+            !(standaloneActorStage && !st.performanceProfile.BoolPath("nativeLightingMaster",false));
         status = st.roarRunner.Tick(st.il2cpp, log, nativeSetup ? nullptr : +bindRoar, &context,
             [&](bool start) { return repairMount(st.roarRunner, start); });
         if (nativeSetup && status == GAKU_STAGE_STATUS_LOADED) {
@@ -3815,6 +3842,28 @@ static void StageTick(void*, float deltaTime) {
             if (standaloneActorStage && st.roarPerformance.HifActorReady()) {
                 auto& clock = st.hifActor;
                 motionReady = st.roarPerformance.SelectHifMotion(st.il2cpp, clock.motion);
+                if (motionReady && clock.autoCastPending && !st.performanceCast[0] &&
+                    !st.motionOwnsActorPose && input.photography && st.roarPerformance.ActorSlotReady(0)) {
+                    auto& performance = st.roarPerformance;
+                    performance.RefreshActors(st.il2cpp, input);
+                    const int actor = clock.ChooseOnce(performance.Actors(),
+                        [&](const auto& a) {
+                            return a.player && st.il2cpp.gcTarget(a.player) && performance.ActorRigAvailable(0,a.id);
+                        },
+                        [&](const auto& a) {
+                            return input.primaryActor && a.controller && st.il2cpp.gcTarget(a.controller)==input.primaryActor;
+                        });
+                    if (actor) {
+                        st.performanceCast[0] = actor;
+                        st.requestMotionPose = true;
+                        clock.changed = true;
+                        if (log && log->write) {
+                            const auto msg = "[GakuStage] exam auto cast stage="+st.activeStageId+
+                                " slot=0 actor="+std::to_string(actor)+" route=photography-player";
+                            log->write(log->context,GAKU_LOG_INFO,msg.c_str());
+                        }
+                    }
+                }
                 if (clock.mark != clock.appliedMark) {
                     st.roarPerformance.SelectHifMark(st.performanceProfile.Find("hifActorMarks"), clock.mark);
                     clock.appliedMark = clock.mark;
@@ -3856,7 +3905,8 @@ static void StageTick(void*, float deltaTime) {
                         actorSeek && sampleWind ? st.roarTimeline.WindPresentation(st.il2cpp) : nullptr)) {
                     st.performanceCast = {};
                     st.hifActor.playing = false;
-                    st.performanceError = "预设动作绑定或原生求值失败，已交还角色。";
+                    st.performanceError = !standaloneActorStage ? "预设动作绑定或原生求值失败，已交还角色。" :
+                        !motionReady ? "考试动作轨选择失败，已交还角色。" : "考试角色绑定或求值失败，已交还角色。";
                     if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
                 }
             }
