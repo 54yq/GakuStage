@@ -52,6 +52,20 @@ let lastStatus = null
 let cameraConnecting = Boolean(webview)
 let firstStatusFailed = false
 
+function mountFailureMessage(reason) {
+  switch (reason) {
+    case 'missing-environment':
+      return '未检测到摄影背景，相关资源可能缺失或损坏。请先校验游戏资源完整性，补齐缺失文件后重新进入摄影模式，再载入舞台。'
+    case 'ambiguous-environment':
+      return '检测到多个摄影背景，无法确定当前背景。请退出摄影模式，重新选择背景后再试。'
+    case 'motion-read-failed':
+    case 'motion-owner-mismatch':
+      return '摄影背景交接未完成。请重新进入摄影模式，等待背景和人物显示后再试。详情见 GakuLoader 日志。'
+    default:
+      return '舞台未能显示，详细原因见 GakuLoader 日志。'
+  }
+}
+
 const photographyPrompt = '请进入摄影模式开始使用'
 function stageNotice() {
   if (!webview) return '请在 GakuLoader 中打开面板'
@@ -468,7 +482,7 @@ export async function changeStage(method, params = {}, beforeMount, autoEnding=f
     }
     if (result.mountStatus !== (unloading ? 0 : 1)) {
       throw new Error(unloading ? '卸载未完成，详细原因见 GakuLoader 日志。'
-        : '舞台未能显示，详细原因见 GakuLoader 日志。')
+        : mountFailureMessage(result.photographyBlockReason))
     }
     if (showCacheNotice && mountNoticePhase) {
       const status = result.mountOctoRepair

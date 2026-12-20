@@ -114,6 +114,7 @@ struct StageRuntimeState {
     bool requirePhotographyInput = false;
     bool outsidePhotography = false;
     std::atomic<bool> ownsPhotographyBackground{false};
+    const char* photographyBlockReason = "";
     ULONGLONG motionHandoffStarted = 0, nextRoomProbe = 0;
     ULONGLONG backgroundMissingSince = 0;
     uint64_t externalOwnerSession = 0;
@@ -792,6 +793,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.roarActorSeekPending = false;
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = true;
+    st.photographyBlockReason = "";
     st.motionHandoffStarted = 0;
     st.backgroundMissingSince = 0;
     st.externalOwnerSession = 0;
@@ -880,6 +882,7 @@ static bool MountResolvedExternalBundle(const char* bundlePath, const std::strin
     st.timeSeconds = 0.0f;
     st.durationSeconds = std::max(meniGeometry ? meni::duration : 0.f,st.show.tracks?st.show.tracks->duration:0.f);
     st.runner.expectedBackground = 0;
+    st.photographyBlockReason = "";
     st.motionHandoffStarted = 0;
     st.backgroundMissingSince = 0;
     st.externalOwnerSession = 0;
@@ -932,6 +935,7 @@ static bool UnmountStageImpl() {
     st.roarActorSeekPending = false;
     st.roarTracks = RoarTimeline::allTracks;
     st.requirePhotographyInput = false;
+    st.photographyBlockReason = "";
     st.motionHandoffStarted = 0;
     st.backgroundMissingSince = 0;
     st.useMeniGeometry = false;
@@ -1925,6 +1929,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             ",\"meniMaterials\":" + std::to_string(st.stageLighting.GradeCount()) +
             ",\"meni\":" + (st.useMeniGeometry ? "true" : "false") +
             ",\"ownsPhotographyBackground\":" + (st.ownsPhotographyBackground.load() ? "true" : "false") +
+            ",\"photographyBlockReason\":" + ExternalPackages::JsonString(st.photographyBlockReason) +
             ",\"waitingForMotionBackground\":" + (st.motionHandoffStarted ? "true" : "false") +
             ",\"playing\":" + (st.meniPlaying || st.roarPlaying ? "true" : "false") +
             ",\"finalFrameHeld\":" + (st.roarEndHeld ? "true" : "false") +
@@ -3073,6 +3078,7 @@ static void StageTick(void*, float deltaTime) {
     if (opening && input.photography) {
         if (!st.motionHandoffStarted) {
             st.motionHandoffStarted = now;
+            LiveBundleMountRunner::TraceScenes(il, mountContext.log, input.ownerScene, input.activeScene);
             st.nextRoomProbe = 0;
         }
         const auto elapsed = now - st.motionHandoffStarted;
@@ -3105,10 +3111,15 @@ static void StageTick(void*, float deltaTime) {
         }
         if (const char* reason = handoff.Blocked(input.backgroundScene, rooms.count)) {
             if (elapsed < 5000) return;
+            st.photographyBlockReason = reason;
+            LiveBundleMountRunner::TraceScenes(il, mountContext.log, input.ownerScene, input.activeScene);
+            LiveBundleMountRunner::TracePhotography(il, input.ownerScene, mountContext.log);
             if (mountContext.log && mountContext.log->write) {
                 const auto message = std::string("[GakuStage] mount blocked reason=") + reason +
                     " owner=" + std::to_string(input.ownerScene) + " active=" + std::to_string(input.activeScene) +
                     " environments=" + std::to_string(rooms.count) + " background=" + std::to_string(input.backgroundScene) +
+                    " actor=" + std::to_string(input.primaryActor != nullptr) +
+                    " motionBackground=" + std::to_string(handoff.sample.backgroundScene) +
                     " motionOwner=" + std::to_string(handoff.sample.ownerScene) +
                     " motion=" + (handoff.failure ? handoff.failure : "ready-or-absent");
                 mountContext.log->write(mountContext.log->context, GAKU_LOG_WARNING, message.c_str());

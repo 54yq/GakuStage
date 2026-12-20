@@ -122,6 +122,8 @@ struct UnityIl2CppBridge {
     void* mLoadSceneAsync = nullptr;
     void* mUnloadSceneAsync = nullptr;
     void* mSceneGetName = nullptr;
+    void* mSceneGetPath = nullptr;
+    void* mSceneLoaded = nullptr;
     void* mSceneCount = nullptr;
     void* mSceneAt = nullptr;
     void* mGoGetScene = nullptr;
@@ -256,6 +258,8 @@ struct UnityIl2CppBridge {
             mSceneAt = classGetMethod(cSceneMgr, "GetSceneAt", 1);
         }
         if (cScene) {
+            mSceneGetPath = FindMethodWithParams(cScene, "GetPathInternal", 1, "Int32");
+            mSceneLoaded = FindMethodWithParams(cScene, "GetIsLoadedInternal", 1, "Int32");
             mSceneGetName = FindMethodWithParams(cScene, "GetNameInternal", 1, "Int32");
         }
         if (cGo) {
@@ -841,6 +845,8 @@ struct LiveBundleMountRunner {
             return true;
         }
     } observer;
+    #include "PhotographyLayout.inl"
+
     struct VenueHost {
         LiveBundleMountRunner& runner;
         UnityIl2CppBridge& il;
