@@ -34,7 +34,7 @@ def table(d):
   out.append(row)
  return out
 
-def build(db, game, out, name):
+def build(db, game, out, name, decoder):
     def read(ext):
         key, md5 = db.execute('SELECT id,md5 FROM entries WHERE section=4 AND name=?',
                               (name + ext,)).fetchone()
@@ -65,18 +65,24 @@ def build(db, game, out, name):
         start = (offsets[i]+alignment-1)//alignment*alignment
         hca = awb[start:offsets[i+1]]
         assert hca[:4] == b'HCA\0' and wav['NumChannels']==2 and wav['SamplingRate']==48000
-        delay = int.from_bytes(hca[20:22], 'big')
         frames = wav['NumSamples']
         assert abs(frames-block['Length']*48)<48
+        # Let vgmstream handle HCA encoder delay and channel reconstruction.
+        # ACB waveform order is not necessarily the order of the streams in AWB.
         with tempfile.TemporaryDirectory(dir=out.parent) as temp:
-            src = Path(temp)/'stream.hca'
-            src.write_bytes(hca)
-            pcm = subprocess.check_output([game/'GakuLoader/plugins/GakuStage/Tools/FFmpeg/ffmpeg.exe',
-                '-v','error','-i',src,'-f','s16le','-'])
-        if len(pcm)==frames*4:
-            delay=0
-        clip=pcm[delay*4:(delay+frames)*4]
-        assert len(clip)==frames*4 and any(clip)
+            src = Path(temp)/'music.awb'
+            dest = Path(temp)/'decoded.wav'
+            src.write_bytes(awb)
+            subprocess.run([decoder,'-i','-s',str(i+1),'-o',dest,src],
+                           check=True,stdout=subprocess.DEVNULL)
+            with wave.open(str(dest),'rb') as decoded:
+                if (decoded.getnchannels(), decoded.getframerate(), decoded.getsampwidth()) != (2,48000,2):
+                    raise ValueError('Wrong decoder output format')
+                if not frames <= decoded.getnframes() <= frames+48:
+                    raise ValueError((name,frames,decoded.getnframes()))
+                clip=decoded.readframes(frames)
+        if len(clip)!=frames*4 or not any(clip):
+            raise ValueError('Empty or truncated exam audio: '+name)
         parts.append(clip)
     with wave.open(str(out/(name+'.wav')),'wb') as f:
         f.setparams((2,2,48000,0,'NONE','not compressed'))
@@ -86,7 +92,7 @@ def build(db, game, out, name):
     return len(parts[0])//4
 
 
-def prepare(game,out):
+def prepare(game,out,decoder):
     out.mkdir(parents=True,exist_ok=True)
     with sqlite3.connect(CATALOG.as_uri()+'?mode=ro',uri=True) as db:
         banks = ['2nd-audition-001','3rd-selection-audition-01']
@@ -94,10 +100,10 @@ def prepare(game,out):
         banks += [f'audition-{i:02}' for i in range(1,5)]
         for bank in banks:
             name='sud_bgm_produce_'+bank
-            frame=build(db,game,out,name)
+            frame=build(db,game,out,name,decoder)
             (out/(name+'.loop')).write_text(str(frame),encoding='ascii')
 
 
 if __name__=='__main__':
     import sys
-    prepare(Path(sys.argv[1]),Path(sys.argv[2]))
+    prepare(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]).resolve(strict=True))

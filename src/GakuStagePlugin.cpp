@@ -286,6 +286,17 @@ struct StageRuntimeState {
         bool follow{true}, playing{}, changed{};
         // Arm only on mount. An explicit "unbound" choice must survive subsequent frames.
         bool autoCastPending{};
+        int candidate{}, failures{};
+        // Wait for the same candidate across two ticks. Selection alone is not a bind.
+        bool Retry(int id) {
+            if (!autoCastPending || !id || id!=candidate) return false;
+            candidate=0;
+            autoCastPending=++failures < 4;
+            return autoCastPending;
+        }
+        void Confirm(int id, bool active) {
+            if (id && candidate==id && active) autoCastPending=false;
+        }
         template<class Actors, class Eligible, class Primary>
         int ChooseOnce(const Actors& actors, Eligible eligible, Primary primary) {
             if (!autoCastPending) return 0;
@@ -295,10 +306,25 @@ struct StageRuntimeState {
                 if (!choice) choice = actor.id;
                 if (primary(actor)) { choice = actor.id; break; }
             }
-            if (choice) autoCastPending = false;
+            if (candidate!=choice) { candidate=choice; return 0; }
             return choice;
         }
     } hifActor;
+
+    bool SwitchExamMusic(const std::string& name) {
+        if (!ExamActorTrack() || !externalProfileId.empty() || !performanceAudioVersion.empty()) return false;
+        if (!name.empty() && (!name.starts_with("sud_bgm_produce_") || name.size()>64 ||
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)) return false;
+        if (examMusic==name && (name.empty() || roarAudio.ExamMusic())) return true;
+        RoarAudio replacement;
+        if (!name.empty() && !replacement.OpenExam(std::filesystem::path(assetsDir)/(name+".wav"))) return false;
+        roarAudio.Swap(replacement);
+        examMusic=name;
+        roarAudioAttempted=true;
+        audioStatusPosition=0;
+        nextAudioStatusSample=0;
+        return true;
+    }
 
     bool ExamActorTrack() const {
         return performanceProfile.FloatPath("hifActorDuration", 0.f) > 0.f;
@@ -1480,6 +1506,11 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 clock.changed = true;
             } else failure = "角色动作轨参数无效，或仍在跟随舞台。";
         }
+        else if (target == "examMusic") {
+            const auto* name=params->Find("version");
+            if (!name || !name->IsString() || !st.SwitchExamMusic(name->AsString("")))
+                failure="考试配乐不可用，请检查音源文件。";
+        }
         else if (target == "vocalVersion") {
             const auto* version = params->Find("version");
             if (!version || !version->IsString() || !IsStageVocalVersion(version->AsString("")) ||
@@ -2031,6 +2062,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"performanceVersion":)" + ExternalPackages::JsonString(st.performanceAudioVersion) +
             R"(,"performanceSinger":)" + ExternalPackages::JsonString(st.performanceSinger) +
             R"(,"vocalFadeMix":1,"vocalCutScheduled":)" + std::string(st.vocalCut.boundary ? "true" : "false") +
+            R"(,"examMusic":)"+ExternalPackages::JsonString(st.ExamActorTrack() ? st.examMusic : std::string{})+
             R"(,"vocalSwitchPending":)" + ((st.requestedVocalVersion || st.pendingVocal || st.vocalCut.Active()) ? "true" : "false") +
             R"(,"cameraFine":)" + st.roarPerformance.CameraFineJson() +
             R"(,"cameraHeightPoseSamples":)" + st.roarPerformance.CameraHeightPoseSamples() +
@@ -2740,7 +2772,7 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
             R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek"]},"value":{"type":"boolean"},"seconds":{"type":"number"}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
-            R"({"type":"object","properties":{"target":{"type":"string","enum":["nativePhysicsClock","windComparisonMute","actorWind","actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraHeightCm","cameraMagnification","cameraFocusM","cameraBlur","cameraFineReset","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","autoVocalActor","hideUnboundActors","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"target":{"type":"string","enum":["nativePhysicsClock","windComparisonMute","actorWind","actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraHeightCm","cameraMagnification","cameraFocusM","cameraBlur","cameraFineReset","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","examMusic","autoVocalActor","hideUnboundActors","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.frameRate", "stage.frameRate", "Save the maximum frame rate for the mounted Stage.",
             R"({"type":"object","properties":{"mode":{"type":"string","enum":["game","60","30","90","120","144","165","240"]},"ssaa":{"type":"integer","minimum":0,"maximum":2},"fsr":{"type":"integer","minimum":0,"maximum":4},"fsrSharp":{"type":"integer","minimum":0,"maximum":100},"physics":{"type":"integer","minimum":0,"maximum":2},"hz":{"type":"integer","minimum":15,"maximum":240},"wind":{"type":"integer","minimum":0,"maximum":2},"percent":{"type":"integer","minimum":0,"maximum":200},"warm":{"type":"boolean"},"interpolate":{"type":"boolean"}},"required":["mode"],"additionalProperties":false})"},
         Tool{"stage.antialiasing", "stage.antialiasing", "Save the anti-aliasing preference for Stage cameras.",
@@ -3905,9 +3937,19 @@ static void StageTick(void*, float deltaTime) {
                         actorSeek && sampleWind ? st.roarTimeline.WindPresentation(st.il2cpp) : nullptr)) {
                     st.performanceCast = {};
                     st.hifActor.playing = false;
+                    const bool retry = standaloneActorStage && motionReady && st.hifActor.Retry(cast[0]);
+                    if (retry) {
+                        if (log && log->write) log->write(log->context,GAKU_LOG_INFO,
+                            "[GakuStage] exam auto cast not evaluated, waiting for stable player before retry");
+                    } else {
                     st.performanceError = !standaloneActorStage ? "预设动作绑定或原生求值失败，已交还角色。" :
                         !motionReady ? "考试动作轨选择失败，已交还角色。" : "考试角色绑定或求值失败，已交还角色。";
                     if (log && log->write) log->write(log->context, GAKU_LOG_WARNING, st.performanceError);
+                    }
+                } else if (standaloneActorStage && st.hifActor.autoCastPending && cast[0]) {
+                    st.hifActor.Confirm(cast[0],st.roarPerformance.ActorsActive());
+                    if (!st.hifActor.autoCastPending && log && log->write)
+                        log->write(log->context,GAKU_LOG_INFO,"[GakuStage] exam auto cast evaluated and active");
                 }
             }
             st.roarPerformance.ReportWindRoute(log,st.timeSeconds);

@@ -21,10 +21,36 @@ static void TestExamAssets(const std::filesystem::path& assets) {
         auto& clock=runtime.hifActor;
         assert(runtime.ExamActorTrack() && clock.autoCastPending);
         assert(!clock.ChooseOnce(std::array<Candidate,0>{},eligible,primary));
+        assert(!clock.ChooseOnce(roster,eligible,primary));
         assert(clock.autoCastPending && clock.ChooseOnce(roster,eligible,primary)==-73006);
+        assert(clock.Retry(-73006));
+        assert(!clock.ChooseOnce(roster,eligible,primary));
+        assert(clock.ChooseOnce(roster,eligible,primary)==-73006);
+        clock.Confirm(-73006,false);
+        assert(clock.autoCastPending);
+        clock.Confirm(-73006,true);
         assert(!clock.ChooseOnce(roster,eligible,primary));
         clock.autoCastPending=true;
+        assert(!clock.ChooseOnce(roster,eligible,[](const auto&){return false;}));
         assert(clock.ChooseOnce(roster,eligible,[](const auto&){return false;})==101);
+        clock.autoCastPending=false;
+        assert(!clock.Retry(101));
+        assert(!clock.ChooseOnce(roster,eligible,primary));
+        clock={};
+        clock.autoCastPending=true;
+        for(int n=1;n<=4;++n){
+            clock.candidate=-81030;
+            assert(clock.Retry(-81030)==(n<4));
+        }
+        assert(!clock.autoCastPending);
+        runtime.performanceCast[0]=-81030;
+        runtime.timeSeconds=12.5f;
+        assert(runtime.SwitchExamMusic("sud_bgm_produce_audition-02"));
+        assert(!runtime.SwitchExamMusic("sud_bgm_produce_missing"));
+        assert(runtime.examMusic=="sud_bgm_produce_audition-02" && runtime.roarAudio.ExamMusic());
+        assert(runtime.SwitchExamMusic("") && !runtime.roarAudio.Ready());
+        assert(runtime.SwitchExamMusic("sud_bgm_produce_2nd-audition-001"));
+        assert(runtime.timeSeconds==12.5f && runtime.performanceCast[0]==-81030);
         assert(runtime.performanceProfile.Find("hifActorMarks")->Size()==3);
         assert(runtime.performanceProfile.Find("hifActorMotions")->Size()==4);
         assert(runtime.PlaybackLoop());

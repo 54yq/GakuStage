@@ -9,10 +9,12 @@ export const examCategory='考试舞台'
 const muted=['','无配乐']
 const music=(id,title)=>['sud_bgm_produce_'+id,title]
 const nia=[music('2nd-audition-001','NIA 对战'),muted]
-const first=[muted,...[1,2,3,4].map(i=>music('audition-0'+i,'考试配乐 0'+i))]
+const first=[muted,...[1,2,3,4].map(i=>music('audition-0'+i,'初 · 考试 0'+i))]
 const hif=['第一战 · 通用','第一战 · 咲季','第一战 · 手毬','第一战 · 佑芽','第一战 · 广','第一战 · 千奈','最终战 · 咲季','最终战 · 星南','最终战 · 通用']
-  .map((name,i)=>music('3rd-final-audition-0'+(i+1),name))
-hif.push(music('3rd-selection-audition-01','选拔赛 · 通用'),muted)
+  .map((name,i)=>music('3rd-final-audition-0'+(i+1),'HIF · '+name))
+hif.push(music('3rd-selection-audition-01','HIF · 选拔赛'),muted)
+// Keep the associated mode first and let any exam switch to another soundtrack.
+const tracksFor=preferred=>Array.from(new Map([...preferred,...nia,...first,...hif]))
 const rooms=['室内选拔厅','隔音试演室','露天会场 A','露天会场 B']
 const produce=rooms.map((_,i)=>'env_3d_prod_audition-0'+i+'-00-noon')
 const exams=new Map([
@@ -37,7 +39,7 @@ export function songCatalog(data) {
   return {
   ...stage,
   hiddenVenue: !exam && [endingCategory,'独立舞台',examCategory].includes(stage.category),
-  ...(exam ? {category:examCategory,displayName:exam[0],association:exam[1],examTracks:exam[2],examMusic:exam[2][0][0]} : {}),
+  ...(exam ? {category:examCategory,displayName:exam[0],association:exam[1],examTracks:tracksFor(exam[2]),examMusic:exam[2][0][0]} : {}),
   regularDuration:stage.duration,
   endingChoices:songs.get(stage.id)
   }

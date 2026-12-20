@@ -22,13 +22,14 @@ await page.addInitScript(ids=>{
  window.read=()=>state
  window.setState=fields=>Object.assign(state,fields)
  window.chrome.webview={addEventListener:(n,f)=>{if(n==='message')cb=f},postMessage:({id,method,params})=>{
- if(method==='stage.mountNative'){window.calls.push(params);state={...state,mountStatus:1,sourceKind:1,activeStageId:params.id,performanceVersion:params.version,nativeTimeline:true,duration:80,endingCameraCount:params.version.startsWith("ending-001")?0:6,endingCameraIndex:0,cameraPresetReady:true,
+ if(method==='stage.mountNative'){window.calls.push(params);state={...state,mountStatus:1,sourceKind:1,activeStageId:params.id,examMusic:params.examMusic,performanceVersion:params.version,nativeTimeline:true,duration:80,endingCameraCount:params.version.startsWith("ending-001")?0:6,endingCameraIndex:0,cameraPresetReady:true,
    performers:[{id:101,label:'mdl_chr_ttmr-base-0000_face'},{id:102,label:'hski'},{id:103,label:'unknown'}],
    time:0,playing:false,performancePlacements:[{ready:false,hasLayout:true,followLayout:true}],presetCast:[0,0,0],
    enabledTracks:7,availableStageTracks:7,availableLightingGroups:7,enabledLightingGroups:7,
    autoVocalActor:true,audioReady:true,actorPresetReady:true,performanceActorSlots:[true,false,false]}}
  if(method==='stage.performance.set'){
   window.ops.push(params)
+  if(params.target==='examMusic'){state.examMusic=params.version;state.audioReady=!!params.version}
   if(params.target==='actor'){state.presetCast[0]=params.actor;state.performancePlacements[0].ready=!!params.actor}
   if(params.target==='placement')Object.assign(state.performancePlacements[0],params)
   if(params.target==='autoVocalActor')state.autoVocalActor=params.enabled
@@ -302,6 +303,16 @@ for (const id of exams){
  await page.waitForFunction(id=>window.calls.at(-1)?.id===id,id)
  assert.equal(await page.evaluate(()=>window.calls.at(-1).version),'')
  assert.equal(await page.evaluate(()=>window.calls.at(-1).examMusic),expected)
+ await page.waitForFunction(v=>document.querySelector('#performance-vocal-version').value===v,expected)
+ assert.equal(await page.locator(singer+' option').count(),16)
+ const count=await page.evaluate(()=>window.calls.length)
+ await dispatch(singer,'sud_bgm_produce_3rd-final-audition-09')
+ await page.waitForFunction(()=>window.read().examMusic==='sud_bgm_produce_3rd-final-audition-09')
+ await dispatch(singer,'')
+ await page.waitForFunction(()=>window.read().examMusic===''&&!document.querySelector('#performance-vocal-version').disabled)
+ await dispatch(singer,expected)
+ await page.waitForFunction(v=>window.read().examMusic===v,expected)
+ assert.equal(await page.evaluate(()=>window.calls.length),count)
  await page.locator('[data-page=library]').click()
  await tab('考试舞台')
 }

@@ -983,10 +983,12 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   vocalRow.hidden = true
   const vocalField = document.createElement('label')
   vocalField.innerHTML = I('mic', 15)
+  let examTracks = null
   const vocalVersion = document.createElement('select')
   vocalVersion.id = 'performance-vocal-version'
   vocalVersion.setAttribute('aria-label','演出音源')
   vocalVersion.addEventListener('change', () => {
+    if(examTracks)return command('stage.performance.set',{target:'examMusic',version:vocalVersion.value})
     if(endingSong)return switchEndingSinger(vocalVersion.value,vocalVersion.value==="")
     void command('stage.performance.set',{target:'vocalVersion',version:vocalVersion.value})
   })
@@ -1339,23 +1341,25 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     })
 
     // Audio & vocal
-    const canSwitchVocal = roar && versions.length >= 2
+    examTracks = roar && !catalogItem?.ending ? catalogItem?.examTracks : null
+    vocalVersion.setAttribute('aria-label',examTracks?'考试配乐':'演出音源')
+    const canSwitchVocal = !examTracks && roar && versions.length >= 2
     const fixedVocal = !canSwitchVocal && (roar || (external && timeline && next.external?.audioReady))
     const fixedLabel = fixedVocal && !external
       ? endingSong?.ending.actorName || characterName(vocalCoverCharacter(next.performanceVersion, next.performanceSinger)) || versions[0]?.label || '固定音源'
       : '固定音源'
     vocalRow.hidden = !canSwitchVocal && !fixedVocal
     source.parentElement.hidden = !mounted || !vocalRow.hidden
-    vocalSync.hidden = vocalRow.hidden || (!fixedVocal && next.autoVocalActor === undefined)
+    vocalSync.hidden = !!examTracks || vocalRow.hidden || (!fixedVocal && next.autoVocalActor === undefined)
     const syncTitle = fixedVocal ? '固定音源，不支持切换演唱者' : '选人时自动切换音源'
     if (vocalSync.title !== syncTitle) {
       vocalSync.title = syncTitle
       autoVocalActor.setAttribute('aria-label', syncTitle)
     }
-    const versionSignature = JSON.stringify(canSwitchVocal ? versions : fixedLabel)
+    const versionSignature = JSON.stringify(examTracks ?? (canSwitchVocal ? versions : fixedLabel))
     if (vocalVersion.dataset.choices !== versionSignature) {
       vocalVersion.dataset.choices = versionSignature
-      const options = canSwitchVocal
+      const options = examTracks ? examTracks.map(([id,label])=>new Option(label,id)) : canSwitchVocal
         ? versions.map(({ id, label }) => new Option(id === '' ? '自动匹配' : label, id))
         : [new Option(fixedLabel, '')]
       if (globalThis.CSS?.supports?.('appearance', 'base-select')) {
@@ -1367,8 +1371,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         vocalVersion.replaceChildren(...options)
       }
     }
-    vocalVersion.value = canSwitchVocal && !matchingSinger && !next.automaticVocal ? (next.performanceVersion ?? '') : ''
-    vocalVersion.disabled = !canSwitchVocal || changing || !next.audioReady
+    vocalVersion.value = examTracks ? next.examMusic ?? '' : canSwitchVocal && !matchingSinger && !next.automaticVocal ? (next.performanceVersion ?? '') : ''
+    vocalVersion.disabled = changing || (!examTracks && (!canSwitchVocal || !next.audioReady))
     autoVocalActor.checked = canSwitchVocal && (endingSong ? syncEndingActor : next.autoVocalActor !== false)
     autoVocalActor.disabled = !canSwitchVocal || changing || !next.actorPresetReady
 

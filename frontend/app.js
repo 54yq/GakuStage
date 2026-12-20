@@ -364,6 +364,10 @@ function applyMountStatus(snapshot) {
   const regular = !choice && stages.find(stage => stage.id === activeStageId)
   const item = choice ? {...card, id: choice.artId, ending: choice}
     : regular?.ending ? {...regular, ending:undefined, version:snapshot.performanceVersion, duration:regular.regularDuration} : regular
+  if(item?.examTracks && typeof snapshot.examMusic==='string' && item.examMusic!==snapshot.examMusic){
+    item.examMusic=snapshot.examMusic
+    queueStageRender()
+  }
   updateTopStatus(snapshot, item)
   const versions=choice ? card.endingChoices.filter(v=>v.number===choice.number).map(v=>({id:v.version,label:v.actorName}))
     : performanceVersions[activeStageId] ?? []
@@ -690,7 +694,6 @@ function linkedVocal(x){
 function options(i,compact=false){
  const x=stages[i]
  if(x.examTracks){
-  if(S.active===i)return '<span class="fixedSource">'+esc(x.examTracks.find(([v])=>v===x.examMusic)?.[1]??'考试配乐')+'</span>'
   return select('examMusic:'+i,'考试配乐',x.examTracks,x.examMusic,compact)
  }
  if(x.ending){
@@ -1489,7 +1492,12 @@ document.addEventListener('change',e=>{
  if(!el.dataset.key)return
  const [k,id]=el.dataset.key.split(':'),i=Number(id),x=stages[i]
  if(k==='examMusic'){
-  if(!busy && i!==S.active && x.examTracks.some(([v])=>v===el.value))x.examMusic=el.value
+  if(!busy && x.examTracks.some(([v])=>v===el.value)){
+   if(i===S.active){
+    requestStage('stage.performance.set',{target:'examMusic',version:el.value})
+     .then(applyMountStatus).catch(error=>{libraryFeedback(error.message);renderStages()})
+   }else x.examMusic=el.value
+  }
   renderStages()
   return
  }

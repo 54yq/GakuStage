@@ -21,3 +21,7 @@ Python、压缩库、FFmpeg 和 vgmstream 按实际随包版本使用各工具�
 ## 2026-12-20 · 2.0.7 考试舞台与配乐
 
 参考 [vertesan/gakumasu-diff](https://github.com/vertesan/gakumasu-diff) 中 ProduceGroup、ProduceStepAuditionMotion、ProduceStepAuditionCharacterBgm 的模式、动作及配乐对应事实，具体文件版本见 [考试舞台资源核对](docs/考试舞台资源.md)。本地脚本独立实现，未复制其程序或分发原表。游戏资源仅供本机核对，本次不随源码分发。
+
+## 2026-12-21 · 2.0.9 考试音源与首次绑定
+
+本地准备脚本 tools/prepare_exam_music.py 调用 [vgmstream 团队的 CLI](https://github.com/vgmstream/vgmstream/releases/tag/r2117) r2117，读取本机 AWB 流。使用原工具，未修改或复制其源码。CLI 与本地解码音频均不随本次代码分发。原版权与许可见工具目录 COPYING。
