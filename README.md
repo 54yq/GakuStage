@@ -2,14 +2,14 @@
 <h1 align="center">GakuStage</h1>
 <p align="center">《学园偶像大师》摄影模式的 3D Live 舞台插件 · Windows x64 · GakuLoader</p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.0"><img alt="GakuStage v2.0.0" src="https://img.shields.io/badge/GakuStage-v2.0.0-5277d7"></a>
+  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.1"><img alt="GakuStage v2.0.1" src="https://img.shields.io/badge/GakuStage-v2.0.1-5277d7"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2476b9">
   <img alt="Native Live" src="https://img.shields.io/badge/Live-Native-7662bd">
   <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img alt="4K 120 FPS" src="https://img.shields.io/badge/4K-120%20FPS-ce568c"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.0/GakuStage-v2.0.0-minimal.zip"><b>下载 2.0.0 精简包 · 272 MiB</b></a> ·
-  <a href="#下载与安装">安装与升级</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.0">更新说明</a>
+  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-v2.0.1-minimal.zip"><b>下载 2.0.1 精简包 · 279 MiB</b></a> ·
+  <a href="#下载与安装">安装与升级</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.1">更新说明</a>
 </p>
 
 GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原曲的运镜、站位和舞台效果，只换一位演唱者；也可以停在喜欢的动作上，绕到舞台侧面重新构图，拍一张照片，或把整首演出导出成带双语歌词的 MV。
@@ -46,7 +46,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 
 ## 下载与安装
 
-**[下载 GakuStage 2.0.0 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.0/GakuStage-v2.0.0-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.0/GakuStage-CleanLegacy.exe)
+**[下载 GakuStage 2.0.1 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-v2.0.1-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.1/GakuStage-CleanLegacy.exe)
 
 1. 完全退出游戏。首次使用请先安装 [Windows x64 版 GakuLoader](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest)。已有旧版请先备份插件与个人配置。
 2. 将精简包完整解压到游戏目录下的 `GakuLoader/plugins/`。确认目录结构如下，避免多套一层压缩包同名文件夹。
@@ -161,6 +161,8 @@ GakuLoader/
 旧版源码保留在 [1.0 分支](https://github.com/54yq/GakuStage/tree/1.0)。
 
 ## 致谢与许可
+
+GakuStage 的项目代码采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only），另有许可声明的部分除外。游戏本体及游戏资源不在本授权范围内。
 
 感谢 [@crested-ezios](https://github.com/crested-ezios) 的 GakuLoader、GakuMotion、GakuAutoTools 和早期的 GakuBurstBridge，以及 GakuActors 的支持。项目使用 UnityPy、Vite 和 React。
 
