@@ -21,6 +21,7 @@ class RoarAudio {
     std::vector<uint8_t> pcm;
     WAVEFORMATEX format{};
     uint64_t firstFrame = 0;
+    UINT32 loopStart = 0;
     float gain = 1.f;
     bool running = false;
     NativeStageAudioSource native;
@@ -56,6 +57,7 @@ public:
         pcm.swap(other.pcm);
         std::swap(format, other.format);
         std::swap(firstFrame, other.firstFrame);
+        std::swap(loopStart, other.loopStart);
         std::swap(gain, other.gain);
         std::swap(running, other.running);
     }
@@ -69,6 +71,7 @@ public:
         master = nullptr;
         engine.Reset();
         pcm.clear();
+        loopStart = 0;
         format = {};
         gain = 1.f;
         running = false;
@@ -131,6 +134,18 @@ public:
 
     void SetTimelineTime(double seconds) { nativeTime = seconds; }
 
+    bool OpenExam(std::filesystem::path file) {
+        unsigned frame = 0;
+        auto marker = file;
+        if (!(std::ifstream(marker.replace_extension(".loop")) >> frame) || !frame || !Open(file)) return false;
+        loopStart = frame;
+        if (format.nSamplesPerSec == 48000 && frame < pcm.size()/4 && Seek(0)) return true;
+        Reset();
+        return false;
+    }
+
+    bool ExamMusic() const { return loopStart != 0; }
+
     bool Seek(double seconds) {
         if (!std::isfinite(seconds)) return false;
         if (native.Ready()) {
@@ -140,6 +155,8 @@ public:
         if (!engine) return false;
         const auto frames = pcm.size() / format.nBlockAlign;
         firstFrame = static_cast<uint64_t>(std::clamp(seconds * format.nSamplesPerSec, 0.0, double(frames)));
+        if (loopStart && firstFrame >= frames)
+            firstFrame = loopStart + (static_cast<uint64_t>(seconds*format.nSamplesPerSec)-loopStart) % (frames-loopStart);
         if (voice) voice->DestroyVoice();
         voice = nullptr;
         if (FAILED(engine->CreateSourceVoice(&voice, &format))) return false;
@@ -150,6 +167,14 @@ public:
             buffer.AudioBytes = static_cast<UINT32>(pcm.size());
             buffer.pAudioData = pcm.data();
             buffer.PlayBegin = static_cast<UINT32>(firstFrame);
+            if (loopStart) {
+                // Play the requested remainder once, then repeat the ACB's second block.
+                buffer.Flags = 0;
+                if (FAILED(voice->SubmitSourceBuffer(&buffer))) return false;
+                buffer.PlayBegin = buffer.LoopBegin = loopStart;
+                buffer.PlayLength = buffer.LoopLength = static_cast<UINT32>(frames-loopStart);
+                buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
+            }
             if (FAILED(voice->SubmitSourceBuffer(&buffer))) return false;
         }
         return !running || SUCCEEDED(voice->Start());

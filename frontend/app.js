@@ -436,6 +436,8 @@ export async function changeStage(method, params = {}, beforeMount, autoEnding=f
   const lastBound=lastStatus?.presetCast?.[0]
   const prior=previous&&previous.number===targetEnding.number ? lastStatus : null
   const manual=previous ? stageConsole.manualActor() : undefined
+  if (method==='stage.mountNative' && item?.examTracks && !params.version)
+    params={...params,examMusic:item.examMusic}
   const name = item ? title(item) : params.fileName || (method === 'stage.mountMeniGeometry' ? 'Meni Shuki Rush' : lastStatus?.externalPackageName) || '外部舞台'
   const loadingText = name + (unloading ? ' · 正在卸载舞台' : ' · 正在载入舞台')
   showLoading('mount', loadingText)
@@ -654,7 +656,7 @@ function cards(){
  $('#cards').className=S.list?'playlist':'tiles'
  $('#cards').innerHTML=result.map((i,index)=>{
   const x=stages[i],active=S.active===i, need=needsDownload(i)
-  const selectable=x.ending||x.versions?.length>1||x.coverOptions
+  const selectable=x.examTracks||x.ending||x.versions?.length>1||x.coverOptions
   const pick=selectable?'<div class="pick">'+I(x.coverOptions?'layers':'mic',15)+(voice(i,true)||options(i,true))+'</div>':x.musicTitle?'<div class="pick">'+I('mic',15)+'<span class="fixedSource">原版音源'+(x.slots?' · '+esc(String(x.slots))+'人':'')+'</span></div>':''
   const save=ib('save:'+i,'heart',saved.has(stages[i].id)?'取消收藏':'收藏 '+title(x),'save '+(saved.has(stages[i].id)?'liked':''))
   const action=x.referenceOnly?'':stageAction(i)
@@ -687,6 +689,10 @@ function linkedVocal(x){
 }
 function options(i,compact=false){
  const x=stages[i]
+ if(x.examTracks){
+  if(S.active===i)return '<span class="fixedSource">'+esc(x.examTracks.find(([v])=>v===x.examMusic)?.[1]??'考试配乐')+'</span>'
+  return select('examMusic:'+i,'考试配乐',x.examTracks,x.examMusic,compact)
+ }
  if(x.ending){
   const actors=x.endingChoices.filter(v=>v.number===x.ending.number)
   if(actors.length===1)return '<span class="fixedSource">'+esc(x.ending.actorName)+'</span>'
@@ -1482,6 +1488,11 @@ document.addEventListener('change',e=>{
  const el=e.target
  if(!el.dataset.key)return
  const [k,id]=el.dataset.key.split(':'),i=Number(id),x=stages[i]
+ if(k==='examMusic'){
+  if(!busy && i!==S.active && x.examTracks.some(([v])=>v===el.value))x.examMusic=el.value
+  renderStages()
+  return
+ }
  if(k==='mode'||k==='ending'){
   if(busy){renderStages();return}
   const actor=x.ending?.actor||versions[i]||covers[i]

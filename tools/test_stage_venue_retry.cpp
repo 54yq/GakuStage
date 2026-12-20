@@ -2,7 +2,43 @@
 #include <cassert>
 #include <cstdio>
 
-int main() {
+static void TestExamAssets(const std::filesystem::path& assets) {
+    using namespace GakuStage;
+    auto& runtime=State();
+    runtime.assetsDir=assets.wstring();
+    runtime.pluginsDir=assets.parent_path().parent_path().wstring();
+    stageResources.Bind(runtime.assetsDir);
+    for (int i=0;i<5;++i) {
+        const auto id=i==4 ? std::string("env_3d_live_courtyard-00-00-noon") :
+            "env_3d_prod_audition-0"+std::to_string(i)+"-00-noon";
+        assert(MountNativeStageVersion(id.c_str(),"",{},{},{},"sud_bgm_produce_2nd-audition-001"));
+        assert(runtime.roarBundle.ends_with("exam-actor-only.bundle"));
+        assert(runtime.performanceProfile.Find("hifActorMarks")->Size()==3);
+        assert(runtime.performanceProfile.Find("hifActorMotions")->Size()==4);
+        assert(runtime.PlaybackLoop());
+    }
+    assert(!MountNativeStageVersion("env_3d_prod_audition-00-00-noon","",{},{},{},"../other"));
+    int checked=0;
+    for(const auto& file:std::filesystem::directory_iterator(assets)){
+        auto path=file.path();
+        if(path.extension()!=".loop" || !path.filename().string().starts_with("sud_bgm_produce_"))continue;
+        RoarAudio audio;
+        assert(audio.OpenExam(path.replace_extension(".wav")));
+        assert(audio.HasBuffer() && audio.ExamMusic());
+        audio.Volume(0.f);
+        assert(audio.Seek(42.0) && audio.HasBuffer());
+        assert(audio.Seek(600.0) && audio.HasBuffer());
+        assert(audio.Playing(true) && audio.Playing(false));
+        audio.Reset();
+        assert(!audio.Ready() && !audio.ExamMusic());
+        ++checked;
+    }
+    assert(checked==15);
+    std::puts("Exam mounts, 15 XAudio2 tracks, loop seeks and resets OK");
+}
+
+int main(int argc,char** argv) {
+    if(argc==3)TestExamAssets(std::filesystem::absolute(argv[2]));
     using Runner = GakuStage::LiveBundleMountRunner;
     using Phase = GakuStage::StageVenueSession::Phase;
     using Action = Runner::SceneAction;

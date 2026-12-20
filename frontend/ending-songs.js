@@ -6,10 +6,20 @@ export function endingCover(entry){
 // Only these base profiles have a dedicated actor or venue track.
 // Never infer the playback mode from a shared ending scene.
 export const examCategory='考试舞台'
+const muted=['','无配乐']
+const music=(id,title)=>['sud_bgm_produce_'+id,title]
+const nia=[music('2nd-audition-001','NIA 对战'),muted]
+const first=[muted,...[1,2,3,4].map(i=>music('audition-0'+i,'考试配乐 0'+i))]
+const hif=['第一战 · 通用','第一战 · 咲季','第一战 · 手毬','第一战 · 佑芽','第一战 · 广','第一战 · 千奈','最终战 · 咲季','最终战 · 星南','最终战 · 通用']
+  .map((name,i)=>music('3rd-final-audition-0'+(i+1),name))
+hif.push(music('3rd-selection-audition-01','选拔赛 · 通用'),muted)
+const rooms=['室内选拔厅','隔音试演室','露天会场 A','露天会场 B']
+const produce=rooms.map((_,i)=>'env_3d_prod_audition-0'+i+'-00-noon')
 const exams=new Map([
- ['env_3d_live_audition-00-00-noon',['NIA 选拔赛主舞台','N.I.A · 选拔赛 · 循环动作 A–D · 3 个站位']],
- ['env_3d_live_courtyard-00-00-noon',['学园中庭（白天）','中庭 · 摄影站位 · 当前使用 Live 灯效与音源']],
- ['env_3d_live_hifstage-00-00-noon',['H.I.F 主舞台','HIF · 循环动作 A–D · 5 个站位']]
+ ['env_3d_live_audition-00-00-noon',['NIA · 决赛主舞台','N.I.A · 选拔赛对战轴 · 3 个站位',nia]],
+ ['env_3d_live_courtyard-00-00-noon',['初 · 学园中庭','期中考试 · 通用待机动作 · 3 个站位 · 配乐可手选',first]],
+ ['env_3d_live_hifstage-00-00-noon',['H.I.F · 决赛主舞台','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
+ ...produce.map((id,i)=>[id,['NIA · '+rooms[i],'N.I.A · '+(i<2?'室内选拔':'户外选拔')+' · 3 个站位 · 暂未确定轮次',nia]])
 ])
 export function songCatalog(data) {
  const songs=new Map()
@@ -20,12 +30,14 @@ export function songCatalog(data) {
    songs.set(entry.artId,choices)
   }
  }
- return data.stages.map(stage=>{
+ const stages=[...data.stages]
+ for(const id of produce)if(!stages.some(s=>s.id===id))stages.push({id,timeOfDay:'白天',musicTitle:''})
+ return stages.map(stage=>{
   const exam=exams.get(stage.id)
   return {
   ...stage,
   hiddenVenue: !exam && [endingCategory,'独立舞台',examCategory].includes(stage.category),
-  ...(exam ? {category:examCategory,displayName:exam[0],association:exam[1]} : {}),
+  ...(exam ? {category:examCategory,displayName:exam[0],association:exam[1],examTracks:exam[2],examMusic:exam[2][0][0]} : {}),
   regularDuration:stage.duration,
   endingChoices:songs.get(stage.id)
   }

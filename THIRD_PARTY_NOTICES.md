@@ -17,3 +17,7 @@
 | chinosk、Abstergo_Ezios 与 gkms-localify-dmm 贡献者 · https://gitee.com/Abstergo_Ezios/gkms-localify-dmm/tree/c5b5f314c8974cefa40ce823795756f32945b2c2 | 3.6.3+gaku.1 及本机 2026-12-15 Stage 修正版的 src/GakumasLocalify/SwingPhysicsFix.cpp、SwingOutput.cpp/.hpp、StageSwingScope.hpp。2026-12-20 移植到 src/swing，改用 Stage 元数据和 Loader 生命周期，仅保留舞台固定步进、插值、绑定修复和入口识别。GPLv3 代码按第 13 条与 AGPLv3 组合，原许可见 licenses/Localify-GPL.txt |
 
 Python、压缩库、FFmpeg 和 vgmstream 按实际随包版本使用各工具目录中的独立许可。游戏资源不属于项目授权范围。
+
+## 2026-12-20 · 2.0.7 考试舞台与配乐
+
+参考 [vertesan/gakumasu-diff](https://github.com/vertesan/gakumasu-diff) 中 ProduceGroup、ProduceStepAuditionMotion、ProduceStepAuditionCharacterBgm 的模式、动作及配乐对应事实，具体文件版本见 [考试舞台资源核对](docs/考试舞台资源.md)。本地脚本独立实现，未复制其程序或分发原表。游戏资源仅供本机核对，本次不随源码分发。
