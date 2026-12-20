@@ -3691,6 +3691,8 @@ static void StageTick(void*, float deltaTime) {
                             if(log && log->write){
                                 const auto msg="[GakuStage] visual catch-up stage="+st.activeStageId+
                                     " predicted="+std::to_string(predicted)+" audio="+std::to_string(sample)+
+                                    " frameDelta="+std::to_string(deltaTime)+
+                                    " master="+std::to_string(st.roarTimeline.MasterTime(st.il2cpp))+
                                     " advanceMs="+std::to_string((target-predicted)*1000.)+
                                     " free="+std::to_string(st.presetCameraSuspended);
                                 log->write(log->context,GAKU_LOG_INFO,msg.c_str());

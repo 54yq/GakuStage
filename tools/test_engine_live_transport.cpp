@@ -74,6 +74,23 @@ int main() {
     for(double sample:{0.,9.,10.025,151.,double(NAN)})
         assert(CatchUpLiveVisual(10.,sample,150.)==10.);
     puts("Native audio: both free camera stalls caught, jitter and stale samples ignored");
+    GakuStage::LiveMasterDrift drift;
+    // all008: master remained ahead after the mixer advanced the visual target.
+    assert(!drift.Observe(11.968,12.068001,12.290957,true));
+    assert(drift.Observe(12.068001,12.127504,12.350462,true));
+    for (int i=0;i<120;++i) {
+        const double t=13.+i*.05;
+        assert(!drift.Observe(t-.05,t,t+.017,true));
+        assert(!drift.Observe(t-.05,t,t-.05,true));
+    }
+    assert(!drift.Observe(1.,1.01,1.2,true));
+    assert(!drift.Observe(1.01,1.02,.9,true));
+    assert(drift.Observe(1.02,1.03,.91,true));
+    assert(!drift.Observe(1.03,1.04,1.2,true));
+    assert(!drift.Observe(1.04,1.05,1.2,false));
+    assert(!drift.Observe(1.05,1.06,1.2,true));
+    assert(!drift.Observe(1.06,1.07,NAN,true));
+    puts("Master clock: persistent lead/lag corrected; jitter, seek and low FPS ignored");
     using Preview=GakuStage::LivePrerender;
     using P=Preview::Phase;
     {

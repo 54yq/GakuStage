@@ -50,6 +50,7 @@ private:
     bool lastRequestedPlaying = false;
     bool actorLightRefreshFailed = false;
     unsigned masterCorrectionCount{};
+    LiveMasterDrift masterDrift;
     unsigned activeTracks = 0, availableTracks = 0, failedTracks = 0;
     double last = -1;
     double duration = 0;
@@ -219,6 +220,8 @@ private:
         const unsigned selected = tracks & masterOwnedTracks;
         const bool nativePlayback = playing && (engineLive ? selected : (selected & presentationTrack)) &&
             setUpdateMode && setInitialTime && pause && resume;
+        if (!nativePlayback || seeking || !masterPlaying || masterMask != selected || masterGraphDirty)
+            masterDrift = {};
         const bool restart = masterMask != selected || masterGraphDirty;
         if (restart) {
             if (masterMask != ~0u) {
@@ -282,6 +285,10 @@ private:
                 const auto childTime = LightingDirectorTime(il, i);
                 drifted = childTime >= 0. && std::abs(childTime - time) > .25;
             }
+            // The unscaled master can keep a sub-250ms offset after audio catch-up.
+            if (masterDrift.Observe(last, time, graphTime, engineLive && !seeking && !drifted &&
+                    !restart && EngineLiveTransport::playbackClock == 2))
+                drifted = true;
             if (seeking || drifted) {
                 void* args[]{&time};
                 if (!il.InvokeSetter(setTime, master, args) || !il.InvokeSetter(evaluate, master, nullptr))
@@ -324,6 +331,7 @@ public:
         masterOwnedTracks = masterAudience = 0;
         audienceManaged.clear();
         masterCorrectionCount = 0;
+        masterDrift = {};
         lightingTimes = {-1., -1., -1.};
         for (auto& handle : handles) {
             if (!handle) continue;

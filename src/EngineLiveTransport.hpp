@@ -10,6 +10,20 @@ inline double CatchUpLiveVisual(double predicted,double audio,double duration) {
     return std::isfinite(audio) && audio<=duration && audio-predicted>.040 ? audio : predicted;
 }
 
+// Tick can precede Unity animation. Accept either edge of the current
+// frame and require two consecutive outliers on the same side.
+struct LiveMasterDrift {
+    int direction{};
+    bool Observe(double previous, double target, double master, bool continuous) {
+        int side = 0;
+        if (continuous && previous >= 0 && target > previous && std::isfinite(master))
+            side = master > target + .040 ? 1 : master < previous - .040 ? -1 : 0;
+        const bool correct = side && direction == side;
+        direction = correct ? 0 : side;
+        return correct;
+    }
+};
+
 // Observe the previous Stage output at the next main tick. The loader may
 // already own EndCameraRendering. Never count elapsed ticks as draws.
 // Two passes let UI/material changes made during the first draw reach the second.
