@@ -592,6 +592,7 @@ function coverSwitch(i){
 }
 const art=(i,kind='live')=>{
  const x=stages[i]
+ if(x.examCover && kind==='live')return x.examCover
  if(!x.ending)return liveArt(x,coverSinger(i),kind).url
  const key=x.autoEnding?'':x.ending.actor
  if(x.ending&&kind==='live')return endingCover(x.ending)

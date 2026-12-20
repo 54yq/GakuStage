@@ -216,7 +216,7 @@ def prepare(game_root, output, report_path, actor_lane=False):
                                 for index, (name, source) in enumerate(actor_assets.items())]}
         (output / (STAGE + ".performance.json")).write_text(json.dumps({
             "version": 1, "stage": STAGE, "timeline": filename, "durationSeconds": 22.066666666666666,
-            "nativeLightingMaster": True, "hifActorDuration": actor_duration,
+            "cameraRenderShadows": True, "nativeLightingMaster": True, "hifActorDuration": actor_duration,
             "hifActorMotions": list(actor_assets),
             "hifActorMarks": marks, "hifCameras": cameras, "actorProps": [microphone],
         }, indent=2) + "\n", encoding="utf-8")

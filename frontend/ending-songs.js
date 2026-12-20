@@ -1,3 +1,4 @@
+import {examCover} from './exam-cover.js'
 // A song can share a scene with many other songs. Keep the authored version as the mount key.
 export const endingCategory='结局舞台'
 export function endingCover(entry){
@@ -39,7 +40,7 @@ export function songCatalog(data) {
   return {
   ...stage,
   hiddenVenue: !exam && [endingCategory,'独立舞台',examCategory].includes(stage.category),
-  ...(exam ? {category:examCategory,displayName:exam[0],association:exam[1],examTracks:tracksFor(exam[2]),examMusic:exam[2][0][0]} : {}),
+  ...(exam ? {category:examCategory,examCover:examCover(stage.id),displayName:exam[0],association:exam[1],examTracks:tracksFor(exam[2]),examMusic:exam[2][0][0]} : {}),
   regularDuration:stage.duration,
   endingChoices:songs.get(stage.id)
   }

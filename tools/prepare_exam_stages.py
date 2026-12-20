@@ -100,7 +100,7 @@ def prepare(game, output):
             scene_index(name)
         x,y,z=layout[2 if courtyard else i//2]
         marks=[[[[[0,0,0,0,a]] for a in (x+dx,y,z,0,0,0)]] for dx in (0,-1.2,1.2)]
-        config=dict(profile,stage=name,timeline=timeline, nativeLightingMaster=False,
+        config=dict(profile,stage=name,timeline=timeline, nativeLightingMaster=False, cameraRenderShadows=True,
                     durationSeconds=profile['hifActorDuration'], hifActorMarks=marks)
         key=name+('-exam' if courtyard else '')
         (output/(key+'.performance.json')).write_text(json.dumps(config,separators=(',',':')),encoding='utf8')

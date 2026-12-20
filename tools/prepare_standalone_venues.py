@@ -127,7 +127,7 @@ def prepare(game, raw_cache, output, report, only=None):
                 audition_assets = {key: original(index[key]) for key in (*AUDITION_MOTIONS, MICROPHONE)}
                 actor_duration = min(authored_motion_duration(audition_assets[key]) for key in AUDITION_MOTIONS)
                 actor_profile = {
-                    "hifActorDuration": actor_duration, "hifActorMotions": AUDITION_MOTIONS,
+                    "cameraRenderShadows": True, "hifActorDuration": actor_duration, "hifActorMotions": AUDITION_MOTIONS,
                     "hifActorMarks": [[mark] for mark in layout],
                     "hifCameras": [authored_camera(original(index[key])) for key in AUDITION_CAMERAS],
                     "actorProps": [{"slot": 0, "prefab": MICROPHONE, "prefabBundle": MICROPHONE,
