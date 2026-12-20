@@ -723,7 +723,10 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     std::shared_ptr<const StageTimelineMemory> prepared;
     float performanceDuration = 0;
     GakuMotion::jsonlite::Value performanceProfile;
-    const auto suffix = variant.empty() ? std::string{} : "-" + std::string(variant);
+    // Validate the song/scene mapping, but never start its performance for free photography.
+    const bool venueOnly = !externalProfile && variant.starts_with("venue-ending-");
+    const auto version = venueOnly ? variant.substr(6) : variant;
+    const auto suffix = version.empty() ? std::string{} : "-" + std::string(version);
     const auto profilePath = externalProfile ? packagePath(profileFile) :
         NativeProfilePath(assetKey, suffix);
     GakuMotion::jsonlite::Value profile;
@@ -731,7 +734,7 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     if (!profilePath.empty() && (externalProfile ? GakuMotion::jsonlite::ParseFile(profilePath, profile, profileError) :
         ReadStageProfile(profilePath, assetKey, profile, profileError)) &&
         profile.IntPath("version", 0) == 1 && (externalProfile || profile.StringPath("stage", "") == assetKey)) {
-        const auto timeline = profile.StringPath("timeline", "");
+        const auto timeline = venueOnly ? std::string{} : profile.StringPath("timeline", "");
         const float duration = profile.FloatPath("durationSeconds", 0.f);
         if (timeline.ends_with(".bundle") && std::isfinite(duration) && duration > 0 && duration <= 3600) {
             if (!externalProfile) prepared = st.cacheRepair.Prepared(std::filesystem::path(st.assetsDir) / timeline);
@@ -747,7 +750,9 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
         }
     }
     if(externalProfile && bundle.empty()) return false;
-    if (!variant.empty() && (bundle.empty() ||
+    if (venueOnly && (profile.IntPath("version",0)!=1 || profile.StringPath("stage","")!=assetKey ||
+        profile.StringPath("performanceVersion","")!=version)) return false;
+    if (!venueOnly && !variant.empty() && (bundle.empty() ||
         performanceProfile.StringPath("performanceVersion", "") != variant ||
         (audio.empty() && !NativeStageAudio::HasSource(st.pluginsDir, assetKey, variant) &&
          !CachedStageAudio::HasSource(st.pluginsDir, assetKey, variant)))) return false;
@@ -767,14 +772,14 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.performanceAudioVersion = variant;
     st.automaticVocal = variant.empty();
     st.hifActor = {};
-    st.performanceSinger = VocalCharacter(st.performanceProfile, variant);
-    st.autoVocalActor = st.performanceProfile.FloatPath("hifActorDuration", 0.f) <= 0.f;
+    st.performanceSinger = venueOnly ? std::string{} : VocalCharacter(st.performanceProfile, variant);
+    st.autoVocalActor = !venueOnly && st.performanceProfile.FloatPath("hifActorDuration", 0.f) <= 0.f;
     st.pendingVocalActor = 0;
-    if (st.roarBundle.empty() && std::string_view(assetKey) == "env_3d_live_jsna006-00-noon") {
+    if (!venueOnly && st.roarBundle.empty() && std::string_view(assetKey) == "env_3d_live_jsna006-00-noon") {
         st.roarBundle = ResolveBundleFullPath("roar-stage-timeline.bundle");
         st.performanceAudio = ResolveBundleFullPath("roar-live.wav");
     }
-    if (st.roarBundle.empty()) {
+    if (!venueOnly && st.roarBundle.empty()) {
         st.roarBundle = ResolveBundleFullPath(std::string(assetKey) + "-stage-timeline.bundle");
     }
     st.performanceCast = {};
