@@ -135,7 +135,7 @@ assert.equal(await page.locator('#cnt-all').textContent(),'74')
 assert.equal(await page.locator('#cnt-standalone').textContent(),'7')
 assert.equal(await page.locator('option[value=venue]').count(),0)
 await tab('考试舞台')
-const exams=['audition','courtyard','hifstage'].map(k=>'env_3d_live_'+k+'-00-00-noon').concat(rooms)
+const exams=['audition','courtyard'].map(k=>'env_3d_live_'+k+'-00-00-noon').concat('env_3d_prod_hifstage-00-00-noon',rooms)
 assert.deepEqual(await page.locator('#cards .asset').allTextContents(),exams)
 assert.equal(await modes.count(),0)
 for(const id of exams){

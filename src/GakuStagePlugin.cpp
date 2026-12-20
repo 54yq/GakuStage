@@ -740,9 +740,45 @@ static void ConfigureExternalTracks(StageRuntimeState& st,const std::string& id,
         && cfg.IntPath("version",0)==1 && cfg.StringPath("scene","")==id.substr(id.find('/')+1)) st.show.ReadProps(cfg);
 }
 
+// The timeline scene owns the clone. Move it before the normal Live root translation
+// so fallback offsets, visibility and scene unload also cover the authored layout.
+static bool AttachEnvironmentPrefab(UnityIl2CppBridge& il, int scene,
+                                    const std::vector<void*>& dependencies, const std::string& key) {
+    if (!scene || !key.starts_with("mdl_env_grp_audition-00_") ||
+        key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return false;
+    auto* object = il.FindClass("UnityEngine", "Object");
+    auto* go = il.FindClass("UnityEngine", "GameObject");
+    auto* manager = il.FindClass("UnityEngine.SceneManagement", "SceneManager");
+    if (!object || !go || !manager || !il.cAssetBundle) return false;
+    auto* contains = il.classGetMethod(il.cAssetBundle, "Contains", 1);
+    auto* load = il.FindMethodWithParams(il.cAssetBundle, "LoadAsset", 2, "String", "System.Type");
+    auto* instantiate = il.FindMethodWithParams(object, "Instantiate", 1, "UnityEngine.Object");
+    auto* move = il.classGetMethod(manager, "MoveGameObjectToScene", 2);
+    auto* destroy = il.classGetMethod(object, "Destroy", 1);
+    if (!contains || !load || !instantiate || !move || !destroy) return false;
+    void* args[]{il.stringNew(key.c_str()), il.typeGetObject(il.classGetType(go))};
+    if (!args[0] || !args[1]) return false;
+    for (auto* handle : dependencies) {
+        auto* bundle = il.gcTarget(handle);
+        if (!bundle || !il.ReadValue<bool>(contains, bundle, false, args)) continue;
+        auto* prefab = il.Invoke(load, bundle, args);
+        if (!prefab) continue;
+        void* source[]{prefab};
+        auto* clone = il.Invoke(instantiate, nullptr, source);
+        if (!clone) return false;
+        void* placement[]{clone, &scene};
+        il.Invoke(move, nullptr, placement);
+        if (il.ReadSceneHandle(clone) == scene) return true;
+        il.Invoke(destroy, nullptr, placement);
+        return false;
+    }
+    return false;
+}
+
 template<class String>
 static bool ExamScene(const String& id) {
     const auto name = std::filesystem::path(id).u8string();
+    if (name == u8"env_3d_prod_hifstage-00-00-noon" || name.starts_with(u8"env_3d_prod_hifstage-00-00-noon.bundle.")) return true;
     for (char number : std::string_view("0123")) {
         auto key = std::u8string(u8"env_3d_prod_audition-0") + char8_t(number) + u8"-00-noon";
         if (name == key || name.starts_with(key + u8".bundle")) return true;
@@ -3528,6 +3564,14 @@ static void StageTick(void*, float deltaTime) {
         const auto bindRoar = [](UnityIl2CppBridge& il, int scene, void* raw) {
             auto& mount = *static_cast<RoarMountContext*>(raw);
             auto& state = mount.state;
+            const auto layout = state.performanceProfile.StringPath("environmentPrefab", "");
+            if (!layout.empty() && state.ExamActorTrack() && state.externalProfileId.empty()) {
+                const bool attached = AttachEnvironmentPrefab(il, scene, state.roarRunner.AssetLookupDependencies(), layout);
+                if (mount.log && mount.log->write)
+                    mount.log->write(mount.log->context, attached ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                        (std::string("[GakuStage] Exam layout ") + layout + (attached ? " attached" : " failed")).c_str());
+                if (!attached) return false;
+            }
             state.roarLightingReady = state.roarLighting.Bind(il, scene, false, mount.log);
             state.roarLighting.Apply(il, state.preservePhotography);
             if (state.roarOffset != std::array<float, 3>{} &&

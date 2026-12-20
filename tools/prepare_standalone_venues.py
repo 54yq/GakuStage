@@ -6,9 +6,10 @@ from pathlib import Path
 
 import UnityPy
 
+from prepare_roar_timeline import live_monitor_camera
 from audit_native_lives import rows_from_catalog
 from native_stage_import import inspect_master, read_master, select_supported_branches, target_name
-from prepare_hif_stage_effects import MASTER_TRACKS, MICROPHONE, MOTION_LABELS, authored_camera, authored_motion_duration, microphone_clip
+from prepare_hif_stage_effects import bind_exam_directors, MASTER_TRACKS, MICROPHONE, MOTION_LABELS, authored_camera, authored_motion_duration, microphone_clip
 from prepared_bundle_source import bundle_input, decoder
 
 
@@ -32,7 +33,11 @@ INACTIVE_ROOTS = {"CameraRoot", "ActorLayout", "Environment", "Monitor", "Mob", 
                   "VirtualActor_00", "VirtualActor_01", "VirtualActor_02"}
 
 
-def prepare_effects(raw, actor_lane=False):
+# Photography has no exam difficulty. Use the game's normal final clip by default.
+NIA_MOVIE = "eff_cav_mov_audition_finalnormal-001"
+
+
+def prepare_effects(raw, actor_lane=False, movie=None):
     scene = UnityPy.load(raw)
     master = read_master(scene)
     select_supported_branches(master, MASTER_TRACKS)
@@ -44,22 +49,39 @@ def prepare_effects(raw, actor_lane=False):
     directors = EFFECT_DIRECTORS | {"MasterTimeline"}
     actor = None
     if actor_lane:
-        actor, = (obj.read() for obj in scene.objects if obj.type.name == "PlayableDirector"
-                  and target_name(obj.read().m_GameObject) == "Other")
-        go = actor.m_GameObject.read()
-        go.m_Name = "Actor"
-        go.save()
-        directors.add("Actor")
+        actor = bind_exam_directors(scene)
+        directors.update({"Actor", "Monitor", "PropPresentation", "Crowd"})
+        # The game normally supplies this missing external reference at exam setup.
+        from copy import copy
+        clip, = (obj for obj in UnityPy.load(movie).objects if obj.type.name == "VideoClip")
+        player, = (obj for obj in scene.objects if obj.type.name == "VideoPlayer")
+        data = player.read_typetree()
+        if data["m_VideoClip"]["m_PathID"] or clip.read().m_Name != NIA_MOVIE:
+            raise ValueError("Unexpected NIA monitor binding")
+        refs = player.assets_file.externals
+        ref = copy(refs[-1])
+        cab = clip.assets_file.name
+        ref.path = f"archive:/{cab}/{cab}"
+        refs.append(ref)
+        data["m_VideoClip"] = {"m_FileID": len(refs), "m_PathID": clip.path_id}
+        player.save_typetree(data)
+    monitor_cameras = 0
     for obj in scene.objects:
         if obj.type.name == "PlayableDirector":
             is_actor = actor is not None and obj.path_id == actor.object_reader.path_id
             director = master if obj.path_id == master.object_reader.path_id else actor if is_actor else obj.read()
-            director.m_Enabled = int(is_actor or target_name(director.m_GameObject) in directors)
+            director.m_Enabled = int(is_actor or target_name(director.m_GameObject) in directors or
+                                     (actor_lane and target_name(director.m_GameObject) == "Other"))
             director.m_InitialState = 0
             director.m_DirectorUpdateMode = 3
             director.save()
         elif obj.type.name in {"Camera", "AudioSource", "AudioListener", "Canvas", "VideoPlayer"}:
             component = obj.read()
+            if live_monitor_camera(obj, component, directors):
+                monitor_cameras += 1
+                continue
+            if actor_lane and obj.type.name == "VideoPlayer":
+                continue
             component.m_Enabled = 0
             if obj.type.name == "VideoPlayer":
                 component.m_PlayOnAwake = False
@@ -68,15 +90,16 @@ def prepare_effects(raw, actor_lane=False):
             transform = obj.read()
             if not transform.m_Father.m_PathID:
                 root = transform.m_GameObject.read()
-                if root.m_Name in INACTIVE_ROOTS:
+                if root.m_Name in INACTIVE_ROOTS - directors - ({"Environment"} if actor_lane else set()):
                     root.m_IsActive = False
                     root.save()
+    assert monitor_cameras == int(actor_lane)
     bundle, = scene.files.values()
     output = bundle.save(packer="lz4")
     check = UnityPy.load(output)
     actual = {target_name(o.read().m_GameObject) for o in check.objects
               if o.type.name == "PlayableDirector" and o.read().m_Enabled}
-    assert actual == directors
+    assert actual == directors, (actual, directors)
     axes = inspect_master(read_master(check), include_clip_details=False)
     assert axes.keys() == EFFECT_DIRECTORS - {"Effect"}
     for axis in axes.values():
@@ -120,14 +143,15 @@ def prepare(game, raw_cache, output, report, only=None):
             row = index[source]
             assert required_crowd_layout in [rows[key]["name"] for key in row["children"]]
             actor_lane = venue.startswith("audition-")
-            prepared, duration, directors = prepare_effects(original(row), actor_lane)
+            movie = original(index[NIA_MOVIE]) if actor_lane else None
+            prepared, duration, directors = prepare_effects(original(row), actor_lane, movie)
             actor_profile = {}
             audition_assets = {}
             if actor_lane:
                 audition_assets = {key: original(index[key]) for key in (*AUDITION_MOTIONS, MICROPHONE)}
                 actor_duration = min(authored_motion_duration(audition_assets[key]) for key in AUDITION_MOTIONS)
                 actor_profile = {
-                    "cameraRenderShadows": True, "hifActorDuration": actor_duration, "hifActorMotions": AUDITION_MOTIONS,
+                    "offscreenMonitor": True, "cameraRenderShadows": True, "hifActorDuration": actor_duration, "hifActorMotions": AUDITION_MOTIONS,
                     "hifActorMarks": [[mark] for mark in layout],
                     "hifCameras": [authored_camera(original(index[key])) for key in AUDITION_CAMERAS],
                     "actorProps": [{"slot": 0, "prefab": MICROPHONE, "prefabBundle": MICROPHONE,
@@ -140,10 +164,12 @@ def prepare(game, raw_cache, output, report, only=None):
             while pending:
                 dep = rows[pending.pop()]
                 key = dep["name"]
-                if key in dependencies or not key.startswith(("shader", "t_evm_", "fbx_mdl_env_", "eff_flare_")):
+                if key in dependencies or (not actor_lane and not key.startswith(("shader", "t_evm_", "fbx_mdl_env_", "eff_flare_"))):
                     continue
                 dependencies[key] = original(dep)
                 pending.extend(dep["children"])
+            if actor_lane:
+                dependencies[NIA_MOVIE] = movie
             dependencies.update(audition_assets)
             for dep, original_bytes in dependencies.items():
                 (output / (dep + ".bundle")).write_bytes(original_bytes)

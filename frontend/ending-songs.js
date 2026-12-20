@@ -21,7 +21,7 @@ const produce=rooms.map((_,i)=>'env_3d_prod_audition-0'+i+'-00-noon')
 const exams=new Map([
  ['env_3d_live_audition-00-00-noon',['NIA · 决赛主舞台','N.I.A · 选拔赛对战轴 · 3 个站位',nia]],
  ['env_3d_live_courtyard-00-00-noon',['初 · 学园中庭','期中考试 · 通用待机动作 · 3 个站位 · 配乐可手选',first]],
- ['env_3d_live_hifstage-00-00-noon',['H.I.F · 决赛主舞台','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
+ ['env_3d_prod_hifstage-00-00-noon',['H.I.F · 决赛主舞台','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
  ...produce.map((id,i)=>[id,['NIA · '+rooms[i],'N.I.A · '+(i<2?'室内选拔':'户外选拔')+' · 3 个站位 · 暂未确定轮次',nia]])
 ])
 export function songCatalog(data) {

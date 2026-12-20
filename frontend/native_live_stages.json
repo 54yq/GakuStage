@@ -374,13 +374,13 @@
       "timelineAssetKey": "tln_live_fktn-004"
     },
     {
-      "id": "env_3d_live_hifstage-00-00-noon",
+      "id": "env_3d_prod_hifstage-00-00-noon",
       "displayName": "H.I.F 主舞台 00（白天）",
-      "category": "独立舞台",
-      "association": "独立舞台 · 灯光与角色动作",
+      "category": "考试舞台",
+      "association": "HIF · 第一战动作轴",
       "timeOfDay": "白天",
-      "sizeBytes": 6277932,
-      "dependencyCount": 8,
+      "sizeBytes": 5931255,
+      "dependencyCount": 9,
       "musicId": "",
       "musicTitle": "",
       "timelineAssetKey": ""

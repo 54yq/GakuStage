@@ -7,12 +7,14 @@ from pathlib import Path
 
 import UnityPy
 
+from prepare_roar_timeline import live_monitor_camera
 from audit_native_lives import rows_from_catalog
 from native_stage_import import inspect_master, read_master, select_supported_branches, target_name, track_inventory
 from prepared_bundle_source import bundle_input
 from prepare_roar_timeline import prop_constant_source_weights, streamed_keys
 
 STAGE = "env_3d_live_hifstage-00-00-noon"
+EXAM_STAGE = "env_3d_prod_hifstage-00-00-noon"
 SOURCE = "tln_hif_final-001_battle"
 MASTER_TRACKS = {
     "BPM": ["CampusBpmTimelineTrack"],
@@ -34,32 +36,16 @@ def authored_motion_duration(source):
     return min(clip["m_StopTime"] - clip["m_StartTime"] for clip in clips)
 
 
-def stage_floor_height(environment):
-    floor, = (obj.read() for obj in environment.objects if obj.type.name == "Transform"
-              and target_name(obj.read().m_GameObject) == "Geo_floor0")
-    assert target_name(floor.m_Father.read().m_GameObject).startswith("mdl_env_stg-parts_hifstage-01-00")
-    height = 0.0
-    transform = floor
-    while True:
-        rotation = transform.m_LocalRotation
-        if abs(rotation.x) > 1e-6 or abs(rotation.z) > 1e-6:
-            raise ValueError("H.I.F stage floor has a tilted transform")
-        height = height * transform.m_LocalScale.y + transform.m_LocalPosition.y
-        if not transform.m_Father.m_PathID:
-            return round(height, 6)
-        transform = transform.m_Father.read()
-
-
-def actor_mark_layouts(scene, floor_height):
+def actor_mark_layouts(scene):
     root, = (obj.read() for obj in scene.objects if obj.type.name == "Transform"
              and target_name(obj.read().m_GameObject) == "ActorLayout")
     assert not root.m_Father.m_PathID
     assert all(abs(value) < 1e-6 for value in (root.m_LocalPosition.x, root.m_LocalPosition.y,
                                                root.m_LocalPosition.z, root.m_LocalRotation.y))
-    # The battle marks are in a different vertical reference than this venue.
-    # Use the five native horizontal marks and the daytime stage's walking surface.
+    # The native center mark lies on the production floor. Side marks store only XZ.
     marks = {target_name(ref.read().m_GameObject): ref.read() for ref in root.m_Children}
     result = []
+    floor_height = marks["Actor_00"].m_LocalPosition.y
     for index in range(5):
         mark = marks[f"Actor_{index:02d}"]
         position = mark.m_LocalPosition
@@ -67,7 +53,7 @@ def actor_mark_layouts(scene, floor_height):
         assert abs(rotation.x) < 1e-6 and abs(rotation.z) < 1e-6
         yaw = math.degrees(2 * math.atan2(rotation.y, rotation.w))
         result.append([[[[0, 0, 0, 0, value]] for value in (position.x, floor_height, position.z, 0, yaw, 0)]])
-    return result
+    return result, floor_height
 
 
 def authored_camera(source):
@@ -106,6 +92,20 @@ def microphone_clip(source, name, index, duration):
             "path": path, "branch": path.split("/")[0], "sourceWeights": weights}
 
 
+def bind_exam_directors(scene):
+    """Reserve the empty marker director for the actor. Keep native decoration tracks."""
+    directors = {target_name(o.read().m_GameObject): o.read() for o in scene.objects
+                 if o.type.name == "PlayableDirector"}
+    actor = directors["Environment"]
+    if any(t["type"] != "MarkerTrack" for t in track_inventory(actor, True)):
+        raise ValueError("Environment contains authored tracks")
+    for source, label in ((actor, "Actor"), (directors["Other"], "PropPresentation")):
+        go = source.m_GameObject.read()
+        go.m_Name = label
+        go.save()
+    return actor
+
+
 def prepare(game_root, output, report_path, actor_lane=False):
     UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.77f1"
     rows = rows_from_catalog()
@@ -133,14 +133,10 @@ def prepare(game_root, output, report_path, actor_lane=False):
         for label in MOTION_LABELS:
             name = f"mot_aud_chr_cmmn_cmmn-hif-final01-idle-{label.lower()}-001_lp"
             actor_assets[name] = original(by_name[name])
-        destination, = (obj.read() for obj in scene.objects if obj.type.name == "PlayableDirector"
-                        and target_name(obj.read().m_GameObject) == "Other")
+        destination = bind_exam_directors(scene)
         actor_duration = min(authored_motion_duration(source) for source in actor_assets.values())
-        go = destination.m_GameObject.read()
-        go.m_Name = "Actor"
-        go.save()
-        directors = DIRECTORS | {"Actor"}
-
+        directors = DIRECTORS | {"Actor", "Monitor", "PropPresentation"}
+    monitor_cameras = 0
     for obj in scene.objects:
         kind = obj.type.name
         if kind == "PlayableDirector":
@@ -148,21 +144,30 @@ def prepare(game_root, output, report_path, actor_lane=False):
             is_actor = actor_lane and obj.path_id == destination.object_reader.path_id
             if is_actor:
                 director = destination
-            director.m_Enabled = int(is_actor or target_name(director.m_GameObject) in directors)
+            director.m_Enabled = int(is_actor or target_name(director.m_GameObject) in directors or
+                                     (actor_lane and target_name(director.m_GameObject) == "Other"))
             director.m_InitialState = 0
             director.m_DirectorUpdateMode = 3
             director.save()
-        elif kind in {"Camera", "AudioSource", "AudioListener", "Canvas"}:
+        elif kind in {"Camera", "AudioSource", "AudioListener", "Canvas", "VideoPlayer"}:
             component = obj.read()
+            if live_monitor_camera(obj, component, directors):
+                monitor_cameras += 1
+                continue
+            if actor_lane and obj.type.name == "VideoPlayer":
+                continue
+            if kind == "VideoPlayer":
+                component.m_PlayOnAwake = False
             component.m_Enabled = 0
             component.save()
         elif kind == "Transform":
             transform = obj.read()
-            if not transform.m_Father.m_PathID and target_name(transform.m_GameObject) in DISABLED_ROOTS:
+            if not transform.m_Father.m_PathID and target_name(transform.m_GameObject) in DISABLED_ROOTS - ({"Monitor", "Environment"} if actor_lane else set()):
                 root = transform.m_GameObject.read()
                 root.m_IsActive = False
                 root.save()
 
+    assert monitor_cameras == int(actor_lane)
     bundle, = scene.files.values()
     prepared = bundle.save(packer="lz4")
     reloaded = UnityPy.load(prepared)
@@ -175,7 +180,7 @@ def prepare(game_root, output, report_path, actor_lane=False):
                 name = target_name(director.m_GameObject)
                 actual[name] = (list(actor_assets) if name == "Actor" else track_inventory(director, False))
         elif obj.type.name in {"Camera", "AudioSource", "AudioListener", "Canvas"}:
-            assert not obj.read().m_Enabled
+            assert bool(obj.read().m_Enabled) == live_monitor_camera(obj, obj.read(), directors)
     assert actual.keys() == directors
     master_tracks = inspect_master(read_master(reloaded), False)
     assert master_tracks.keys() == {"Light", "EquipmentController", "Gobo"}
@@ -183,10 +188,8 @@ def prepare(game_root, output, report_path, actor_lane=False):
         window, = entry["windows"]
         assert window["start"] == window["clipIn"] == 0 and window["timeScale"] == 1
 
-    # The battle scene also lists a movie for its inactive monitor. The remaining
-    # dependencies supply the stage fixtures, flare atlas, and shaders.
     dependencies = {}
-    movies = {"eff_cav_mov_hif_final-001_ingame"}
+    movies = set() if actor_lane else {"eff_cav_mov_hif_final-001_ingame"}
     pending = list(rows[source_key]["children"])
     while pending:
         key = pending.pop()
@@ -199,7 +202,8 @@ def prepare(game_root, output, report_path, actor_lane=False):
     dependencies.update(actor_assets)
     if actor_lane:
         dependencies[MICROPHONE] = original(by_name[MICROPHONE])
-    filename = STAGE + ("-actor-stage-timeline.bundle" if actor_lane else "-stage-timeline.bundle")
+    stage = EXAM_STAGE if actor_lane else STAGE
+    filename = stage + ("-actor-stage-timeline.bundle" if actor_lane else "-stage-timeline.bundle")
     output.mkdir(parents=True, exist_ok=True)
     for name, content in dependencies.items():
         (output / (name + ".bundle")).write_bytes(content)
@@ -207,22 +211,21 @@ def prepare(game_root, output, report_path, actor_lane=False):
         "".join(name + ".bundle\n" for name in sorted(dependencies)), encoding="utf-8")
     (output / filename).write_bytes(prepared)
     if actor_lane:
-        floor_height = stage_floor_height(UnityPy.load(original(by_name[STAGE])))
-        marks = actor_mark_layouts(reloaded, floor_height)
+        marks, floor_height = actor_mark_layouts(reloaded)
         cameras = [authored_camera(original(by_name[f"mot_aud_cmmn-hif-final01-idle-{label.lower()}-001_lp_cam"]))
                    for label in MOTION_LABELS]
         microphone = {"slot": 0, "prefab": MICROPHONE, "prefabBundle": MICROPHONE,
                       "clips": [microphone_clip(source, name, index, actor_duration)
                                 for index, (name, source) in enumerate(actor_assets.items())]}
-        (output / (STAGE + ".performance.json")).write_text(json.dumps({
-            "version": 1, "stage": STAGE, "timeline": filename, "durationSeconds": 22.066666666666666,
-            "cameraRenderShadows": True, "nativeLightingMaster": True, "hifActorDuration": actor_duration,
+        (output / (stage + ".performance.json")).write_text(json.dumps({
+            "version": 1, "stage": stage, "timeline": filename, "durationSeconds": 22.066666666666666,
+            "offscreenMonitor": True, "cameraRenderShadows": True, "nativeLightingMaster": True, "hifActorDuration": actor_duration,
             "hifActorMotions": list(actor_assets),
             "hifActorMarks": marks, "hifCameras": cameras, "actorProps": [microphone],
         }, indent=2) + "\n", encoding="utf-8")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps({
-        "stage": STAGE, "source": SOURCE, "sourceOctoMd5": rows[source_key]["md5"],
+        "stage": stage, "source": SOURCE, "sourceOctoMd5": rows[source_key]["md5"],
         "sourceSha256": hashlib.sha256(original_bytes).hexdigest(),
         "preparedSha256": hashlib.sha256(prepared).hexdigest(),
         "dependencies": sorted(dependencies),

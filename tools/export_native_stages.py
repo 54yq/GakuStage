@@ -42,7 +42,7 @@ PLACE_MAP = {
     "park": "公园舞台",
 }
 
-STANDALONE_STAGES = {"env_3d_live_hifstage-00-00-noon"}
+HIF_EXAM = "env_3d_prod_hifstage-00-00-noon"
 ENDING_VENUES = {"courtyard", "rooftop", "schoolgarden"}
 ENDING_DANCEROOM = "env_3d_adv_danceroom-00-00-noon"
 
@@ -73,8 +73,8 @@ def main() -> None:
     conn = sqlite3.connect(CATALOG_PATH)
     cur = conn.cursor()
     rows = cur.execute(
-        "SELECT name, size, dependencies FROM entries WHERE name LIKE ? ORDER BY name",
-        ("env_3d_live_%",),
+        "SELECT name, size, dependencies FROM entries WHERE (name LIKE ? AND name != ?) OR name = ? ORDER BY name",
+        ("env_3d_live_%", "env_3d_live_hifstage-00-00-noon", HIF_EXAM),
     ).fetchall()
 
     timeline_ids = {row[0] for row in cur.execute("SELECT name FROM entries WHERE name LIKE 'tln_live_%'")}
@@ -110,9 +110,9 @@ def main() -> None:
             display = f"{place} {variant}（{time_tag}）"
             assoc = f"关联：通用场景 {parts[0]}"
 
-        if name in STANDALONE_STAGES:
-            category = "独立舞台"
-            assoc = "独立舞台 · 灯光与角色动作"
+        if name == HIF_EXAM:
+            category = "考试舞台"
+            assoc = "HIF · 第一战动作轴"
 
         stages.append(
             {

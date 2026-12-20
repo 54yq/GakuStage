@@ -31,6 +31,24 @@ INACTIVE_ROOTS = {
 }
 
 
+def live_monitor_camera(obj, component, chosen):
+    """Keep only the authored offscreen camera for the native Live Monitor director."""
+    if obj.type.name != "Camera" or "Monitor" not in chosen or component.m_GameObject.read().m_Name != "Monitor":
+        return False
+    data = obj.read_typetree()
+    target = data["m_TargetTexture"]
+    texture = obj.assets_file.objects[target["m_PathID"]]
+    info = texture.read_typetree()
+    if (target["m_FileID"] or texture.type.name != "RenderTexture" or
+            (info["m_Width"], info["m_Height"], data["m_CullingMask"]["m_Bits"]) != (768, 768, 1 << 20)):
+        raise ValueError("Monitor must render only to its authored texture and layer")
+    if component.m_GameObject.read().m_Tag != 0:
+        raise ValueError("Offscreen Monitor camera must be untagged")
+    if not component.m_Enabled:
+        raise ValueError("Disabled Live monitor camera")
+    return True
+
+
 def camera_shots(director, expected_count):
     asset = director.m_PlayableAsset.deref()
     tracks = asset.read_typetree()["m_Tracks"]
@@ -979,15 +997,7 @@ def prepare(audit, output, performance=False, environment=None, audio_source=Non
             director.save()
         elif kind in {"Camera", "AudioSource", "AudioListener"}:
             component = obj.read()
-            if kind == "Camera" and "Monitor" in chosen and component.m_GameObject.read().m_Name == "Monitor":
-                data = obj.read_typetree()
-                target = data["m_TargetTexture"]
-                texture = obj.assets_file.objects[target["m_PathID"]]
-                info = texture.read_typetree()
-                if target["m_FileID"] or texture.type.name != "RenderTexture" or                         (info["m_Width"], info["m_Height"], data["m_CullingMask"]["m_Bits"]) != (768, 768, 1 << 20):
-                    raise ValueError("Monitor must render only to its authored texture and layer")
-                if component.m_GameObject.read().m_Tag != 0:
-                    raise ValueError("Offscreen Monitor camera must be untagged")
+            if live_monitor_camera(obj, component, chosen):
                 monitor_cameras += 1
                 continue
             component.m_Enabled = 0
