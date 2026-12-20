@@ -1,5 +1,5 @@
 import { bindEnding, matchEndingSinger } from './ending-session.js'
-import { endingCover, endingCategory, songCatalog, inCategory, findEnding, place, venueOnly, resolveChoice, venueChoices } from './ending-songs.js'
+import { endingCover, endingCategory, songCatalog, inCategory, findEnding, place } from './ending-songs.js'
 import { attachFreeCamera } from './free-camera.js'
 import { createStageConsole, vocalCoverCharacter } from './stage-console.js'
 
@@ -359,14 +359,13 @@ function applyMountStatus(snapshot) {
   if (muteSceneBgmRow) {
     muteSceneBgmRow.title = '静音摄影场景原有的背景音乐，避免与舞台歌曲同时播放。'
   }
-  const card = activeStageId && stages.find(stage => resolveChoice(stage,snapshot.performanceVersion)?.scene === activeStageId)
-  const choice = resolveChoice(card,snapshot.performanceVersion)
+  const card = stages.find(stage => stage.endingChoices?.some(v => v.scene === activeStageId && v.version === snapshot.performanceVersion))
+  const choice = card?.endingChoices.find(v => v.version === snapshot.performanceVersion)
   const regular = !choice && stages.find(stage => stage.id === activeStageId)
-  const item = choice?.stageOnly ? {id:activeStageId,displayName:place(choice),category:'独立舞台'}
-    : choice ? {...card, id: choice.artId, ending: choice}
+  const item = choice ? {...card, id: choice.artId, ending: choice}
     : regular?.ending ? {...regular, ending:undefined, version:snapshot.performanceVersion, duration:regular.regularDuration} : regular
   updateTopStatus(snapshot, item)
-  const versions=choice?.stageOnly ? [] : choice ? card.endingChoices.filter(v=>v.number===choice.number).map(v=>({id:v.version,label:v.actorName}))
+  const versions=choice ? card.endingChoices.filter(v=>v.number===choice.number).map(v=>({id:v.version,label:v.actorName}))
     : performanceVersions[activeStageId] ?? []
   if(choice&&versions.length>1)versions.unshift({id:'',label:'自动匹配'})
   stageConsole.render(snapshot, item, busy, versions, playingAuto)
@@ -400,7 +399,6 @@ async function settledStatus(snapshot, showCacheNotice) {
 }
 
 async function prepareNativeTimeline(params, name) {
-  if (venueOnly(params.version)) return
   const state = lastStatus ?? await requestStage('stage.status')
   if (!state.timelinePreparation) return
   let status = await requestStage('stage.cache.prepare', params)
@@ -432,7 +430,7 @@ export async function changeStage(method, params = {}, beforeMount, autoEnding=f
   mountingNative = showCacheNotice
   ++generation
   pendingStageId = params.id ?? (unloading ? activeStageId : '')
-  const item = stages.find(stage => resolveChoice(stage,params.version)?.scene===pendingStageId) ?? stages.find(stage => stage.id === pendingStageId)
+  const item = stages.find(stage => stage.endingChoices?.some(v=>v.scene===pendingStageId && v.version===params.version)) ?? stages.find(stage => stage.id === pendingStageId)
   let targetEnding=item?.endingChoices?.find(v=>v.scene===params.id&&v.version===params.version)
   const previous=targetEnding && item.endingChoices.find(v=>v.scene===activeStageId&&v.version===lastStatus?.performanceVersion)
   const lastBound=lastStatus?.presetCast?.[0]
@@ -570,13 +568,12 @@ const needsDownload=i=>available&&!available.has(stages[i].ending?.scene??stages
 const esc=t=>String(t??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const btn=(a,t,c='',title='')=>`<button data-do="${a}" class="${c}" ${title?'title="'+esc(title)+'" aria-label="'+esc(title)+'"':''}>${t}</button>`
 const ib=(a,k,title,c='')=>btn(a,I(k),'icon '+c,title)
-const categoryText=x=>x.external?x.builtin?'内置':'已导入':x.category.replace(/(.+)舞台$/,(_,s)=>['结局','独立'].includes(s)?s+'舞台':s.trim())
+const categoryText=x=>x.external?x.builtin?'内置':'已导入':x.category.replace(/(.+)舞台$/,(_,s)=>['结局','考试'].includes(s)?s+'舞台':s.trim())
 const title=x=>x.musicTitle||x.displayName
 function endingTitle(song,choice=song.ending){
- if(choice?.stageOnly)return place(choice)+' · 仅载入舞台'
  return choice?[title(song),'结局 '+choice.number,choice.actorName].join(' · '):title(song)
 }
-const artist=x=>x.ending?.stageOnly?place(x.ending):x.category==='角色个人曲舞台'?x.displayName.split(' #')[0]:categoryText(x)
+const artist=x=>x.category==='角色个人曲舞台'?x.displayName.split(' #')[0]:categoryText(x)
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 function coverSinger(i){
  const x=stages[i]
@@ -620,7 +617,7 @@ const hero=()=>{
  <div class="visual" aria-hidden="true"><div class="heroGlow">${scene}</div>${scene}</div>
  <div class="heroText"><div class="eyebrow">${I('wave',19)}当前舞台</div>
  <div class="heroTitle"><h1 class="stageTitle">${esc(title(x))}</h1>${detailButton(S.active)}</div>
- <div class="sub">${x.musicTitle?esc(x.ending?.stageOnly?place(x.ending)+' · 仅载入舞台':x.ending?x.ending.actorName+' · 结局 '+x.ending.number:artist(x))+'<em></em>':''}${x.external?'外部舞台':x.category==='角色个人曲舞台'?'角色个人曲':x.musicTitle?'内置舞台':categoryText(x)}${day(x)?'<em></em>'+day(x):''}</div>
+ <div class="sub">${x.musicTitle?esc(x.ending?x.ending.actorName+' · 结局 '+x.ending.number:artist(x))+'<em></em>':''}${x.external?'外部舞台':x.category==='角色个人曲舞台'?'角色个人曲':x.musicTitle?'内置舞台':categoryText(x)}${day(x)?'<em></em>'+day(x):''}</div>
  <div class="row">${btn('console','进入控制台'+I('arrow',16),'primary')+btn('locate','定位舞台','soft locateStage','定位当前舞台')+btn('unmount','卸载舞台','danger quickUnload','卸载当前舞台')}
  ${lastStatus?.duration?btn('play','<span class="playIcon"></span><span class="now"></span><span class="separator">/</span>'+fmt(lastStatus.duration)+'<b id="shortBar"></b>','mini','播放或暂停'):''}</div></div></section>`
 }
@@ -639,8 +636,8 @@ function performanceMode(i){
  if(!x.musicTitle&&!x.endingChoices)return ''
  if(!x.endingChoices)return '<span class="liveMode fixedMode">常规 Live</span>'
  const numbers=[...new Set(x.endingChoices.map(v=>v.number))].sort()
- return '<span class="liveMode'+(x.ending?.stageOnly?' venueOnly':'')+'">'+
-  select('mode:'+i,'演出版本',[['','常规 Live'],...numbers.map(n=>[n,'结局 '+n]),['venue','仅载入舞台']],x.ending?.stageOnly?'venue':x.ending?.number??'',true)+'</span>'
+ return '<span class="liveMode">'+
+  select('mode:'+i,'演出版本',[['','常规 Live'],...numbers.map(n=>[n,'结局 '+n])],x.ending?.number??'',true)+'</span>'
 }
 function cards(){
  const result=stages.map((x,i)=>i).filter(i=>{
@@ -658,7 +655,7 @@ function cards(){
  $('#cards').innerHTML=result.map((i,index)=>{
   const x=stages[i],active=S.active===i, need=needsDownload(i)
   const selectable=x.ending||x.versions?.length>1||x.coverOptions
-  const pick=selectable?'<div class="pick">'+I(x.coverOptions||x.ending?.stageOnly?'layers':'mic',15)+(voice(i,true)||options(i,true))+'</div>':x.musicTitle?'<div class="pick">'+I('mic',15)+'<span class="fixedSource">原版音源'+(x.slots?' · '+esc(String(x.slots))+'人':'')+'</span></div>':''
+  const pick=selectable?'<div class="pick">'+I(x.coverOptions?'layers':'mic',15)+(voice(i,true)||options(i,true))+'</div>':x.musicTitle?'<div class="pick">'+I('mic',15)+'<span class="fixedSource">原版音源'+(x.slots?' · '+esc(String(x.slots))+'人':'')+'</span></div>':''
   const save=ib('save:'+i,'heart',saved.has(stages[i].id)?'取消收藏':'收藏 '+title(x),'save '+(saved.has(stages[i].id)?'liked':''))
   const action=x.referenceOnly?'':stageAction(i)
   const label='<span class="cardName"><strong title="'+esc(endingTitle(x))+'">'+esc(title(x))+'</strong>'+detailButton(i,'cardDetail')+'</span>'
@@ -690,10 +687,6 @@ function linkedVocal(x){
 }
 function options(i,compact=false){
  const x=stages[i]
- if(x.ending?.stageOnly){
-  const places=venueChoices(x).map(v=>[v.scene,'结局 '+v.number+' · '+place(v)])
-  return select('venue:'+i,'摄影场地',places,x.ending.scene,compact)
- }
  if(x.ending){
   const actors=x.endingChoices.filter(v=>v.number===x.ending.number)
   if(actors.length===1)return '<span class="fixedSource">'+esc(x.ending.actorName)+'</span>'
@@ -762,10 +755,10 @@ function details(i){
  const facts=[
   x.duration&&fact('clock','时长',fmt(x.duration)),
   x.ending&&fact('layers','演出场地',place(x.ending)),
-  x.ending&&!x.ending.stageOnly&&fact('camera','结局机位',x.ending.number==='01'?'原版自动切镜':'6 个可选机位'),
-  !x.ending?.stageOnly&&x.slots&&fact('person','站位',x.slots+' 位'),
-  !x.ending?.stageOnly&&x.sizeBytes&&fact('box','舞台包',(x.sizeBytes/1048576).toFixed(1)+' MB'),
-  !x.ending?.stageOnly&&x.dependencyCount!=null&&fact('layers','依赖',x.dependencyCount+' 项')
+  x.ending&&fact('camera','结局机位',x.ending.number==='01'?'原版自动切镜':'6 个可选机位'),
+  x.slots&&fact('person','站位',x.slots+' 位'),
+  x.sizeBytes&&fact('box','舞台包',(x.sizeBytes/1048576).toFixed(1)+' MB'),
+  x.dependencyCount!=null&&fact('layers','依赖',x.dependencyCount+' 项')
  ].filter(Boolean)
  const status=active?'已接入':x.referenceOnly?'待核对':needsDownload(i)?'需下载':'已就绪'
  const footer=active?(S.view==='library'?btn('locate','定位舞台','soft')+btn('unmount','卸载舞台','danger','卸载并还原背景')+btn('console','进入控制台','primary'):'')
@@ -777,7 +770,7 @@ function details(i){
   ${ib('save:'+i,'heart',saved.has(x.id)?'取消收藏':'收藏','starStage '+(saved.has(x.id)?'liked':''))}
  </div>
  <div class="row detailName">${art(i,'jacket')?'<div class="jacket">'+picture(i,'jacket')+'</div>':''}
- <div class="break"><h3>${esc(title(x))}</h3><p>${esc(x.ending?.stageOnly?'仅载入场地，保留自由摄影，不播放歌曲和演出动作。':x.ending?['结局 '+x.ending.number,x.autoEnding?'自动匹配':x.ending.actorName,place(x.ending)].join(' · '):x.musicTitle?x.displayName:categoryText(x))}</p></div></div>
+ <div class="break"><h3>${esc(title(x))}</h3><p>${esc(x.ending?['结局 '+x.ending.number,x.autoEnding?'自动匹配':x.ending.actorName,place(x.ending)].join(' · '):x.category==='考试舞台'?x.association:x.musicTitle?x.displayName:categoryText(x))}</p></div></div>
  ${facts.length?'<dl class="stageFacts">'+facts.join('')+'</dl>':''}
   ${x.endingChoices?performanceMode(i):''}${options(i)}
  ${x.referenceOnly?'<p>结局版本待核对，暂时无法接入。</p>':''}
@@ -955,14 +948,14 @@ function renderStages(){
  clearTimeout(stageRenderTimer)
  stageRenderFrame=null
  const playingVersion=lastStatus?.performanceVersion??''
- S.playing=activeStageId?stages.findIndex(x=>resolveChoice(x,playingVersion)?.scene===activeStageId):-1
+ S.playing=stages.findIndex(x=>x.endingChoices?.some(v=>v.scene===activeStageId&&v.version===playingVersion))
  if(S.playing<0)S.playing=stages.findIndex(x=>x.id===activeStageId)
  S.active=S.playing
  S.query=search.value
  stages.forEach((x,i)=>{
   x.versions=performanceVersions[x.id]||[]
   x.autoEnding=false
-  x.ending=i===S.playing?resolveChoice(x,playingVersion):undefined
+  x.ending=i===S.playing?x.endingChoices?.find(v=>v.version===playingVersion):undefined
   x.version=(i===S.playing?playingVersion:selectedVersions.get(x.id))??x.versions[0]?.id??''
   x.duration=x.ending?.duration??x.regularDuration
   versions[i]=vocalCoverCharacter(x.version,i===S.playing?lastStatus.performanceSinger:'')
@@ -974,11 +967,11 @@ function renderStages(){
   if(!x.endingChoices)return
   const regular=(i===S.playing&&!x.ending?playingVersion:selectedVersions.get(x.id))??x.versions[0]?.id??''
   const singer=x.ending?.actor||vocalCoverCharacter(regular,i===S.playing?lastStatus.performanceSinger:'')||covers[i]
-  const preview=previews.get(x.id)??(x.ending?.stageOnly?playingVersion:category===endingCategory?autoKey('01'):'')
+  const preview=previews.get(x.id)??(category===endingCategory?autoKey('01'):'')
   const number=preview.startsWith('auto-')?preview.slice(5):''
   x.autoEnding=!!number&&hasSingers(x,number)
   x.ending=number?(matchEndingSinger(x,number,lastStatus)??findEnding(x,number,singer)):
-   resolveChoice(x,preview)
+   x.endingChoices.find(v=>v.version===preview)
   x.version=x.ending?.version??regular
   x.duration=x.ending?.duration??x.regularDuration
   versions[i]=x.ending?.actor||vocalCoverCharacter(regular,i===S.playing&&activeStageId===x.id?lastStatus.performanceSinger:'')
@@ -1489,24 +1482,12 @@ document.addEventListener('change',e=>{
  const el=e.target
  if(!el.dataset.key)return
  const [k,id]=el.dataset.key.split(':'),i=Number(id),x=stages[i]
- if(k==='venue'||(k==='mode'&&el.value==='venue')){
-  if(busy){renderStages();return}
-  const v=k==='venue'?venueChoices(x).find(v=>v.scene===el.value):x.ending??venueChoices(x)[0]
-  if(!v)return
-  const version='venue-'+v.version
-  previews.set(x.id,version)
-  const detail=dialog.open
-  if(detail)dialog.close()
-  if(i===S.active)void changeStage('stage.mountNative',{id:v.scene,version})
-  else {renderStages();if(detail)details(i)}
-  return
- }
  if(k==='mode'||k==='ending'){
   if(busy){renderStages();return}
   const actor=x.ending?.actor||versions[i]||covers[i]
   const number=k==='mode'?el.value:x.ending.number
   const automatic=k==='ending'?el.value===autoKey(number):
-   (x.ending&&!x.ending.stageOnly?x.autoEnding:!vocalCoverCharacter(selectedVersions.get(x.id)))
+   (x.ending?x.autoEnding:!vocalCoverCharacter(selectedVersions.get(x.id)))
   const autoEnding=!!number&&automatic&&hasSingers(x,number)
   const v=autoEnding?(matchEndingSinger(x,number,lastStatus)??findEnding(x,number,actor)):
    k==='mode'?findEnding(x,number,actor):x.endingChoices.find(v=>v.version===el.value)
@@ -1652,7 +1633,7 @@ fetch('./native_live_stages.json').then(response => {
     'cnt-all-live': '全员 Live 舞台',
     'cnt-solo': '角色个人曲舞台',
     'cnt-unit': '组合曲舞台',
-    'cnt-standalone': '独立舞台',
+    'cnt-standalone': '考试舞台',
     'cnt-ending': '结局舞台',
   })) {
     document.getElementById(id).textContent = String(stages.filter(item => inCategory(item,name)).length)

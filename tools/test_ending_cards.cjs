@@ -25,10 +25,6 @@ await page.addInitScript(ids=>{
    time:0,playing:false,performancePlacements:[{ready:false,hasLayout:true,followLayout:true}],presetCast:[0,0,0],
    enabledTracks:7,availableStageTracks:7,availableLightingGroups:7,enabledLightingGroups:7,
    autoVocalActor:true,audioReady:true,actorPresetReady:true,performanceActorSlots:[true,false,false]}}
- if(method==='stage.mountNative'&&params.version?.startsWith('venue-ending-')){
-  Object.assign(state,{nativeTimeline:false,duration:0,endingCameraCount:0,cameraPresetReady:false,audioReady:false,autoVocalActor:false})
- }
- if(method==='stage.unmount')state={mountStatus:0,sourceKind:0,timelinePreparation:true,performers:[]}
  if(method==='stage.performance.set'){
   window.ops.push(params)
   if(params.target==='actor'){state.presetCast[0]=params.actor;state.performancePlacements[0].ready=!!params.actor}
@@ -125,15 +121,6 @@ const choose=async v=>{
  assert.equal(await tile.locator('.asset').textContent(),v.timeline)
 }
 for(const v of choices)await choose(v)
-for(const v of new Map(choices.map(v=>[v.scene,v])).values()){
- await choose(v)
- await mode(v).selectOption('venue')
- const room=card(v).locator('select[data-key^="venue:"]')
- assert.equal(await room.inputValue(),v.scene)
- assert.equal(await card(v).locator('.asset').textContent(),v.scene)
- assert.equal(await card(v).locator('select[data-key^="ending:"]').count(),0)
- await mode(v).selectOption(v.version.slice(8,10))
-}
 console.log('Verified',choices.length,'versions, actors, scenes and thumbnail decodes')
 const initial=choices.find(v=>v.version==='ending-003-hski-all-001')
 await choose(initial)
@@ -143,8 +130,18 @@ assert.equal(await page.locator('#cards article .meta').first().textContent(),in
 assert.equal(await page.locator('#cards article').count(),70)
 assert.equal(await page.locator('#cnt-all').textContent(),'70')
 assert.equal(await page.locator('#cnt-standalone').textContent(),'3')
-await tab('独立舞台')
-assert.equal(await page.locator('#cards article').count(),3)
+assert.equal(await page.locator('option[value=venue]').count(),0)
+await tab('考试舞台')
+const exams=['audition','courtyard','hifstage'].map(k=>'env_3d_live_'+k+'-00-00-noon')
+assert.deepEqual(await page.locator('#cards .asset').allTextContents(),exams)
+assert.equal(await modes.count(),0)
+for(const id of exams){
+ const tile=card({artId:id})
+ assert.equal(await tile.locator('.go').count(),1)
+ await tile.locator('.cardDetail').click()
+ assert.match(await page.locator('dialog .detailName p').textContent(),/站位/)
+ await page.keyboard.press('Escape')
+}
 await all()
 assert.equal(await page.locator('.fixedMode').count(),data.stages.filter(x=>x.musicTitle).length-17)
 const regularImage=await card(initial).locator('.pic img').getAttribute('src')
@@ -193,22 +190,6 @@ await page.locator('[data-library=external]').click()
 await page.locator('[data-library=internal]').click()
 await defaults('')
 assert.deepEqual(await page.evaluate(()=>window.calls),[])
-await endings()
-await choose(initial)
-await mode(initial).selectOption('venue')
-const room=card(initial).locator('select[data-key^="venue:"]')
-const lesson=choices.find(v=>v.artId===initial.artId&&v.version.startsWith('ending-004-'))
-await room.selectOption(lesson.scene)
-await card(initial).locator('.go').click()
-await page.waitForFunction(()=>window.calls.length===1)
-assert.deepEqual(await page.evaluate(()=>window.calls[0]),{id:lesson.scene,version:'venue-'+lesson.version})
-assert.equal(await page.evaluate(()=>window.prepared),undefined)
-assert.equal(await page.evaluate(()=>window.ops.length),0)
-await page.locator('[data-page=library]').click()
-await page.waitForFunction(()=>document.querySelector('#hero').textContent.includes('仅载入舞台'))
-await card(initial).locator('.go.removeStage').click()
-await page.waitForFunction(()=>window.read().mountStatus===0)
-await page.evaluate(()=>window.calls.length=0)
 await endings()
 await choose(initial)
 await card(initial).locator('.go').click()
@@ -308,6 +289,16 @@ for(const n of ['04','02','03','01']){
 assert(await page.evaluate(()=>!window.ops.some(x=>x.target==='vocalVersion')))
 console.log('PASS all four auto / explicit / auto, bound actor and ending retained')
 console.log('PASS automatic, manual and restored vocal match, stable metadata, three columns and detail alignment')
+await page.locator('[data-page=library]').click()
+await tab('考试舞台')
+for (const id of exams){
+ await card({artId:id}).locator('.go').click()
+ await page.waitForFunction(id=>window.calls.at(-1)?.id===id,id)
+ assert.equal(await page.evaluate(()=>window.calls.at(-1).version),'')
+ await page.locator('[data-page=library]').click()
+ await tab('考试舞台')
+}
+console.log('PASS exam routes and version isolation')
 assert.deepEqual(errors,[])
 console.log('PASS filter entry/exit, regular Live, list, external library, mount, six cameras and playback isolation')
 }finally{await browser.close()}

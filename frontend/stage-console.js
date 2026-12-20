@@ -1129,7 +1129,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const hifStage = native && (Boolean(next.hifActor?.ready) ||
       next.activeStageId === 'env_3d_live_hifstage-00-00-noon')
     const endingStage = native && !catalogItem?.ending && catalogItem?.category === '结局舞台'
-    const standalone = native && (hifStage || endingStage || catalogItem?.category === '独立舞台')
+    const standalone = native && (hifStage || endingStage || catalogItem?.category === '考试舞台')
     const roar = native && Boolean(next.nativeTimeline)
     const meni = mounted && next.sourceKind === 2 && Boolean(next.meni)
     const external = mounted && next.sourceKind === 2
