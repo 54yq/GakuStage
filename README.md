@@ -2,14 +2,14 @@
 <h1 align="center">GakuStage</h1>
 <p align="center">《学园偶像大师》摄影模式的 3D Live 舞台插件 · Windows x64 · GakuLoader</p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.3"><img alt="GakuStage v2.0.3" src="https://img.shields.io/badge/GakuStage-v2.0.3-5277d7"></a>
+  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.5"><img alt="GakuStage v2.0.5" src="https://img.shields.io/badge/GakuStage-v2.0.5-5277d7"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2476b9">
   <img alt="Native Live" src="https://img.shields.io/badge/Live-Native-7662bd">
   <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img alt="4K 120 FPS" src="https://img.shields.io/badge/4K-120%20FPS-ce568c"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-v2.0.3-minimal.zip"><b>下载 2.0.3 精简包 · 262 MiB</b></a> ·
-  <a href="#下载与安装">安装与升级</a> · <a href="docs/安装实例.md">安装实例</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.3">更新说明</a>
+  <a href="https://github.com/54yq/GakuStage/releases/download/v2.0.5/GakuStage-v2.0.5-minimal.zip"><b>下载 2.0.5 精简包 · 262 MiB</b></a> ·
+  <a href="#下载与安装">安装与升级</a> · <a href="docs/安装实例.md">安装实例</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#仅载入舞台">自由摄影</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.0.5">更新说明</a>
 </p>
 
 GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原曲的运镜、站位和舞台效果，只换一位演唱者；也可以停在喜欢的动作上，绕到舞台侧面重新构图，拍一张照片，或把整首演出导出成带双语歌词的 MV。
@@ -34,6 +34,16 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 - **演唱版本**　支持换唱的曲目可以单独选音源，也可以让选人操作自动切换演唱者。表情和口型来源可按演出提供的选项调整。
 - **舞台效果**　按曲目查看灯光、特效、实体屏幕等轨道。拍人物特写时，可以单独关闭影响构图的效果，保留其他舞台演出。
 
+### 仅载入舞台
+
+想在训练室自由拍摄，可以按以下步骤操作。
+
+1. 在摄影模式打开 **舞台库 → 内置舞台 → 结局舞台**，选一首支持结局 04 的曲目。
+2. 在 **演出版本** 先选 **结局 04**，再选 **仅载入舞台**。确认 **摄影场地** 为训练室，也可以在这里切换场地。
+3. 点击 **载入舞台**，用 **启用自由视角** 取景。这个模式只加载场地，不会自动安排演出角色、播放歌曲或启动原曲运镜。拍完点击 **卸载舞台**。
+
+2.0.5 合并了重复入口。选拔赛主舞台、中庭白天（00-00）、天台、花园和训练室可从结局舞台进入。独立舞台保留 H.I.F 主舞台、中庭黄昏和中庭白天（00-01）。
+
 ### 从原曲镜头切到自己的机位
 
 预设镜头适合完整欣赏原曲的构图和景深。自由视角适合拍侧面、近景，或跟随原镜头以外的成员。控制台支持逐帧、拖动和循环播放，时间轴旁分别显示镜头更新帧率与 Live 出画帧率。
@@ -50,7 +60,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 
 ## 下载与安装
 
-**[下载 GakuStage 2.0.3 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-v2.0.3-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.3/GakuStage-CleanLegacy.exe)
+**[下载 GakuStage 2.0.5 精简包](https://github.com/54yq/GakuStage/releases/download/v2.0.5/GakuStage-v2.0.5-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.0.5/GakuStage-CleanLegacy.exe)
 
 ### 第一次安装
 
@@ -59,7 +69,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 | 下载内容 | 放置位置 | 完成后检查 |
 | --- | --- | --- |
 | [GakuLoader Windows x64](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest) | 游戏根目录 | `version.dll`、`WebView2Loader.dll` 与 `gakumas.exe` 同级 |
-| 上方的 `GakuStage-v2.0.3-minimal.zip` | 游戏根目录下的 `GakuLoader\plugins\`，没有就新建 | `GakuStage.dll` 与整个 `GakuStage` 文件夹同级 |
+| 上方的 `GakuStage-v2.0.5-minimal.zip` | 游戏根目录下的 `GakuLoader\plugins\`，没有就新建 | `GakuStage.dll` 与整个 `GakuStage` 文件夹同级 |
 
 请下载 Release 的 **Assets** 中带有 `minimal.zip` 的文件。GitHub 自动生成的 `Source code` 只供开发使用。解压后保留全部文件，目录应如下所示（仅列出部分内容）。
 
@@ -79,7 +89,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
             └── NativeAudio.json
 ```
 
-从 DMM 启动游戏，按 **F1** 打开 GakuLoader，确认能看到 **GakuStage 2.0.3**。进入摄影模式后打开 **舞台库 → 内置舞台**，选一首歌，点击 **载入舞台**。首次准备需要联网补齐缺失资源。精简包已带原声解码、视频编码及资源准备工具，无需另装 Python 或 FFmpeg。播放内置 Live 无需先安装或升级 GakuMotion。
+从 DMM 启动游戏，按 **F1** 打开 GakuLoader，确认能看到 **GakuStage 2.0.5**。进入摄影模式后打开 **舞台库 → 内置舞台**，选一首歌，点击 **载入舞台**。首次准备需要联网补齐缺失资源。精简包已带原声解码、视频编码及资源准备工具，无需另装 Python 或 FFmpeg。播放内置 Live 无需先安装或升级 GakuMotion。
 
 [按实际路径一步步安装、试播和排错](docs/安装实例.md) · [第一次播放 Live](#第一次播放-live)
 
@@ -90,6 +100,10 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 若仍有独立的 `GakuStage.Assets`、`GakuStage.UI` 或 `GakuStage.ExternalStage` 目录，请先备份，再使用上方旧目录清理工具处理残留，最后解压新版。首次安装或已使用标准目录时跳过清理工具。
 
 在「资源管理」里，选择「当前舞台资源修补」可以重新载入当前或上次加载失败的内置演出。没有选中舞台时按钮为灰色。「全游戏资源修补」会检查全部内置舞台依赖，显示缺失或损坏的资源数量和预计下载总量。点击「确认下载」后才开始补齐，取消不会下载。
+
+### 提示找不到摄影背景怎么办？
+
+请先校验游戏资源完整性，补齐缺失文件，再退出并重新进入摄影模式。Stage 的「全游戏资源修补」只检查内置舞台依赖，可能覆盖不到游戏摄影背景。若仍然失败，请附上载入时间、所选背景和 `gakuloader.log` 中 `PhotographyLayout`、`mount blocked` 附近的日志。
 
 ## 第一次播放 Live
 
