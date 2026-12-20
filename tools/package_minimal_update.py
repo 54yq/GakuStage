@@ -13,13 +13,20 @@ def main():
     parser.add_argument("--asset", action="append", type=Path, default=[],
                         help="Include a file in GakuStage/Assets, replacing any old copy.")
     parser.add_argument("--prepare", type=Path, help="Updated timeline archive and matching indexes")
+    parser.add_argument("--corrections", type=Path, help="Directory produced by build_corrections.py")
     args = parser.parse_args()
     replacements = {f"GakuStage/Assets/{path.name}": path for path in args.asset}
+    if any(path.suffix.lower() == ".bundle" for path in args.asset):
+        parser.error("Use --corrections instead of distributing raw bundles")
     if len(replacements) != len(args.asset):
         parser.error("asset filenames must be unique")
     if args.prepare:
         for name in ("timelines.zip", "versions.tsv", "requests.tsv"):
             replacements["GakuStage/Prepare/" + name] = args.prepare/name
+    replacements["GakuStage/Prepare/stage_corrections.py"] = Path(__file__).with_name("stage_corrections.py")
+    if args.corrections:
+        for name in ("corrections.zip", "corrections.tsv"):
+            replacements["GakuStage/Prepare/" + name] = args.corrections / name
     replacements.update(license_files())
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
     from stage_ffmpeg import ffmpeg_files
@@ -44,7 +51,7 @@ def assemble(args, replacements, index, panel_files, locations, partial):
         for name in previous.namelist():
             target = name if name.startswith("GakuStage/") else next(
                 (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
-            if (not target or target.casefold().startswith("gakustage/licenses/") or target in replacements or target.startswith("GakuStage/Tools/FFmpeg/")
+            if (not target or target.lower().endswith(".bundle") or target.casefold().startswith("gakustage/licenses/") or target in replacements or target.startswith("GakuStage/Tools/FFmpeg/")
                     or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
                     or "/Generated/" in target
                     or target.casefold().startswith("gakustage/externalstage/")

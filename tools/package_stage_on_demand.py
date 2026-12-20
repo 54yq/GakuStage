@@ -12,16 +12,9 @@ RUNTIME = """
 AudioRecipes.json
 NativeAudio.json
 StageOctoObjects.tsv
-Assets/env_3d_live_audition-00-00-noon-venue-effects.bundle
-Assets/env_3d_live_courtyard-00-00-noon-venue-effects.bundle
-Assets/gakustage_face_mot_live_chr_cmmn_all-008_00_in.bundle
-Assets/gakustage_face_mot_live_chr_cmmn_all-008_00_in_vocal.bundle
-Assets/gakustage_no_tongue_mot_live_chr_jsna_jsna-004_00_in.bundle
-Assets/gakustage_rig_mog_live_chr_jsna_jsna-006_00_in.bundle
-Assets/gakustage_rig_mog_live_chr_jsna_jsna-006_01_in.bundle
 Assets/gkamsZHFontMIX.otf
-Assets/mog_live_chr_cmmn_all-018-change_01_in-stage-props.bundle
-Assets/sky_cloud_nature-cloud-00.bundle
+Prepare/corrections.zip
+Prepare/corrections.tsv
 Prepare/LICENSE-lz4.txt
 Prepare/LICENSE-zstd.txt
 Prepare/LICENSE.txt
@@ -79,7 +72,7 @@ def package(plugins, panel, dll, output):
     # Do not re-include expanded vocal profiles alongside their patches.
     patches = {Path(key).name: data for key,data in overrides.items()}
     overrides = {"GakuStage/Assets/"+NAME: library.build(patches)}
-    for script in ("stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py",
+    for script in ("stage_corrections.py", "stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py",
                    "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py", "stage_native_layout.py"):
         files["GakuStage/Prepare/"+script] = Path(__file__).with_name(script)
     if not list(track_copies(panel)):

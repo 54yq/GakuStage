@@ -42,10 +42,52 @@ def complete(library, local, index):
     return changes
 
 
+def verify_corrections(archive, objects):
+    import io
+    import json
+    from zipfile import ZipFile
+    root = "GakuStage/Prepare/"
+    names = archive.namelist()
+    if root+"corrections.zip" not in names and root+"corrections.tsv" not in names:
+        return {}
+    if archive.read(root+"stage_corrections.py") != Path(__file__).with_name("stage_corrections.py").read_bytes():
+        raise ValueError("Missing or outdated correction worker")
+    if any(n.lower().endswith(".bundle") for n in names):
+        raise ValueError("Loose bundle in local reconstruction package")
+    targets = {}
+    with ZipFile(io.BytesIO(archive.read(root+"corrections.zip"))) as z:
+        records = json.loads(z.read("targets.json"))
+        expected = {"targets.json"}
+        for name, meta in records.items():
+            if "patch" in meta:
+                key = meta["patch"]
+                expected.add(key)
+                if hashlib.sha256(z.read(key)).hexdigest() != key:
+                    raise ValueError("Invalid correction patch: "+name)
+        if sorted(z.namelist()) != sorted(expected):
+            raise ValueError("Unexpected correction payload")
+    bindings = {}
+    for line in archive.read(root+"corrections.tsv").decode().splitlines():
+        selector, name, size, sha, source, rel, length, raw, masked = line.split()
+        meta = records[name]
+        if (rel.split("/")[-1] not in objects or meta["bytes"] != int(size) or meta["sha256"] != sha or
+                dict(name=source, relative=rel, bytes=int(length), sha256=raw, masked=bool(int(masked))) not in meta["sources"]):
+            raise ValueError("Invalid correction index: "+name)
+        targets.setdefault(selector, set()).add(name)
+        bindings.setdefault((selector, name), set()).add(source)
+    if not records or {n for _, n in bindings} != set(records):
+        raise ValueError("Incomplete correction manifest")
+    for (_, name), sources in bindings.items():
+        if sources != {s["name"] for s in records[name]["sources"]}:
+            raise ValueError("Incomplete correction inputs: "+name)
+    return targets
+
+
 def verify_package(archive, library):
     prefix = "GakuStage/Assets/"
     names = set(archive.namelist())
     objects = dict(line.split() for line in archive.read("GakuStage/StageOctoObjects.tsv").decode().splitlines() if line.strip())
+    corrections = verify_corrections(archive, objects)
     def read(key):
         if prefix + key in names:
             return archive.read(prefix + key)
@@ -62,9 +104,15 @@ def verify_package(archive, library):
                 raise ValueError(f"{key}: missing Octo download object for {name}")
             indexed.add(name)
         for name in read(key).decode().split():
-            if name not in indexed and prefix + name not in names:
+            if name not in indexed and prefix + name not in names and name not in corrections.get(key[:-5], ()):
                 raise ValueError(f"{key}: dependency absent from game index and package: {name}")
     import json
+    for key in library.entries:
+        if key.endswith(".performance.json"):
+            timeline = json.loads(read(key)).get("timeline","")
+            if timeline.endswith("-venue-effects.bundle") and prefix+timeline not in names and timeline not in corrections.get(
+                    key.removesuffix(".performance.json")+".bundle", ()):
+                raise ValueError("Missing venue correction: "+timeline)
     catalog = json.loads(archive.read("GakuStage/UI/native_live_stages.json"))
     if not catalog.get("endings"):
         return
