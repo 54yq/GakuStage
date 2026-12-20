@@ -4,6 +4,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'include/GakuMotion-LICENSE.txt', 'include/burst-bridge/LICENSE', 'include/burst-bridge/NOTICE', 'src/CameraInput-LICENSE.txt', 'licenses/react/LICENSE', 'licenses/react-dom/LICENSE', 'licenses/scheduler/LICENSE', 'include/ScreenshotManager/LICENSE', 'include/VideoExporter/LICENSE', 'licenses/NVIDIA.txt')
 
+REQUIRED += ('licenses/GakuLoader-API-MIT.txt', 'licenses/Localify-GPL.txt')
+
 def license_files(root=ROOT):
     result = {}
     for name in REQUIRED:

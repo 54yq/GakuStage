@@ -431,6 +431,7 @@ static void InitDirectories(HMODULE selfModule) {
     std::filesystem::path pluginsDir = dllPath.parent_path();
     auto& st = State();
     st.pluginsDir = pluginsDir.wstring();
+    swingConfig.file=pluginsDir.parent_path()/L"Configs/gakumas.localify/localization.json";
     st.frameRate.Load(pluginsDir);
     st.antialiasing.Load(pluginsDir);
     st.uiDir = InstalledStagePath(pluginsDir / L"GakuStage/UI", pluginsDir / L"GakuStage.UI").wstring();
@@ -2784,6 +2785,7 @@ static void StageRuntimeReady(void*) {
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.freeCamera.Runtime(st.host);
+    Swing::BindHost(st.host);
     const bool ok = st.il2cpp.Resolve();
     if (st.hasLogService) {
         st.logService.write(st.logService.context, ok ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
@@ -4104,6 +4106,7 @@ static void StageTick(void*, float deltaTime) {
 static void StageShutdown(void*) {
     State().captureDirectory.Close();
     movieRenderHook.Close();
+    Swing::Shutdown();
     State().movie.Close(State().host);
     if(State().il2cpp.ready)State().frameRate.upscaler.Release(State().il2cpp);
     if(State().il2cpp.ready)State().frameRate.RestoreScale(State().il2cpp);

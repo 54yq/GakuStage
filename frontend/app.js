@@ -1076,7 +1076,24 @@ const capTray=$('#cap-tray')
 const capStatus=$('#cap-status')
 const capOptions=[...capTray.querySelectorAll('[data-cap]')]
 const capLabel=mode=>capOptions.find(option=>option.dataset.cap===mode)?.textContent ?? '未知'
-let capSaving=false, capError=''
+let capSaving=false, capError='', swingNoticeKey=''
+function renderSwingOwner(rt){
+ const conflict=rt?.route==='conflict'
+ const coordinated=rt?.route==='legacy'||rt?.route==='policy'
+ const label=conflict?'物理协调失败':rt?.mismatch?'物理设置未完全生效':rt?.route==='stage'?'Stage 独立运行':
+  coordinated?'Stage 设置优先':'仅影响舞台演员'
+ $('#swing-owner').textContent=label
+ const key=conflict?'conflict':rt?.mismatch?'mismatch':rt?.service&&rt.localify&&(rt.fix===1||coordinated)?
+  rt.route+'-'+rt.configRevision:''
+ if(key===swingNoticeKey)return
+ swingNoticeKey=key
+ const notice=$('#swing-notice')
+ notice.hidden=!key
+ notice.textContent=!key?'':conflict?'无法取得舞台物理控制权，已避免重复计算。请检查 Loader 和物理插件版本。':
+  rt.mismatch?'舞台物理未完全按 Stage 设置运行。请检查物理服务、频率和插值状态。':
+  (rt.fix===1?'检测到 Localify 已开启摆动物理修正。':'检测到 Localify 物理服务。')+
+  '舞台角色优先使用 Stage 设置，退出后恢复原控制。'
+}
 function renderCap(state){
  const sharp=$('#fsr-sharp')
  sharp.disabled=capSaving||!state?.fsr
@@ -1088,6 +1105,7 @@ function renderCap(state){
  $('#fsr-status').textContent=state?.ssaa?'关闭':scaleStatus
  const mode=state?.mode ?? 'game'
  const rt=lastStatus?.swingRuntime, wind=lastStatus?.actorRuntime?.wind
+ renderSwingOwner(rt)
  const physical=state?.physics??0
  const frequency=physical===1?state.hz:60
  const sampling=physical!==2&&rt?.service&&rt.ready&&rt.bound&&rt.responding&&lastStatus.playing&&rt.rate>0

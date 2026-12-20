@@ -29,7 +29,7 @@ struct LiveWind {
     unsigned bindingBytes{};
     std::array<int,3> linkedActors{};
     template<class Actors,class Cast> void SyncJobs(IL& il,const Actors& actors,const Cast& cast,bool seek){
-        if(!physics.send)return;
+        if(!physics.opened)return;
         auto& p=physics.policy;
         p.mode=settings.mode;p.hz=settings.hz;p.interpolate=settings.interpolate;p.warm=settings.warm;
         if(seek)++p.seek;
@@ -268,6 +268,7 @@ struct LiveWind {
         if(!listData || offset(listData)!=header || nested<0 || nested>m-int(sizeof(void*)))return;
         listKeyOffset=a+nested;
         jobClass=job;
+        Swing::Prepare(il);
         physics.Open();
         manageClass=il.FindClass("ActorAnimation","ActorAnimationManageProperty");
         if(!manageClass)return;
@@ -640,7 +641,7 @@ struct LiveWind {
     }
     bool frameValid{};
     void Clear(IL& il){
-        if(physics.active){
+        if(physics.opened){
             for(auto& slot:physics.policy.slots)slot={};
             linkedActors={};
             physics.Publish();

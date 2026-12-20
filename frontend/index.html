@@ -260,7 +260,7 @@
   <div class="swingTitle"><span class="settingLabel">FSR 1.0 · 性能优先<button type="button" class="resourceHelp" aria-label="FSR 说明" aria-describedby="fsr-tip">!</button><span role="tooltip" id="fsr-tip">FSR 1.0 不提供抗锯齿。它降低内部渲染分辨率，再放大并锐化，以减轻 GPU 负担，细节可能变少。仅实时播放使用，与超采样互斥。</span></span><small id="fsr-status" role="status"></small></div>
   <div class="swingChoice"><button data-setting="fsr" data-value="0">关闭</button><button data-setting="fsr" data-value="1">超高 83%</button><button data-setting="fsr" data-value="2">质量 67%</button><button data-setting="fsr" data-value="3">平衡 59%</button><button data-setting="fsr" data-value="4">性能 50%</button></div>
   <label class="swingChecks">锐化<input id="fsr-sharp" type="range" min="0" max="100" value="30"><output id="fsr-value">30%</output></label>
-  <div class="swingTitle">角色物理 <small>仅影响舞台演员</small></div>
+  <div class="swingTitle">角色物理 <small id="swing-owner">仅影响舞台演员</small></div>
   <div class="swingChoice"><button data-setting="physics" data-value="0">自动 60 Hz</button><button data-setting="physics" data-value="1">固定步进</button><button data-setting="physics" data-value="2">原生</button></div>
   <div id="swing-fixed" hidden>
    <div class="swingChoice"><button data-setting="hz" data-value="30">30</button><button data-setting="hz" data-value="60">60</button><button data-setting="hz" data-value="120">120</button><label><input id="swing-hz" type="number" min="15" max="240" aria-label="自定义物理频率"> Hz</label></div>
@@ -323,7 +323,7 @@
   <form method="dialog"><footer><button class="soft" value="cancel" autofocus>取消</button><button class="primary" value="download">确认下载</button></footer></form>
 </dialog>
 <dialog id="stage-dialog" aria-labelledby="dialog-title"></dialog>
-<div id="feedback" aria-live="polite"><span id="capture-notice" class="notice" hidden></span><div id="active-stage-desc" class="notice" hidden></div><div id="console-feedback" class="notice" hidden></div><span id="camera-status" class="notice" hidden></span></div>
+<div id="feedback" aria-live="polite"><span id="swing-notice" class="notice" hidden></span><span id="capture-notice" class="notice" hidden></span><div id="active-stage-desc" class="notice" hidden></div><div id="console-feedback" class="notice" hidden></div><span id="camera-status" class="notice" hidden></span></div>
 <aside id="stage-cache-report" class="stage-cache-notification" aria-labelledby="stage-cache-title" hidden>
       <div class="stage-cache-notification-head">
         <h2 id="stage-cache-title">游戏缓存</h2>
