@@ -433,13 +433,15 @@ struct LiveBundleMountRunner {
     StageVenueSession venue;
     int photographyOwner{};
     bool independentLive{};
+    bool externalVenue{};
+    bool UsesVenue() const { return independentLive || externalVenue; }
     const char* venueFailure{};
     std::wstring roomName;
     std::string roomLoadKey;
     enum class SceneAction { RemoveRoom, Load, Reject };
 
     SceneAction NextSceneAction() const {
-        if (!independentLive) return SceneAction::Load;
+        if (!UsesVenue()) return SceneAction::Load;
         if (!replaceBackground || !photographyOwner) return SceneAction::Reject;
         if (!venue.OwnsTransition()) return SceneAction::RemoveRoom;
         return venue.phase == StageVenueSession::Phase::Vacant && venue.SameOwner(photographyOwner)
@@ -856,7 +858,9 @@ struct LiveBundleMountRunner {
                 void* a[]{&scene};
                 const auto name = ReadString(il.Invoke(il.mSceneGetName, nullptr, a));
                 if (name.empty()) return false;
-                if (!name.starts_with(L"env_3d_")) continue;
+                const bool mountedExternal = runner.externalVenue && scene == runner.mountedSceneHandle &&
+                    name == runner.sceneName;
+                if (!mountedExternal && !name.starts_with(L"env_3d_")) continue;
                 if (found || scene != expected) return false;
                 found = scene;
             }
@@ -1276,7 +1280,7 @@ struct LiveBundleMountRunner {
                 break;
             }
         }
-        const bool independent = independentLive;
+        const bool independent = UsesVenue();
         if (independent && venue.phase != StageVenueSession::Phase::Environment) return false;
         if (independent ? bgSceneHandle != 0 : !bgSceneHandle) return false;
 
@@ -1959,7 +1963,7 @@ struct LiveBundleMountRunner {
             }
             if (!replacing && mountedSceneHandle &&
                 (!prepareScene || prepareScene(il, mountedSceneHandle, prepareContext)) &&
-                (!replaceBackground || ((!independentLive || venue.Commit(host, mountedSceneHandle)) &&
+                (!replaceBackground || ((!UsesVenue() || venue.Commit(host, mountedSceneHandle)) &&
                     PrepareVenueVisibility(il, log)))) {
                 report(GAKU_LOG_INFO, "[GakuStage] Stage scene and enabled renderers verified.");
                 step = Step::Active;
@@ -2099,7 +2103,7 @@ struct LiveBundleMountRunner {
                 if (!sceneName.empty() && !FindScene(il, sceneName)) {
                     const auto action = NextSceneAction();
                     if (action == SceneAction::Reject || (action == SceneAction::RemoveRoom &&
-                        !venue.Begin(host, sceneName, photographyOwner, expectedBackground))) {
+                        !venue.Begin(host, sceneName, photographyOwner, expectedBackground, externalVenue))) {
                         if (!venueFailure) venueFailure = "摄影会话或背景句柄无效，或无法激活摄影场景。";
                         const auto detail = std::string("[GakuStage] Independent venue preflight failed; owner=") +
                             std::to_string(photographyOwner) + " background=" + std::to_string(expectedBackground) +

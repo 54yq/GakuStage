@@ -176,6 +176,9 @@ def audit_archive(archive, game=None):
         library = Library(root)
         installed = Library(game / "GakuLoader/plugins/GakuStage/Assets")
         library.dll = installed.zstd()
+        if prefix + NAME in names:
+            from stage_dependency_index import verify_package
+            verify_package(archive, library)
         loose = {n[len(prefix):]: n for n in names
                  if n.startswith(prefix) and n.endswith(".performance.json")}
         def profiles():

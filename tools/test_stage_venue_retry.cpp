@@ -7,7 +7,16 @@ int main() {
     using Phase = GakuStage::StageVenueSession::Phase;
     using Action = Runner::SceneAction;
     Runner r;
-    assert(r.NextSceneAction()==Action::Load); // external scene
+    r.externalVenue=true;
+    assert(r.NextSceneAction()==Action::Reject);
+    r.photographyOwner=7;
+    assert(r.NextSceneAction()==Action::RemoveRoom);
+    r.venue.phase=Phase::Vacant;
+    r.venue.owner=7;
+    assert(r.NextSceneAction()==Action::Load);
+    r.venue={};
+    r.photographyOwner=0;
+    r.externalVenue=false;
     r.independentLive=true;
     assert(r.NextSceneAction()==Action::Reject);
     r.photographyOwner=7;

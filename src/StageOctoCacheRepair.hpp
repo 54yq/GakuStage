@@ -21,7 +21,8 @@ class StageOctoCacheRepair {
         size_t checked = 0, total = 0, repaired = 0;
         std::string error;
         std::string activity, current, packageVersion, timelineVersion, scope;
-        uintmax_t currentSize = 0;
+        uintmax_t currentSize = 0, missingBytes = 0;
+        std::string confirmation;
         std::shared_ptr<std::atomic_uint> received;
         std::vector<std::string> missing, failed;
     };
@@ -114,6 +115,8 @@ class StageOctoCacheRepair {
         return code == 0;
     }
     Report report;
+    uint64_t checkSerial = 0;
+    std::map<std::string, std::pair<uintmax_t,std::string>> checkedFiles;
     std::string activeRequest;
     bool activeMountRepair = false;
     LiveBundleMountRunner::CacheProgress lookupProgress;
@@ -365,7 +368,26 @@ class StageOctoCacheRepair {
             if (!present) missing.push_back(item);
             std::lock_guard lock(mutex);
             ++report.checked;
-            if (!present) report.missing.push_back(item.name);
+            if (!present) {
+                report.missing.push_back(item.name);
+                report.missingBytes += item.size;
+            }
+        }
+        if (wholeLibrary && !stopping) {
+            // Approve the exact set of cache entries, never a larger rescan.
+            if (!repair) {
+                checkedFiles.clear();
+                for (const auto& item : missing)
+                    checkedFiles.emplace(item.relative, std::make_pair(item.size,item.sha256));
+                std::lock_guard lock(mutex);
+                if (!missing.empty()) report.confirmation = std::to_string(++checkSerial);
+            } else {
+                for (const auto& item : missing) {
+                    auto it = checkedFiles.find(item.relative);
+                    if (it == checkedFiles.end() || it->second.first != item.size || it->second.second != item.sha256)
+                        throw std::runtime_error("待下载资源已变化，请重新检查并确认。");
+                }
+            }
         }
         if (!repair || missing.empty() || stopping) return;
 
@@ -517,7 +539,9 @@ class StageOctoCacheRepair {
                 return code;
             };
             const auto utf8File = file.u8string();
-            const bool localTimeline = std::filesystem::is_regular_file(file);
+            // Ending imports may have left a development copy beside the live index.
+            const bool localTimeline = request.find("-ending-") == std::string::npos &&
+                std::filesystem::is_regular_file(file);
             {
                 std::lock_guard lock(mutex);
                 if (!localTimeline && prepared && prepared->path == std::string(utf8File.begin(),utf8File.end()) &&
@@ -632,9 +656,12 @@ public:
     }
 
     bool Start(const std::filesystem::path& assets, const std::filesystem::path& plugins, bool repair, std::string request = {},
-               const MissingEntries* selected = nullptr) {
+               const MissingEntries* selected = nullptr, std::string confirmation = {}) {
         std::lock_guard lock(mutex);
         if (selected && (selected->empty() || !request.empty())) return false;
+        if (repair && !selected && request.empty() &&
+            (report.working || confirmation.empty() || report.confirmation != confirmation ||
+             report.scope != "library" || !report.error.empty())) return false;
         if (report.working) return !selected && !activeMountRepair && repair && report.repairRequested && activeRequest == request;
         activeMountRepair = selected != nullptr;
         activeRequest = request;
@@ -694,6 +721,8 @@ public:
         std::lock_guard lock(mutex);
         return std::string("{\"working\":") + (report.working ? "true" : "false") +
             ",\"phase\":\"" + (report.repairing ? "repair" : "check") + "\"" +
+            ",\"missingBytes\":" + std::to_string(report.missingBytes) +
+            ",\"confirmation\":" + ExternalPackages::JsonString(report.confirmation) +
             ",\"checked\":" + std::to_string(report.checked) + ",\"total\":" + std::to_string(report.total) +
             ",\"repaired\":" + std::to_string(report.repaired) + ",\"error\":" + ExternalPackages::JsonString(report.error) +
             ",\"scope\":" + ExternalPackages::JsonString(report.scope) +

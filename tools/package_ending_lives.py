@@ -1,6 +1,5 @@
 """Assemble local ending variants without replacing default venue or Live profiles."""
-import hashlib, json, re, shutil, wave
-from stage_resources import Library
+import json, re, shutil, wave
 from cri_marker_audit import native_cuts, verify_cuts
 from pathlib import Path
 from export_native_stages import CHAR_MAP
@@ -13,14 +12,10 @@ work=root/'build/ending-1214'
 game=root.parents[3]/'Normal/gakumas'
 from audit_ending_sequences import audit_sequences
 audit_sequences(game)
-library=Library(game/'GakuLoader/plugins/GakuStage/Assets')
-shared={}
-for entry in library.entries:
-    if entry.endswith('.bundle.octo.tsv'):
-        for line in library.read(entry).decode().splitlines():
-            name,ref,size,digest=line.split('\t')
-            if ref.startswith('masked:'):
-                shared[name]=line
+from stage_dependency_index import NativeIndex
+from prepare_native_bundles import CATALOG
+objects = root/'data/stage_octo_objects.tsv'
+native_index = NativeIndex(CATALOG, game/'octo/v1/400', objects.read_text())
 output=work/'native/Assets'
 output.mkdir(parents=True,exist_ok=True)
 room_index(game,output)
@@ -67,16 +62,7 @@ for folder in sorted((work/'packages').glob('tln_live_*normal-*')):
     from live_warmup import bake as bake_warmup
     bake_warmup(base, output/timeline.name)
     copy(manifest)
-    refs=[]
-    for name_dep in manifest.read_text().splitlines():
-        if name_dep not in shared:
-            copy(source/name_dep)
-            continue
-        line=shared[name_dep]
-        _,ref,size,digest=line.split('\t')
-        raw=(game/'octo/v1/400'/ref.split(':')[1]).read_bytes()
-        assert len(raw)==int(size) and hashlib.sha256(raw).hexdigest()==digest
-        refs.append(line)
+    refs = [native_index.resolve(dep) for dep in manifest.read_text().splitlines() if dep]
     if refs:
         (output/(timeline.name+'.octo.tsv')).write_text('\n'.join(refs)+'\n',encoding='utf8')
     audio=list(source.glob('sud_music_live_*.wav')) if code.startswith('cmmn_') else [source/base['audio']]
@@ -111,4 +97,5 @@ pack_ending_tracks(cards,work/'packages')
 shutil.copy2(root/'data/ending-tracks.bin',ui)
 catalog['endings']=cards
 write(ui/'native_live_stages.json',catalog)
+objects.write_bytes(native_index.encode())
 print(len(used),len(list(output.iterdir())))

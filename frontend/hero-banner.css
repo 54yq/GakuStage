@@ -55,3 +55,17 @@
  .hero .heroText .row{gap:6px}
  .hero .heroText .primary{padding-inline:8px;gap:4px}
 }
+
+#console-thumb{position:relative}
+:is(.pic,.stageArt,#console-thumb,.hero)>.artSwitch{
+ position:absolute;z-index:5;bottom:8px;left:8px;padding:5px 9px;
+ border:1px solid var(--line);border-radius:8px;background:var(--panel);
+ color:var(--fg);font:inherit;font-size:12px;cursor:pointer;
+ opacity:0;pointer-events:none;transition:opacity .14s
+}
+:is(.pic,.stageArt,#console-thumb,.hero):hover>.artSwitch,.artSwitch:focus-visible{
+ opacity:1;pointer-events:auto
+}
+#console-thumb>.artSwitch{inset:0;width:100%;height:100%;display:grid;place-items:center;padding:0;background:#10192cc9;border-radius:inherit}
+.hero>.artSwitch{inset:10px 10px auto auto}
+.stageArt>.artSwitch{bottom:12px;left:12px}

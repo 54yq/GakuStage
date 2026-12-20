@@ -4,6 +4,7 @@ import { identity, endingActor, matchEndingSinger } from './ending-session.js'
 import { initSubtitleStyle } from './subtitle-style.js'
 import { createTrackInspector } from "./track-inspector.js"
 import { I } from './icons.js'
+import { liveArt, toggleLiveArt } from './live-art.js'
 import stageArt from './stage-art.json'
 import { performerOptions, faceName, characterName } from './stage-characters.js'
 export { stageCharacters } from './stage-characters.js'
@@ -1158,10 +1159,29 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (thumb) {
       thumb.classList.toggle('externalThumb',!!(external||next.externalProfile))
       if (native && catalogItem?.id) {
-        thumb.textContent = ''
-        const jacket = './covers/'+catalogItem.id+'_jacket.webp'
-        if (!thumb.style.backgroundImage.includes(jacket))
-          thumb.style.backgroundImage = `url('${jacket}'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
+        const item = {id:catalogItem.id,art:stageArt[catalogItem.id]?.art}
+        const singer = catalogItem.ending?.actor || vocalCoverCharacter(next.performanceVersion,next.performanceSinger)
+        const cover = liveArt(item,singer,'jacket')
+        const url = cover.url || './covers/'+item.id+'_jacket.webp'
+        if (thumb.dataset.cover !== url || !thumb.style.backgroundImage) {
+          thumb.dataset.cover = url
+          thumb.style.backgroundImage = `url('${url}'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
+        }
+        let swap = thumb.querySelector('button')
+        if (cover.alternate && catalogItem.timelineAssetKey && !catalogItem.ending) {
+          if (!swap) {
+            swap = document.createElement('button')
+            swap.type = 'button'
+            swap.className = 'artSwitch'
+            swap.innerHTML = I('layers',16)
+            thumb.replaceChildren(swap)
+          }
+          swap.title = swap.ariaLabel = cover.common ? '切换到歌手封面' : '切换到通用封面'
+          swap.onclick = () => {
+            toggleLiveArt(item.id,singer)
+            document.dispatchEvent(new Event('stage-cover-change'))
+          }
+        } else if (thumb.firstChild) thumb.replaceChildren()
       } else if (mounted) {
         thumb.style.backgroundImage = ''
         thumb.innerHTML = external || next.externalProfile ? I('layers',28) : STAGE_ICON_SVG

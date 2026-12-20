@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GakuStage · 舞台库与控制台设计预览</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="design.css">
+<script src="data.js" defer></script>
+<script src="stage.js" defer></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <div class="identity"><button class="brand" data-do="library" title="GakuStage · 设计预览">
+    <span class="brand-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="stageBeamL" x1="4" y1="3" x2="14" y2="18" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="stageBeamR" x1="20" y1="3" x2="10" y2="18" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#c084fc" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#c084fc" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="stageArc" x1="3" y1="19" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#60a5fa"/>
+                  <stop offset="50%" stop-color="#a78bfa"/>
+                  <stop offset="100%" stop-color="#f472b6"/>
+                </linearGradient>
+                <linearGradient id="stageStar" x1="12" y1="5" x2="12" y2="15" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="100%" stop-color="#93c5fd"/>
+                </linearGradient>
+              </defs>
+              <polygon points="4.5,3.5 14.5,17.5 8.5,18.2 3.5,4.5" fill="url(#stageBeamL)"/>
+              <polygon points="19.5,3.5 9.5,17.5 15.5,18.2 20.5,4.5" fill="url(#stageBeamR)"/>
+              <circle cx="4.5" cy="3.8" r="1.35" fill="#93c5fd"/>
+              <circle cx="19.5" cy="3.8" r="1.35" fill="#d8b4fe"/>
+              <path d="M12 5.4L13.35 8.85L16.8 10.2L13.35 11.55L12 15L10.65 11.55L7.2 10.2L10.65 8.85L12 5.4Z" fill="url(#stageStar)"/>
+              <path d="M2.8 19.2C5.8 17.2 8.9 16.3 12 16.3C15.1 16.3 18.2 17.2 21.2 19.2" stroke="url(#stageArc)" stroke-width="2.1" stroke-linecap="round"/>
+              <ellipse cx="12" cy="19.8" rx="6.2" ry="1.2" fill="url(#stageArc)" opacity="0.32"/>
+            </svg></span>GakuStage
+  </button><a class="version" title="查看最新版本" href="https://github.com/54yq/GakuStage/releases/latest" target="_blank" rel="noopener">v1.4.0</a></div>
+  <nav aria-label="页面"></nav>
+  <div class="appLinks row">
+    <button data-do="update">检查更新</button>
+    <a href="https://github.com/54yq/GakuStage" target="_blank" rel="noopener" title="前往仓库" aria-label="前往仓库">仓库<svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+    <button data-do="refresh" aria-label="刷新当前页面" title="刷新当前页面"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></svg><span>刷新</span></button>
+  </div>
+  <div id="switches" class="row"></div>
+  <div id="maintenance" class="row"></div>
+</div></header>
+<main class="wrap"></main>
+<dialog aria-labelledby="dialog-title"></dialog>
+<aside id="notifications" aria-label="舞台通知" hidden>
+  <div id="notices" aria-live="polite" aria-relevant="additions text"></div>
+  <button id="nextNotice" data-do="cycleNotice" title="切换通知" hidden></button>
+  <button class="dismiss" data-do="dismiss" title="关闭通知" aria-label="关闭通知">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+  </button>
+</aside>
+</body></html>

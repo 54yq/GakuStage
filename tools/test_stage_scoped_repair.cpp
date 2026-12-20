@@ -59,6 +59,21 @@ int wmain(int argc, wchar_t** argv) {
     assert(all.find("\"scope\":\"library\"") != std::string::npos);
     assert(all.find("\"total\":4,") != std::string::npos && all.find("other.bundle") != std::string::npos);
     assert(all.find("\"scanned\":0,") == std::string::npos);
+    assert(all.find("\"missingBytes\":80,") != std::string::npos);
+    assert(all.find("\"confirmation\":\"1\"") != std::string::npos);
+    assert(!repair.Start(assets,plugins,true));
+    assert(!repair.Start(assets,plugins,true,{},nullptr,"wrong"));
+    std::ofstream(unrelated) << row("changed", 'e');
+    assert(repair.Start(assets,plugins,true,{},nullptr,"1"));
+    assert(finish().find("\"error\":\"\"") == std::string::npos);
+    assert(!repair.Start(assets,plugins,true,{},nullptr,"1"));
+    assert(repair.Start(assets,plugins,false));
+    assert(finish().find("\"confirmation\":\"2\"") != std::string::npos);
+    assert(repair.Start(assets,plugins,true,{},nullptr,"2"));
+    auto confirmed = finish();
+    assert(confirmed.find("\"error\":\"\"") != std::string::npos);
+    assert(confirmed.find("\"phase\":\"repair\"") != std::string::npos);
+    assert(!repair.Start(assets,plugins,true,{},nullptr,"2"));
     if (argc == 3) {
         const fs::path installed(argv[2]);
         for (auto name : {"env_3d_live_all004-00-noon.bundle", "tln_live_all-004-stage-performance.bundle"}) {

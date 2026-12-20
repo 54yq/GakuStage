@@ -66,6 +66,8 @@ GakuLoader/
 
 上图只列出部分文件。请保留包内其他目录。精简包已包含原声解码与视频编码工具，无需另装 Python 或 FFmpeg。首次接入时，缺少的游戏资源会通过游戏下载器补齐，请保持联网。
 
+在「资源管理」里，选择「当前舞台资源修补」可以重新载入当前或上次加载失败的内置演出。没有选中舞台时按钮为灰色。「全游戏资源修补」会检查全部内置舞台依赖，显示缺失或损坏的资源数量和预计下载总量。点击「确认下载」后才开始补齐，取消不会下载。
+
 - **从 1.5.0 / 1.5.1 升级**　合并目录并覆盖同名文件，保留个人配置和游戏缓存。无需运行清理工具。
 - **更早的旧版布局**　若 plugins 下还留有 `GakuStage.Assets`、`GakuStage.UI` 或 `GakuStage.ExternalStage` 等独立目录，请先备份，使用上方清理工具处理残留，再解压新版。
 
@@ -134,6 +136,10 @@ GakuLoader/
 
 ## 外部舞台（基础支持）
 
+从 2.0.1 起，GakuStage 不再随包提供外置舞台资源。请自行准备有权使用的演出包。进入摄影模式后，Stage 会先确认原背景可恢复，再卸载摄影背景并载入外置舞台。卸载舞台后，在同一摄影会话内恢复原背景。
+
+**旧包资源署名**　如果下载的包中包含《Meni Shuki♡Rush-sshu!》外置舞台资源，该资源仅供参考和学习使用。原作《赛马娘 Pretty Derby》由 Cygames 制作，动作与舞台按[原发布视频](https://www.youtube.com/watch?v=QDpnLL-ryEM)署名为 Cygames、anonRipper。相关权利归原权利人所有，请遵守原作者及权利人的使用条件。本说明不授予再分发许可。
+
 2.0 的重点是游戏内置 Live。外部舞台目前提供基础入口，适合加载场景、自由取景和试播已有演出包。不同演出包能使用的轨道和效果取决于包内资源与当前版本的支持情况。
 
 在 **舞台库 → 外部舞台** 导入演出包的 `stage.json`，按拍摄需要选择：
@@ -159,3 +165,5 @@ GakuLoader/
 感谢 [@crested-ezios](https://github.com/crested-ezios) 的 GakuLoader、GakuMotion、GakuAutoTools 和早期的 GakuBurstBridge，以及 GakuActors 的支持。项目使用 UnityPy、Vite 和 React。
 
 第三方许可见 [GakuMotion](include/GakuMotion-LICENSE.txt)、[ScreenshotManager](include/ScreenshotManager/LICENSE)、[VideoExporter](include/VideoExporter/LICENSE) 和 [vgmstream](data/audio-decoder/vgmstream-COPYING.txt)。
+
+组件来源、改编范围与许可全文位置见[第三方声明](THIRD_PARTY_NOTICES.md)。

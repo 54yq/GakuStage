@@ -227,17 +227,25 @@
       <span role="tooltip" id="asset-id-tip">在舞台卡片和控制台显示舞台资源的唯一编号，方便查找和核对资源。</span>
     </div>
   </div>
-  <div class="swingTitle">资源维护</div>
+  <div class="swingTitle">资源修补</div>
+  <div class="settingGrid cols2">
+   <div class="resourceRow">
+      <button id="stage-cache-current" disabled aria-describedby="stage-cache-current-tip">当前舞台资源修补</button>
+      <button type="button" class="resourceHelp" aria-label="当前舞台资源修补说明" aria-describedby="stage-cache-current-tip">!</button>
+      <span role="tooltip" id="stage-cache-current-tip">仅重试当前或上次载入失败的内置舞台，重新载入会从头开始。</span>
+     </div>
+     <div class="resourceRow">
+      <button id="stage-cache-repair" aria-describedby="stage-cache-repair-tip">全游戏资源修补</button>
+      <button type="button" class="resourceHelp" aria-label="全游戏资源修补说明" aria-describedby="stage-cache-repair-tip">!</button>
+      <span role="tooltip" id="stage-cache-repair-tip">检查所有内置舞台依赖的游戏资源，确认总下载量后再补齐。</span>
+    </div>
+  </div>
+  <div class="swingTitle">资源清理</div>
   <div class="settingGrid cols2">
    <div class="resourceRow">
       <button id="stage-cleanup" aria-describedby="stage-cleanup-tip">资源释放</button>
       <button type="button" class="resourceHelp" aria-label="资源释放说明" aria-describedby="stage-cleanup-tip">!</button>
       <span role="tooltip" id="stage-cleanup-tip">打开清理工具，检查可重新生成的时间轴缓存和旧版残留文件，释放磁盘空间。</span>
-    </div>
-   <div class="resourceRow">
-      <button id="stage-cache-repair" aria-describedby="stage-cache-repair-tip">检查资源完整性</button>
-      <button type="button" class="resourceHelp" aria-label="检查资源完整性说明" aria-describedby="stage-cache-repair-tip">!</button>
-      <span role="tooltip" id="stage-cache-repair-tip">检查所有已安装内置舞台的游戏缓存，并尝试修复缺失或损坏的资源。</span>
     </div>
   </div>
  </div>
@@ -309,6 +317,11 @@
 </div>
 </div></div>
 </div>
+<dialog id="cache-confirm" aria-labelledby="cache-confirm-title" aria-describedby="cache-estimate">
+  <div class="heading"><h2 id="cache-confirm-title">全游戏资源修补</h2></div>
+  <div class="inside"><strong id="cache-estimate"></strong>包含所有内置舞台缺失或损坏的游戏资源，包括尚未播放的舞台。</div>
+  <form method="dialog"><footer><button class="soft" value="cancel" autofocus>取消</button><button class="primary" value="download">确认下载</button></footer></form>
+</dialog>
 <dialog id="stage-dialog" aria-labelledby="dialog-title"></dialog>
 <div id="feedback" aria-live="polite"><span id="capture-notice" class="notice" hidden></span><div id="active-stage-desc" class="notice" hidden></div><div id="console-feedback" class="notice" hidden></div><span id="camera-status" class="notice" hidden></span></div>
 <aside id="stage-cache-report" class="stage-cache-notification" aria-labelledby="stage-cache-title" hidden>

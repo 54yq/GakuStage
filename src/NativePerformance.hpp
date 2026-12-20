@@ -6449,6 +6449,17 @@ public:
         liveWind.enabled=enabled && !liveWind.sources.empty();
         return liveWind.enabled;
     }
+    void ReleaseActorWriters(UnityIl2CppBridge& il, bool restoreLegs = false) {
+        if (restoreLegs) RestoreRailLegs(il);
+        CancelPhotographyPreparation(il);
+        lastActorSample.reset();
+        drivingPlayers=false;
+        liveWind.Clear(il);
+        swingProbe.Stop(il, "stage_pose_inactive");
+        ConfigureActors(il, {});
+        for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+    }
+
     bool TickActors(UnityIl2CppBridge& il, const StagePhotographyInput& input,
                     const std::array<int, nativeActorSlots>& selected, double seconds, bool motionOwnsPose, bool discontinuity,
                     bool paused, const ActorSlotSwitches& freezeHead, const ActorSlotSwitches& stagePupils,
@@ -6461,13 +6472,7 @@ public:
             return id != 0 && std::count(selected.begin(), selected.end(), id) > 1;
         });
         if (!input.photography || motionOwnsPose || duplicate) {
-            CancelPhotographyPreparation(il);
-            lastActorSample.reset();
-            drivingPlayers=false;
-            liveWind.Clear(il);
-            swingProbe.Stop(il, "stage_pose_inactive");
-            ConfigureActors(il, {});
-            for (auto& lease : placementLeases) ReleasePlacement(il, lease);
+            ReleaseActorWriters(il);
             return std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; });
         }
         if (engineLive) {

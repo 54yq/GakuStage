@@ -34,7 +34,8 @@ def main():
             director, = (obj.read() for obj in env.objects if obj.type.name == "PlayableDirector"
                          and obj.read().m_GameObject.read().m_Name == "Audio")
             track, = (t for t in track_inventory(director) if t["name"] == "BGM" and not t["muted"])
-            clip, = track["clips"]
+            # Unity can serialize a zero-length placeholder as Double.Epsilon.
+            clip, = (c for c in track["clips"] if c["duration"] not in (0, 5e-324))
             if (clip["type"] != "AudioPlayableAsset" or clip["timeScale"] != 1
                     or clip["start"] < 0 or clip["clipIn"] < 0
                     or max(clip["blendIn"] or 0, clip["blendOut"] or 0) > 0

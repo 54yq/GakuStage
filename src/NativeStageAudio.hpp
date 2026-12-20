@@ -68,7 +68,7 @@ public:
             loader.OpenMaskedBundle(il, path, resource, &result);
             return result;
         };
-        if (!bundle) bundle = load(InstalledStagePath(assets / name, legacyAssets / name));
+        if (!bundle && !version.starts_with("ending-")) bundle = load(InstalledStagePath(assets / name, legacyAssets / name));
         if (!bundle) {
             if (const auto* locations = recipe.Find("locations"); locations && locations->IsArray()) {
                 for (const auto& item : locations->arrayItems) {

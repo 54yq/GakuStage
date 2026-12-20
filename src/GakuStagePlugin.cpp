@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "PerformanceHandoff.hpp"
 #include <shellapi.h>
 
 #include "../include/GakuPlugin.h"
@@ -111,6 +112,7 @@ struct StageRuntimeState {
     GakuStageMountStatus mountStatus = GAKU_STAGE_STATUS_IDLE;
     bool enabled = false;
     bool requirePhotographyInput = false;
+    bool outsidePhotography = false;
     std::atomic<bool> ownsPhotographyBackground{false};
     ULONGLONG motionHandoffStarted = 0;
     ULONGLONG backgroundMissingSince = 0;
@@ -169,6 +171,26 @@ struct StageRuntimeState {
     } motionCameraHandoff{};
     uint64_t motionCameraDeadline{};
     bool requestMotionCamera = false;
+    bool requestMotionPose{}, poseYielded{}, pairedMotion{};
+    void ClaimMotion() {
+        using namespace PerformanceHandoff;
+        const uint32_t mask = (requestMotionPose ? Pose : 0u) |
+            (requestMotionCamera && WantsPresetCamera() ? Camera : 0u);
+        if (!mask) return;
+        Service peer{};
+        pairedMotion = Query(host, Motion, peer);
+        if (!pairedMotion) {
+            requestMotionPose = poseYielded = false;
+            return; // Existing camera-only handshake for older Motion.
+        }
+        const auto released = peer.release(mask);
+        if (mask & Pose) {
+            requestMotionPose = poseYielded = !(released & Pose);
+            motionOwnsActorPose = poseYielded;
+            if (!poseYielded) roarActorSeekPending = true;
+        }
+        if (mask & Camera) requestMotionCamera = !(released & Camera);
+    }
     void ReleaseMotionCamera() {
         if (motionCameraHandoff.request) motionCameraHandoff.request(0);
         motionCameraHandoff = {};
@@ -884,7 +906,7 @@ static const char* MountCatalogBundle(const std::string& name) {
 }
 
 static bool MountExternalBundleImpl(const char* bundlePath) {
-    return MountExternalBundle(bundlePath, false);
+    return MountExternalBundle(bundlePath, true);
 }
 
 static bool UnmountStageImpl() {
@@ -1166,7 +1188,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         const auto id = params ? params->StringPath("id", "") : std::string{};
         const auto version = params ? params->StringPath("version", "") : std::string{};
         const auto key = id + (version.empty() ? "" : "-" + version);
-        if (!id.starts_with("env_3d_live_") || key.size() > 200 ||
+        const bool lessonEnding = id.starts_with("env_3d_lesson_") && version.starts_with("ending-");
+        if ((!id.starts_with("env_3d_live_") && !lessonEnding) || key.size() > 200 ||
             key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
             failure = "无效的内置舞台标识。";
         else if (!state.cacheRepair.Start(state.assetsDir, state.pluginsDir, true, key))
@@ -1187,8 +1210,10 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         else result = "{}";
     } else if (method == "stage.cache.check" || method == "stage.cache.repair") {
         auto& state = State();
-        if (!state.cacheRepair.Start(state.assetsDir, state.pluginsDir, method == "stage.cache.repair"))
-            failure = "游戏缓存检查已经在运行，或无法启动。";
+        const bool repair = method == "stage.cache.repair";
+        const auto confirmation = params ? params->StringPath("confirmation", "") : std::string{};
+        if (!state.cacheRepair.Start(state.assetsDir, state.pluginsDir, repair, {}, nullptr, confirmation))
+            failure = repair ? "检查结果已失效，请重新检查并确认下载。" : "游戏缓存检查已经在运行，或无法启动。";
         else result = state.cacheRepair.Status();
     } else if (method == "stage.cache.status") {
         result = State().cacheRepair.Status();
@@ -1515,6 +1540,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 }
                 if (!failure) {
                     st.performanceCast = nextCast;
+                    st.requestMotionPose = id != 0 || (st.requestMotionPose && std::any_of(nextCast.begin(), nextCast.end(), [](int v){ return v != 0; }));
                     if (!nextCast[0]) st.hifActor.playing = false;
                     st.performanceError = nullptr;
                 }
@@ -1874,6 +1900,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         placements += ']';
         actorFineTuning += ']';
         reply += ",\"ok\":true,\"result\":{\"mountStatus\":" + std::to_string(snapshot.mountStatus) +
+            R"(,"outsidePhotography":)" + (st.outsidePhotography ? "true" : "false") +
             ",\"downloadPercent\":" + std::to_string(downloadPercent) +
             ",\"checkingOctoCache\":" + (checkingOcto ? "true" : "false") +
             ",\"searchingOctoCache\":" + (cacheScan && cacheScan->searching ? "true" : "false") +
@@ -2669,7 +2696,8 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.cache_prepare", "stage.cache.prepare", "Prepare one installed Stage timeline from native cache.",
             R"({"type":"object","properties":{"id":{"type":"string"},"version":{"type":"string"}},"required":["id"],"additionalProperties":false})"},
         Tool{"stage.cache_check", "stage.cache.check", "Verify the game cache for installed Stage dependencies.", empty},
-        Tool{"stage.cache_repair", "stage.cache.repair", "Check and download only missing or invalid Stage game-cache dependencies.", empty},
+        Tool{"stage.cache_repair", "stage.cache.repair", "After user approval of count and missingBytes, submit the confirmation from the completed stage.cache.check.",
+            R"({"type":"object","properties":{"confirmation":{"type":"string"}},"required":["confirmation"],"additionalProperties":false})"},
         Tool{"stage.cache_status", "stage.cache.status", "Read game-cache check and repair results.", empty},
         Tool{"stage.movie", "stage.movie", "Start or stop a Stage capture.",
             R"({"type":"object","properties":{"op":{"enum":["start","stop"]},"fps":{"type":"integer"},"offline":{"type":"boolean"},"fast":{"type":"boolean"},"bars":{"type":"boolean"},"lyrics":{"type":"boolean"},"clean":{"type":"boolean"},"syncPlay":{"type":"boolean"},"audio":{"type":"boolean"},"audioCodec":{"enum":["aac","alac"]},"audioKbps":{"enum":[128,192,256,320]},"rateControl":{"enum":["quality","target","cbr","vbr","cq"]},"bitrateMbps":{"type":"integer","minimum":1,"maximum":200},"peakMbps":{"type":"integer","minimum":1,"maximum":200},"customCq":{"type":"integer","minimum":1,"maximum":51},"format":{"enum":["mp4","mkv","mov"]},"range":{"type":"boolean"},"inPoint":{"type":"number"},"outPoint":{"type":"number"},"encoder":{"type":"string"},"size":{"type":"string"}},"required":["op"],"additionalProperties":false})"},
@@ -2683,6 +2711,39 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
             GAKU_AUTOTOOLS_THREAD_MAIN, 0, InvokeStageTestTool, const_cast<char*>(tool.method)};
         registry.registerTool(registry.context, &description);
     }
+}
+
+static uint32_t ReleaseStagePerformance(uint32_t mask) noexcept {
+    using namespace PerformanceHandoff;
+    auto& st = State();
+    if (!Valid(mask) || st.il2cpp.runtimeThread.load() != GetCurrentThreadId()) return 0;
+    try {
+        std::unique_lock lock(st.mutex, std::try_to_lock);
+        if (!lock || st.exportingOffline) return 0;
+        auto& il = st.il2cpp;
+        if (mask & Camera) {
+            st.freeCameraRequest.reset();
+            if (st.freeCamera.SuspendsPreset()) st.freeCamera.Close();
+            if (st.show.view.camera) st.show.ReleaseCamera(il);
+            if (st.roarPerformance.StageCameraOutput() || st.roarPerformance.CameraActive())
+                st.roarPerformance.ReleaseCamera(il);
+            st.performanceCamera = false;
+            st.ReleaseMotionCamera();
+            if (st.prerender.Pending()) st.prerender = {};
+        }
+        if (mask & Pose) {
+            st.requestMotionPose = false;
+            st.motionOwnsActorPose = st.poseYielded = true;
+            if (st.roarPerformance.ActorReady()) {
+                st.roarPerformance.ReleaseActorWriters(il, true);
+                st.roarPerformance.TickActorVisibility(il, false);
+                if (st.roarPerformance.ActorsActive()) mask &= ~Pose;
+            }
+            st.performanceCast = {};
+            st.hifActor.playing = false;
+        }
+        return mask;
+    } catch (...) { return 0; }
 }
 
 static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
@@ -2705,6 +2766,8 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
         }
     }
     if (host && host->registerService) {
+        const PerformanceHandoff::Service handoff{1, sizeof(PerformanceHandoff::Service), ReleaseStagePerformance};
+        host->registerService(host->hostContext, PerformanceHandoff::Stage, sizeof(handoff), &handoff);
         const GakuStageSceneOwnershipV1 ownership{1, sizeof(GakuStageSceneOwnershipV1), OwnsPhotographyBackground};
         host->registerService(host->hostContext, kGakuStageSceneOwnershipService, sizeof(ownership), &ownership);
         host->registerService(host->hostContext, "gakustage.web-panel/v1",
@@ -2978,6 +3041,7 @@ static void StageTick(void*, float deltaTime) {
     auto input = ReadStagePhotography(st.il2cpp, st.runner.mountedSceneHandle,
         st.roarRunner.mountedSceneHandle, st.runner.step == LiveBundleMountRunner::Step::LoadingScene ||
         !st.runner.pendingBundlePath.empty(), st.externalOwnerScene, st.runner.expectedBackground);
+    st.outsidePhotography = input.activeScene && !input.photography;
     auto& free = st.freeCamera;
     auto& il=st.il2cpp;
     const int owner=input.photography ? input.ownerScene : input.activeScene;
@@ -3004,8 +3068,9 @@ static void StageTick(void*, float deltaTime) {
     st.presetCameraSuspended=suspended;
     const auto motion = input.photography ? ReadMotionPhotography(st.host, input.ownerScene) : GakuStageMotionInput{};
     if(st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && input.primaryActor && motion.primaryActor) input.primaryActor=motion.primaryActor;
-    st.motionOwnsActorPose = motion.hasMotion &&
-        (motion.playing || motion.playbackSeconds > 0.f || motion.trackCamera);
+    if (input.photography) st.ClaimMotion();
+    st.motionOwnsActorPose = st.poseYielded || (!st.pairedMotion && motion.hasMotion &&
+        (motion.playing || motion.playbackSeconds > 0.f || motion.trackCamera));
     struct StageMountContext {
         meni::GeometryRuntime& runtime;
         const StagePhotographyInput& input;
@@ -3048,7 +3113,8 @@ static void StageTick(void*, float deltaTime) {
             st.performanceCast = {};
             st.performancePlacements = {};
             st.sourceKind = GAKU_STAGE_SOURCE_NONE;
-            st.mountStatus = leavingPhotography ? GAKU_STAGE_STATUS_LOADING : GAKU_STAGE_STATUS_FAILED;
+            st.mountStatus = leavingPhotography ? GAKU_STAGE_STATUS_LOADING :
+                st.outsidePhotography ? GAKU_STAGE_STATUS_IDLE : GAKU_STAGE_STATUS_FAILED;
             st.enabled = false;
             st.activeStageId.clear();
             st.externalProfileId.clear();
@@ -3163,7 +3229,7 @@ static void StageTick(void*, float deltaTime) {
         st.initialAudioDownload = {};
         st.cachedAudioPending = false;
         st.roarPerformance.Reset(st.il2cpp);
-        if (st.runner.wantUnmount) st.ReleaseMotionCamera();
+        if (st.runner.wantUnmount) { st.requestMotionPose = false; st.ReleaseMotionCamera(); }
         if (!st.liveBinder.Retire(st.il2cpp,log)) return;
         st.roarTimeline.Reset(st.il2cpp);
         st.stageEquipment.Reset(st.il2cpp);
@@ -3197,7 +3263,8 @@ static void StageTick(void*, float deltaTime) {
         }
     }
     st.runner.photographyOwner = input.photography ? input.ownerScene : 0;
-    // Native Live always requires an independent venue. External packages own their own scene policy.
+    // Share the room lifecycle without enabling native Live binding for external shows.
+    st.runner.externalVenue = st.sourceKind == GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE || !st.externalProfileId.empty();
     st.runner.independentLive = st.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE && st.externalProfileId.empty();
     const auto roarAlignment = st.runner.fallbackOffset;
     int32_t status = st.runner.Tick(st.il2cpp, log, +prepareStage, &mountContext,
@@ -3380,6 +3447,11 @@ static void StageTick(void*, float deltaTime) {
                 state.roarPerformance.BindVirtualActorShader(il, dependencies);
                 state.performanceCamera = state.roarPerformance.CameraReady();
                 mount.cameraBound = state.performanceCamera;
+                if (state.sourceKind == GAKU_STAGE_SOURCE_NATIVE_LIVE) {
+                    state.requestMotionCamera = state.performanceCamera;
+                    state.requestMotionPose = state.roarPerformance.ActorReady();
+                    state.ClaimMotion();
+                }
                 state.actorPropsEnabled = state.actorSweatEnabled = allActorSlotsEnabled;
                 state.subtitlesEnabled = true;
                 state.subtitleOverlayEnabled = state.keepSubtitleOverlay;
@@ -3397,7 +3469,7 @@ static void StageTick(void*, float deltaTime) {
                     mount.log->write(mount.log->context, GAKU_LOG_INFO, info.c_str());
                 }
             }
-            if (state.runner.venue.OwnsTransition()) {
+            if (state.runner.independentLive && state.runner.venue.OwnsTransition()) {
                 auto declared = [&](const char* name) {
                     const auto* value = state.performanceProfile.Find(name);
                     return value && value->IsArray() && value->Size() != 0;
@@ -3542,7 +3614,7 @@ static void StageTick(void*, float deltaTime) {
                 const bool aligned=prior==Phase::Rewind && pre.draws>=2 &&
                     st.roarTimeline.AtStageStart(st.il2cpp,0.) && st.roarPerformance.AtStageStart(st.il2cpp,0.,0.);
                 pre.Step(now,ready,cameraReady,aligned,
-                    backgroundPreparation==NativeBackgroundMovies::Preparation::Failed,
+                    !st.performanceCamera || backgroundPreparation==NativeBackgroundMovies::Preparation::Failed,
                     movieTrackEnabled && previewMovies.Enabled()?unsigned(previewMovies.Players().size()):0);
                 if (prior!=pre.phase || priorFilm!=pre.film) {
                     if(pre.phase==Phase::Rewind || pre.phase==Phase::Failed) {
@@ -3784,9 +3856,10 @@ static void StageTick(void*, float deltaTime) {
                     status == GAKU_STAGE_STATUS_LOADED && input.photography, st.actorSweatEnabled, st.timeSeconds);
                 st.roarPerformance.TickStageRenderers(st.il2cpp,
                     input.photography && !st.preservePhotography);
-                if (motion.trackCamera && !st.requestMotionCamera && !st.motionCameraHandoff.request)
+                if (st.requestMotionCamera && input.photography) st.ClaimMotion();
+                if (!st.pairedMotion && motion.trackCamera && !st.requestMotionCamera && !st.motionCameraHandoff.request)
                     st.performanceCamera = false;
-                if (st.requestMotionCamera && st.WantsPresetCamera() && input.photography) {
+                if (!st.pairedMotion && st.requestMotionCamera && st.WantsPresetCamera() && input.photography) {
                     StageRuntimeState::MotionCameraHandoff service{};
                     if (!st.motionCameraHandoff.request && st.host.queryService &&
                         st.host.queryService(st.host.hostContext, "gakumotion.camera-handoff", 1,
@@ -3799,7 +3872,10 @@ static void StageTick(void*, float deltaTime) {
                     st.requestMotionCamera = false;
                 }
                 const bool waitingForMotion = st.WantsPresetCamera() && input.photography &&
-                    st.motionCameraHandoff.isReleased && !st.motionCameraHandoff.isReleased();
+                    ((st.pairedMotion && st.requestMotionCamera) ||
+                    (st.motionCameraHandoff.isReleased && !st.motionCameraHandoff.isReleased()));
+                if (waitingForMotion && !st.motionCameraDeadline) st.motionCameraDeadline = now + 3000;
+                if (!waitingForMotion) st.motionCameraDeadline = 0;
                 if (waitingForMotion && now >= st.motionCameraDeadline) {
                     st.performanceCamera = false;
                     st.performanceError = "Motion 未能释放相机。请再次点击使用场景预设镜头。";

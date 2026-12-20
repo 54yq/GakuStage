@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+from stage_licenses import license_files, check_licenses
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -11,10 +12,15 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--asset", action="append", type=Path, default=[],
                         help="Include a file in GakuStage/Assets, replacing any old copy.")
+    parser.add_argument("--prepare", type=Path, help="Updated timeline archive and matching indexes")
     args = parser.parse_args()
     replacements = {f"GakuStage/Assets/{path.name}": path for path in args.asset}
     if len(replacements) != len(args.asset):
         parser.error("asset filenames must be unique")
+    if args.prepare:
+        for name in ("timelines.zip", "versions.tsv", "requests.tsv"):
+            replacements["GakuStage/Prepare/" + name] = args.prepare/name
+    replacements.update(license_files())
     index = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
     from stage_ffmpeg import ffmpeg_files
     replacements.update(ffmpeg_files())
@@ -38,12 +44,10 @@ def assemble(args, replacements, index, panel_files, locations, partial):
         for name in previous.namelist():
             target = name if name.startswith("GakuStage/") else next(
                 (new + name.removeprefix(old) for old, new in locations.items() if name.startswith(old)), "")
-            if (not target or target in replacements or target.startswith("GakuStage/Tools/FFmpeg/")
+            if (not target or target.casefold().startswith("gakustage/licenses/") or target in replacements or target.startswith("GakuStage/Tools/FFmpeg/")
                     or target in {"GakuStage.dll", "GakuStage/NativeAudio.json", "GakuStage/StageOctoObjects.tsv"}
                     or "/Generated/" in target
-                    or (target.startswith("GakuStage/ExternalStage/") and target not in {
-                        "GakuStage/ExternalStage/meni-shuki-rush.bundle",
-                        "GakuStage/ExternalStage/meni-shuki-rush-scene.bundle"})
+                    or target.casefold().startswith("gakustage/externalstage/")
                     or (target.endswith(".tracks.json") and (args.ui/"tracks.bin").exists())
                     or target.startswith("GakuStage/UI/assets/")):
                 continue
@@ -59,6 +63,7 @@ def assemble(args, replacements, index, panel_files, locations, partial):
             if path.is_file():
                 out.write(path, "GakuStage/UI/" + path.relative_to(args.ui).as_posix())
     with ZipFile(partial) as out:
+        check_licenses(out)
         if bad := out.testzip():
             raise ValueError(f"Archive integrity check failed: {bad}")
 

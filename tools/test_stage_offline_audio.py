@@ -16,6 +16,9 @@ import stage_offline_audio as audio
 def verify(game, key, start, end, output):
     stage, sep, singer = key.partition("-vocal-")
     version = "vocal-" + singer if sep else "default"
+    if "-ending-" in key:
+        stage, ending = key.split("-ending-", 1)
+        version = "ending-" + ending
     ffmpeg = game / "GakuLoader/plugins/GakuStage/Tools/FFmpeg/ffmpeg.exe"
     audio.main(game, stage, version, start, end, output, ffmpeg)
     with wave.open(str(output)) as f:

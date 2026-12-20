@@ -38,6 +38,17 @@ static void vacate(Session& s,Photo& h) {
     assert(s.phase==Session::Phase::Vacant);
 }
 int main(int argc,char** argv){
+    for (auto name : {L"Meni Shuki Rush", L"CustomStage"}) {
+        Photo h;
+        Session s;
+        assert(!s.Begin(h,L"Photography",1,2,true));
+        assert(!s.Begin(h,L"../room",1,2,true));
+        assert(s.Begin(h,name,1,2,true) && h.removes==1);
+        h.room=h.environment=0;
+        assert(s.Removed(h));
+        h.environment=3;
+        assert(s.Commit(h,3) && h.active==3);
+    }
     const std::array<float,3> saved{2,.025f,-3};
     assert(!Session::RestoreObserverPosition(saved,saved));
     assert(!Session::RestoreObserverPosition(saved,{2,.0251f,-3}));

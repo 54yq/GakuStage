@@ -1,5 +1,6 @@
 """Assemble an offline-built, first-use Stage ZIP without generated timeline files."""
 from pathlib import Path
+from stage_licenses import license_files, check_licenses
 import hashlib
 import json
 import sys
@@ -11,8 +12,6 @@ RUNTIME = """
 AudioRecipes.json
 NativeAudio.json
 StageOctoObjects.tsv
-ExternalStage/meni-shuki-rush.bundle
-ExternalStage/meni-shuki-rush-scene.bundle
 Assets/env_3d_live_audition-00-00-noon-venue-effects.bundle
 Assets/env_3d_live_courtyard-00-00-noon-venue-effects.bundle
 Assets/gakustage_face_mot_live_chr_cmmn_all-008_00_in.bundle
@@ -58,6 +57,9 @@ def package(plugins, panel, dll, output):
     overrides = {}
     for rel in RUNTIME:
         path = source / rel
+        if rel == "StageOctoObjects.tsv":
+            files["GakuStage/" + rel] = Path(__file__).resolve().parents[1] / "data/stage_octo_objects.tsv"
+            continue
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
             raise ValueError(path)
         files['GakuStage/'+rel] = path
@@ -89,6 +91,7 @@ def package(plugins, panel, dll, output):
     files["GakuStage/Prepare/stage_legacy_cleanup.py"] = Path(__file__).with_name("stage_legacy_cleanup.py")
     files["GakuStage/Prepare/legacy-1.4.0.json"] = Path(__file__).resolve().parents[1] / "data/legacy-1.4.0.json"
     files["GakuStage.dll"] = dll
+    files.update(license_files())
     versions = (source / "Prepare/versions.tsv").read_text("utf-8-sig").splitlines()
     expected = {row.split("\t")[0]: row.split("\t")[1] for row in versions if row and not row.startswith("#")}
     if not targets or expected != {key: meta["sha256"] for key, meta in targets.items()}:
@@ -112,6 +115,7 @@ def write_checked_zip(partial, files, overrides):
         for name, path in sorted(files.items()):
             z.write(path, name)
     with ZipFile(partial) as z:
+        check_licenses(z)
         assert len(z.namelist()) == len(files) + len(overrides)
         for name, data in overrides.items():
             if z.read(name) != data:

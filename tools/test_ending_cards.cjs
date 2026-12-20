@@ -37,7 +37,7 @@ await page.addInitScript(ids=>{
   if(params.operation==='play')state.playing=params.value
  }
  if(method==='stage.performance.set' && params.target==='endingCamera'){window.sel=params.index;state.endingCameraIndex=params.index}
- if(method==='stage.cache.prepare')window.calls.push('wrong-cache')
+ if(method==='stage.cache.prepare'){window.prepared=params;state.failed=[]}
  const result=method==='stage.native.available'?{ids}:state
  setTimeout(()=>cb({data:{id,type:'response',ok:true,result}}),0)
  }}
@@ -179,6 +179,7 @@ await endings()
 await choose(initial)
 await card(initial).locator('.go').click()
 await page.waitForFunction(()=>window.calls.length===1)
+assert.deepEqual(await page.evaluate(()=>window.prepared),await page.evaluate(()=>window.calls[0]))
 assert.deepEqual(await page.evaluate(()=>window.calls[0]),{id:initial.scene,version:initial.version})
 await page.waitForFunction(()=>document.querySelector('#stage-ending-camera').options.length===6)
 await page.locator('[data-page=library]').click()
@@ -211,7 +212,7 @@ const result=await page.evaluate(()=>window.read())
 assert.equal(result.performanceVersion,alt)
 await page.waitForFunction(()=>!document.querySelector('#performance-vocal-version').disabled && document.querySelector('#performance-vocal-version').value==='ending-003-ttmr-all-001')
 assert.equal(await page.locator('#console-stage-name').textContent(),'初')
-assert((await page.locator('#console-thumb').evaluate(e=>e.style.backgroundImage)).includes('covers/'+initial.artId+'_jacket.webp'))
+assert((await page.locator('#console-thumb').evaluate(e=>e.style.backgroundImage)).includes('covers/'+initial.artId+'_ttmr_jacket.webp'))
 assert.equal(result.endingCameraIndex,4)
 assert.equal(result.enabledLightingGroups,5)
 assert.equal(result.enabledTracks,6)
@@ -277,3 +278,4 @@ assert.deepEqual(errors,[])
 console.log('PASS filter entry/exit, regular Live, list, external library, mount, six cameras and playback isolation')
 }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
+
