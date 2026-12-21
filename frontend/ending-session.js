@@ -23,9 +23,14 @@ export function endingActor(state,choice,manual,previous){
   people.find(p=>p.id===previous)?.id ?? people[0]?.id
 }
 
-// Each singer can have a different timeline. Only carry compatible state between
-// variants of the same song and ending, never through the regular vocal-* path.
-export async function bindEnding(request,loaded,choice,prior,manual){
+// A packaged timeline owns the motion tracks and layout, independently of the singer.
+export function sharesEndingPerformance(a,b){
+ return !!a?.timeline && a.timeline===b?.timeline && a.scene===b.scene &&
+  a.artId===b.artId && a.number===b.number && a.duration>0 && a.duration===b.duration
+}
+
+// Restore compatible state only after a full mount.
+export async function bindEnding(request,loaded,choice,prior,manual,lateSinger){
  let next=loaded
  function verify(){
   if(next.mountStatus!==1||next.activeStageId!==choice.scene||next.performanceVersion!==choice.version)
@@ -38,7 +43,7 @@ export async function bindEnding(request,loaded,choice,prior,manual){
  const set=(target,fields)=>send('stage.performance.set',{target,...fields})
  verify()
  if(next.autoVocalActor)await set('autoVocalActor',{enabled:false})
- const actor=endingActor(next,choice,manual,prior?.presetCast?.[0])
+ const actor=endingActor(next,lateSinger??choice,manual,prior?.presetCast?.[0])
  if(actor && (next.performanceActorSlots?.[0]??next.actorPresetReady)){
   if(next.presetCast?.[0]!==actor)await set('actor',{slot:0,actor})
   const mark=next.performancePlacements?.[0],offset=prior?.performancePlacements?.[0]

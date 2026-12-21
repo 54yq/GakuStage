@@ -517,6 +517,7 @@ static std::string VocalCharacter(const GakuMotion::jsonlite::Value& profile, st
     if (!version.empty() && IsStageVocalVersion(version)) return std::string(version.substr(6));
     const auto resource = profile.StringPath("vocalResource", "");
     const auto end = resource.find("_true");
+    if (version.starts_with("ending-") && version.size() >= 15) return std::string(version.substr(11, 4));
     if (end == std::string::npos || end < 5 || resource[end - 5] != '-') return {};
     return resource.substr(end - 4, 4);
 }
@@ -635,10 +636,10 @@ static bool ReadStageProfile(const std::string& path, const std::string& id,
 }
 
 static bool SwitchStageVocal(StageRuntimeState& st, std::string_view version) {
-    if (!IsStageVocalVersion(version) || st.sourceKind != GAKU_STAGE_SOURCE_NATIVE_LIVE ||
+    if (!CanSwitchStageVocal(st.performanceAudioVersion, version) || st.sourceKind != GAKU_STAGE_SOURCE_NATIVE_LIVE ||
         st.roarRunner.step != LiveBundleMountRunner::Step::Active || st.performanceDuration <= 0.f)
         return false;
-    if (!version.empty() && NativeProfilePath(st.activeAssetKey, "-" + std::string(version)).empty()) {
+    if (version.starts_with("vocal-") && NativeProfilePath(st.activeAssetKey, "-" + std::string(version)).empty()) {
         const auto base = ResolveBundleFullPath(st.activeAssetKey + ".performance.json");
         GakuMotion::jsonlite::Value profile;
         std::string error;
@@ -1550,7 +1551,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         }
         else if (target == "vocalVersion") {
             const auto* version = params->Find("version");
-            if (!version || !version->IsString() || !IsStageVocalVersion(version->AsString("")) ||
+            if (!version || !version->IsString() || !CanSwitchStageVocal(st.performanceAudioVersion, version->AsString("")) ||
                 st.mountStatus != GAKU_STAGE_STATUS_LOADED ||
                 st.sourceKind != GAKU_STAGE_SOURCE_NATIVE_LIVE ||
                 st.roarRunner.step != LiveBundleMountRunner::Step::Active || st.performanceDuration <= 0.f) {

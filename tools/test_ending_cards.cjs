@@ -5,6 +5,19 @@ const data=JSON.parse(fs.readFileSync(root+'/native_live_stages.json'))
 const rooms=[0,1,2,3].map(i=>'env_3d_prod_audition-0'+i+'-00-noon')
 for(const id of rooms)if(!data.stages.some(x=>x.id===id))data.stages.push({id})
 ;(async()=>{
+const {sharesEndingPerformance}=await import('../frontend/ending-session.js')
+const choices=data.endings.flatMap(c=>c.endingChoices.map(v=>({...v,number:c.id})))
+let shared=0, separate=0
+for(const a of choices)for(const b of choices){
+ if(a===b)continue
+ const sameSong=a.number===b.number&&a.artId===b.artId
+ const reuse=sharesEndingPerformance(a,b)
+ assert.equal(reuse,sameSong&&a.timeline===b.timeline,a.version+' -> '+b.version)
+ if(reuse)shared++
+ else if(sameSong)separate++
+}
+assert.deepEqual([shared,separate],[494,546])
+console.log('PASS ending singer pairs',shared,separate)
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
 try{
 const page=await browser.newPage({viewport:{width:1200,height:1020}})
@@ -29,6 +42,7 @@ await page.addInitScript(ids=>{
    autoVocalActor:true,audioReady:true,actorPresetReady:true,performanceActorSlots:[true,false,false]}}
  if(method==='stage.performance.set'){
   window.ops.push(params)
+  if(params.target==='vocalVersion')state.performanceVersion=params.version
   if(params.target==='examMusic'){state.examMusic=params.version;state.audioReady=!!params.version}
   if(params.target==='actor'){state.presetCast[0]=params.actor;state.performancePlacements[0].ready=!!params.actor}
   if(params.target==='placement')Object.assign(state.performancePlacements[0],params)
@@ -268,6 +282,7 @@ const autoCard=card(initial)
 await autoCard.locator('.go').click()
 await page.waitForFunction(()=>window.read().performanceVersion==='ending-001-hski-all-001'&&window.read().presetCast[0]===102)
 assert.equal(await page.locator(singer).inputValue(),'')
+const mountsBefore=await page.evaluate(()=>window.calls.length)
 await dispatch(actor,101)
 await page.waitForFunction(()=>window.read().performanceVersion==='ending-001-ttmr-all-001'&&window.read().presetCast[0]===101)
 assert.equal(await page.locator(singer).inputValue(),'')
@@ -275,6 +290,7 @@ await dispatch(singer,'ending-001-hski-all-001')
 await page.waitForFunction(()=>window.read().performanceVersion==='ending-001-hski-all-001'&&window.read().presetCast[0]===101)
 await dispatch(singer,'')
 await page.waitForFunction(()=>window.read().performanceVersion==='ending-001-ttmr-all-001'&&window.read().presetCast[0]===101)
+assert.equal(await page.evaluate(()=>window.calls.length),mountsBefore)
 for(const n of ['04','02','03','01']){
  const matched='ending-0'+n+'-ttmr-all-001'
  await dispatch('#stage-ending-version',matched)
@@ -289,7 +305,8 @@ for(const n of ['04','02','03','01']){
  await page.waitForFunction(v=>window.read().performanceVersion===v&&!document.querySelector('#performance-vocal-version').disabled,matched)
  assert.equal(await page.locator(singer).inputValue(),'')
 }
-assert(await page.evaluate(()=>!window.ops.some(x=>x.target==='vocalVersion')))
+const swaps=await page.evaluate(()=>window.ops.filter(x=>x.target==='vocalVersion'))
+assert(swaps.length>=5 && swaps.every(x=>x.version.startsWith('ending-001-')))
 console.log('PASS all four auto / explicit / auto, bound actor and ending retained')
 console.log('PASS automatic, manual and restored vocal match, stable metadata, three columns and detail alignment')
 await page.locator('[data-page=library]').click()

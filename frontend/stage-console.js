@@ -1,6 +1,6 @@
 import { initPhoto } from './stage-photo.js'
 import { place } from './ending-songs.js'
-import { identity, endingActor, matchEndingSinger } from './ending-session.js'
+import { identity, endingActor, matchEndingSinger, sharesEndingPerformance } from './ending-session.js'
 import { initSubtitleStyle } from './subtitle-style.js'
 import { createTrackInspector } from "./track-inspector.js"
 import { I } from './icons.js'
@@ -273,7 +273,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     manualEndingActor=actor
     autoFilledStage=actor===0?version:''
   }
-  function switchEndingSinger(version,auto=false){
+  function switchEndingSinger(version,auto=false,actor){
     const current=endingSong?.ending
     if(!current||changing||current.version!==snapshot.performanceVersion)return
     const choice=auto?(matchEndingSinger(endingSong,current.number,snapshot,manualEndingActor)??current):
@@ -282,6 +282,12 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if(auto)syncEndingActor=true
     if(choice.version===current.version){
       setEndingAutomatic(auto)
+      return
+    }
+    if(sharesEndingPerformance(current,choice)){
+      setEndingAutomatic(auto)
+      if(actor!==undefined)void command('stage.performance.set',{target:'actor',slot:0,actor})
+      void command('stage.performance.set',{target:'vocalVersion',version:choice.version})
       return
     }
     void changeStage('stage.mountNative',{id:choice.scene,version:choice.version},undefined,auto)
@@ -445,7 +451,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         const match=actor && syncEndingActor && endingSong.endingChoices.find(v=>
           v.number===endingSong.ending.number && v.actorName===identity(selected))
         if(match&&match.version!==snapshot.performanceVersion){
-          switchEndingSinger(match.version,matchingSinger)
+          switchEndingSinger(match.version,matchingSinger,actor)
           return
         }
       }
@@ -1594,5 +1600,5 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     speaker.innerHTML=I(stageMute.checked?'mute':'sound',17)
   }
 
-  return { render, feedback, manualActor:()=>manualEndingActor, endingBound }
+  return { render, feedback, manualActor:()=>manualEndingActor, endingBound, switchEndingSinger }
 }

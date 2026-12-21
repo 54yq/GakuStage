@@ -1,4 +1,4 @@
-import { bindEnding, matchEndingSinger } from './ending-session.js'
+import { bindEnding, matchEndingSinger, sharesEndingPerformance } from './ending-session.js'
 import { endingCover, endingCategory, songCatalog, inCategory, findEnding, place } from './ending-songs.js'
 import { attachFreeCamera } from './free-camera.js'
 import { createStageConsole, vocalCoverCharacter } from './stage-console.js'
@@ -464,18 +464,24 @@ export async function changeStage(method, params = {}, beforeMount, autoEnding=f
     if (beforeMount) await beforeMount()
     let result = await settledStatus(await requestStage(method, params, method==='stage.external.playPackage'?30000:5000), showCacheNotice)
     if (result.mountStatus===1 && targetEnding) {
+      let lateSinger
       // The photography roster may only become readable after the first mount.
       if(autoEnding){
         const matched=matchEndingSinger(item,targetEnding.number,result,manual??(previous?lastBound:undefined))
         if(matched && matched.version!==targetEnding.version){
-          targetEnding=matched
-          const rematch={id:matched.scene,version:matched.version}
-          retryTarget=rematch
-          await prepareNativeTimeline(rematch,name)
-          result=await settledStatus(await requestStage(method,rematch),showCacheNotice)
+          if(sharesEndingPerformance(targetEnding,matched)){
+            lateSinger=matched
+          }else{
+            targetEnding=matched
+            const rematch={id:matched.scene,version:matched.version}
+            retryTarget=rematch
+            await prepareNativeTimeline(rematch,name)
+            result=await settledStatus(await requestStage(method,rematch),showCacheNotice)
+          }
         }
       }
-      result=await bindEnding(requestStage,result,targetEnding,prior,manual)
+      result=await bindEnding(requestStage,result,targetEnding,prior,manual,lateSinger)
+      if(lateSinger)result=await requestStage('stage.performance.set',{target:'vocalVersion',version:lateSinger.version})
       stageConsole.endingBound(targetEnding.version,manual)
       playingAuto=autoEnding
       if(previews.has(item.id))previews.set(item.id,playingAuto?autoKey(targetEnding.number):targetEnding.version)
@@ -1518,6 +1524,8 @@ document.addEventListener('change',e=>{
   if(i===S.active&&v?.version===lastStatus?.performanceVersion){
    setEndingAutomatic(autoEnding)
    if(detail)details(i)
+  }else if(i===S.active&&sharesEndingPerformance(x.endingChoices.find(e=>e.version===lastStatus?.performanceVersion),v)){
+   stageConsole.switchEndingSinger(v.version,autoEnding)
   }else if(i===S.active){
    void changeStage('stage.mountNative',{id:v?.scene??x.id,version:v?.version??selectedVersions.get(x.id)??''},undefined,autoEnding)
   }else{
