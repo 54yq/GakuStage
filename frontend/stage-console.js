@@ -1,3 +1,4 @@
+import { transportClock } from './transport-clock.js'
 import { initPhoto } from './stage-photo.js'
 import { place } from './ending-songs.js'
 import { identity, endingActor, matchEndingSinger, sharesEndingPerformance } from './ending-session.js'
@@ -173,7 +174,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     position.parentElement.classList.toggle('showSeconds', showSeconds)
     const hint = showSeconds ? '点击显示分秒' : '点击显示总秒数'
     elapsed.title = '当前时间 · ' + hint
-    durationLabel.title = '演出时长 · ' + hint
+    durationLabel.title = (position.dataset.clock === 'music' ? '配乐时长 · ' : '演出时长 · ') + hint
   }
   for (const button of [elapsed, durationLabel]) {
     button.addEventListener('click', () => {
@@ -1079,7 +1080,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   }
   position.addEventListener('change', () => {
     dragging = false
-    transport('seek', { seconds: position.valueAsNumber })
+    const seconds = position.valueAsNumber
+    if (transportClock(snapshot).music) transport('seekMusic', {seconds, examMusic:snapshot.examMusic})
+    else transport('seek', {seconds})
   })
   play.addEventListener('click', () => transport('play', { value: !snapshot?.playing }))
   stageSubtitles?.addEventListener('change', () => settings('subtitles', stageSubtitles.checked))
@@ -1507,8 +1510,16 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     position.disabled = play.disabled = locked
     if (prevFrame) prevFrame.disabled = locked
     if (nextFrame) nextFrame.disabled = locked
-    position.max = String(next.duration || 0)
-    if (!dragging) position.value = String(next.time || 0)
+    const clock = transportClock(next)
+    const clockType = clock.music ? 'music' : 'stage'
+    if (position.dataset.clock !== clockType) {
+      position.dataset.clock = clockType
+      position.title = clock.music ? '考试配乐进度 · 拖动只调整音乐，动作独立循环' : '舞台进度'
+      position.setAttribute('aria-label', clock.music ? '考试配乐进度' : '舞台进度')
+      updateTimeHint()
+    }
+    position.max = String(clock.duration)
+    if (!dragging) position.value = String(clock.time)
     updateTime()
     if (fpsCam) fpsCam.textContent = formatFps(next.cameraFrameRate)
     if (fpsLiveLabel) fpsLiveLabel.textContent = next.liveFrameRateRendered ? 'Live 出画' : 'Live 更新'

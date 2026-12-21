@@ -1,3 +1,4 @@
+import { transportClock } from './transport-clock.js'
 import { bindEnding, matchEndingSinger, sharesEndingPerformance } from './ending-session.js'
 import { endingCover, endingCategory, songCatalog, inCategory, findEnding, place } from './ending-songs.js'
 import { attachFreeCamera } from './free-camera.js'
@@ -632,7 +633,7 @@ const hero=()=>{
  <div class="heroTitle"><h1 class="stageTitle">${esc(title(x))}</h1>${detailButton(S.active)}</div>
  <div class="sub">${x.musicTitle?esc(x.ending?x.ending.actorName+' · 结局 '+x.ending.number:artist(x))+'<em></em>':''}${x.external?'外部舞台':x.category==='角色个人曲舞台'?'角色个人曲':x.musicTitle?'内置舞台':categoryText(x)}${day(x)?'<em></em>'+day(x):''}</div>
  <div class="row">${btn('console','进入控制台'+I('arrow',16),'primary')+btn('locate','定位舞台','soft locateStage','定位当前舞台')+btn('unmount','卸载舞台','danger quickUnload','卸载当前舞台')}
- ${lastStatus?.duration?btn('play','<span class="playIcon"></span><span class="now"></span><span class="separator">/</span>'+fmt(lastStatus.duration)+'<b id="shortBar"></b>','mini','播放或暂停'):''}</div></div></section>`
+ ${transportClock(lastStatus).duration?btn('play','<span class="playIcon"></span><span class="now"></span><span class="separator">/</span>'+fmt(transportClock(lastStatus).duration)+'<b id="shortBar"></b>','mini','播放或暂停'):''}</div></div></section>`
 }
 function stageAction(i){
  const name=title(stages[i])
@@ -950,7 +951,7 @@ function voice(i){
  return x.versions.length>1?select('voice:'+i,'演出音源',choices,x.version,true):''
 }
 let heroKey=''
-const keyForHero=()=>[lastStatus?.performanceVersion,lastStatus?.mountStatus,lastStatus?.activeStageId,lastStatus?.externalPackageName,lastStatus?.duration,lastStatus?.mountStatus===1?'':stageNotice()].join('/')
+const keyForHero=()=>[lastStatus?.performanceVersion,lastStatus?.mountStatus,lastStatus?.activeStageId,lastStatus?.externalPackageName,transportClock(lastStatus).duration,lastStatus?.mountStatus===1?'':stageNotice()].join('/')
 // Coalesce asynchronous startup responses without delaying user actions.
 let stageRenderFrame = null, stageRenderTimer
 function queueStageRender(){
@@ -1052,8 +1053,9 @@ function syncPlayer(){
  const mini=$('.hero .mini')
  if(mini){
   mini.disabled=$('#transport-play').disabled
-  mini.querySelector('.now').textContent=fmt(lastStatus.time||0)
-  $('#shortBar').style.width=Math.min(100,100*(lastStatus.time||0)/lastStatus.duration)+'%'
+  const clock=transportClock(lastStatus)
+  mini.querySelector('.now').textContent=fmt(clock.time)
+  $('#shortBar').style.width=Math.min(100,100*clock.time/clock.duration)+'%'
   if(mini.dataset.state!==String(lastStatus.playing)){
    mini.dataset.state=String(lastStatus.playing)
    mini.querySelector('.playIcon').innerHTML=I(lastStatus.playing?'pause':'play',14)

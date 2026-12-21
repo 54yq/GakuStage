@@ -231,6 +231,14 @@ struct StageRuntimeState {
         }
     } vocalCut;
     double audioStatusPosition = 0;
+    double pendingMusicSeek = -1;
+    bool musicEndHeld = false;
+    void ResetMusicClock() {
+        pendingMusicSeek=-1;
+        musicEndHeld=false;
+        audioStatusPosition=0;
+        nextAudioStatusSample=0;
+    }
     ULONGLONG nextAudioStatusSample = 0;
     int64_t monitorStatusFrame = -1;
     ULONGLONG nextMonitorStatusSample = 0;
@@ -322,8 +330,7 @@ struct StageRuntimeState {
         roarAudio.Swap(replacement);
         examMusic=name;
         roarAudioAttempted=true;
-        audioStatusPosition=0;
-        nextAudioStatusSample=0;
+        ResetMusicClock();
         return true;
     }
 
@@ -1155,6 +1162,10 @@ static const char* HandleCameraRequest(const std::string& method, const Value* p
 static void SetNativePlaying(StageRuntimeState& st,bool requested){
     if (requested && st.prerender.Blocks()) return;
     if (!requested) { st.startGate={}; st.preparedPlay=false; }
+    if (requested && st.musicEndHeld && st.roarAudio.ExamMusic()) {
+        st.musicEndHeld=false;
+        st.pendingMusicSeek=0;
+    }
     if (requested && !st.roarPlaying) {
         if (st.prerender.phase==LivePrerender::Phase::Ready && st.timeSeconds==0 &&
             !st.roarSeekPending && !st.roarActorSeekPending && !st.roarEndHeld) {
@@ -1762,6 +1773,15 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             if (operation == "play") {
                 const bool requested = params->BoolPath("value", false);
                 SetNativePlaying(st,requested);
+            } else if (operation == "seekMusic") {
+                const auto seconds=params->FloatPath("seconds",-1);
+                const auto length=st.roarAudio.ExamDuration();
+                if (length>0 && std::isfinite(seconds) && seconds>=0 &&
+                    params->StringPath("examMusic",st.examMusic)==st.examMusic) {
+                    st.pendingMusicSeek=std::min<double>(seconds,length-1.0/48000);
+                    st.audioStatusPosition=st.pendingMusicSeek;
+                    st.musicEndHeld=false;
+                } else failure="考试配乐不可用或已切换。";
             } else if (operation == "seek") {
                 const auto seconds = params->FloatPath("seconds", -1);
                 if (std::isfinite(seconds) && seconds >= 0) {
@@ -2066,6 +2086,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             ",\"audioNative\":" + (st.roarAudio.Native() ? "true" : "false") +
             ",\"audioRunning\":" + (st.roarAudio.Running() ? "true" : "false") +
             ",\"audioTime\":" + std::to_string(st.roarAudio.Ready() ? st.audioStatusPosition : 0.0) +
+            R"(,"examMusicDuration":)" + std::to_string(st.roarAudio.ExamDuration()) +
             R"(,"venueAudio":)" + (st.performanceProfile.BoolPath("venueAudio", false) ? "true" : "false") +
             ",\"muted\":" + (st.roarMuted ? "true" : "false") +
             ",\"loop\":" + (st.PlaybackLoop() ? "true" : "false") +
@@ -2808,7 +2829,7 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.mount_native", "stage.mountNative", "Load a prepared internal Live stage by asset ID.",
             R"({"type":"object","properties":{"id":{"type":"string"},"version":{"type":"string"}},"required":["id"],"additionalProperties":false})"},
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
-            R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek"]},"value":{"type":"boolean"},"seconds":{"type":"number"}},"required":["operation"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek","seekMusic"]},"value":{"type":"boolean"},"seconds":{"type":"number"},"examMusic":{"type":"string"}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
             R"({"type":"object","properties":{"target":{"type":"string","enum":["nativePhysicsClock","windComparisonMute","actorWind","actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraHeightCm","cameraMagnification","cameraFocusM","cameraBlur","cameraFineReset","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","examMusic","autoVocalActor","hideUnboundActors","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.frameRate", "stage.frameRate", "Save the maximum frame rate for the mounted Stage.",
@@ -3674,6 +3695,7 @@ static void StageTick(void*, float deltaTime) {
             const bool venueAudio = standaloneVenueEffects && st.performanceProfile.BoolPath("venueAudio", false);
             if (standaloneActorStage && !st.examMusic.empty() && !st.roarAudioAttempted) {
                 st.roarAudioAttempted = true;
+                st.ResetMusicClock();
                 const bool ok = st.roarAudio.OpenExam(std::filesystem::path(st.assetsDir)/(st.examMusic + ".wav"));
                 if (log && log->write) {
                     const auto msg = "[GakuStage] exam BGM " + st.examMusic + (ok ? " ready" : " missing");
@@ -3883,16 +3905,25 @@ static void StageTick(void*, float deltaTime) {
             const bool holdFinalFrame = backgroundReady && st.durationSeconds > 0 &&
                 HoldLiveEnding(st) && !st.PlaybackLoop() && st.timeSeconds >= LastLiveFrame(st.durationSeconds);
             const bool recordingEnd = holdFinalFrame || (backgroundReady && st.durationSeconds>0 && st.timeSeconds>=st.durationSeconds);
-            const bool musicContinues = st.roarAudio.ExamMusic() && st.PlaybackLoop() &&
-                st.roarPlaying && !seeking && backgroundReady && st.timeSeconds >= st.durationSeconds;
+            // A visual loop (or a visual-only seek) never rewinds the exam soundtrack.
+            const bool examAudio=st.roarAudio.ExamDuration()>0 && !st.exportingOffline;
+            const bool repeatVisual=examAudio || st.PlaybackLoop();
+            if (examAudio && !st.musicEndHeld && st.pendingMusicSeek<0 &&
+                st.roarAudio.ExamRepeating()!=st.PlaybackLoop())
+                st.pendingMusicSeek=st.roarAudio.ExamPosition(st.roarAudio.ExamRepeating());
+            if (examAudio && st.roarPlaying && !st.PlaybackLoop() && st.pendingMusicSeek<0 &&
+                st.roarAudio.ExamPosition(false)>=st.roarAudio.ExamDuration()) {
+                st.musicEndHeld=true;
+                st.roarPlaying=false;
+            }
             if (holdFinalFrame) {
                 st.timeSeconds = LastLiveFrame(st.durationSeconds);
                 st.roarPlaying = false;
                 seeking = true;
                 st.roarActorSeekPending = true;
             } else if (backgroundReady && st.timeSeconds >= st.durationSeconds) {
-                st.timeSeconds = st.PlaybackLoop() && st.roarPlaying ? 0.f : st.durationSeconds;
-                st.roarPlaying = st.PlaybackLoop() && st.roarPlaying;
+                st.timeSeconds = repeatVisual && st.roarPlaying ? 0.f : st.durationSeconds;
+                st.roarPlaying = repeatVisual && st.roarPlaying;
                 seeking |= st.roarPlaying;
                 st.roarActorSeekPending |= st.roarPlaying;
             }
@@ -4029,16 +4060,25 @@ static void StageTick(void*, float deltaTime) {
             }
             if (st.roarAudio.Ready()) {
                 const bool audible=backgroundReady && status == GAKU_STAGE_STATUS_LOADED && liveRunning;
-                if (!audible || (seeking && !musicContinues)) st.roarAudio.Playing(false);
+                const bool musicSeek=examAudio && st.pendingMusicSeek>=0;
+                const bool resetAudio=examAudio ? musicSeek : seeking;
+                if (!audible || resetAudio) st.roarAudio.Playing(false);
                 st.roarAudio.Volume(st.roarMuted ? 0.f : st.roarVolume);
-                if (seeking && !musicContinues && status == GAKU_STAGE_STATUS_LOADED) {
-                    if (!st.roarAudio.Seek(st.timeSeconds)) st.roarAudio.Reset();
+                if (resetAudio && status == GAKU_STAGE_STATUS_LOADED) {
+                    const double target=musicSeek ? std::exchange(st.pendingMusicSeek,-1.0) : st.timeSeconds;
+                    if (!st.roarAudio.Seek(target,!examAudio || st.PlaybackLoop())) st.roarAudio.Reset();
                 }
                 st.roarAudio.SetTimelineTime(st.timeSeconds);
                 st.roarAudio.Playing(!st.exportingOffline && backgroundReady && status == GAKU_STAGE_STATUS_LOADED && liveRunning);
                 // Sample on the game thread while photography is active.
                 // The desktop WebView only reads the published value.
-                if (!st.roarAudio.Running() || seeking) {
+                if (examAudio) {
+                    if (musicSeek || !st.roarAudio.Running() || now>=st.nextAudioStatusSample) {
+                        st.audioStatusPosition=st.musicEndHeld ? st.roarAudio.ExamDuration() :
+                            st.roarAudio.ExamPosition(st.PlaybackLoop());
+                        st.nextAudioStatusSample=now+50;
+                    }
+                } else if (!st.roarAudio.Running() || seeking) {
                     st.audioStatusPosition = st.timeSeconds;
                     st.nextAudioStatusSample = 0;
                 } else if (input.photography && status == GAKU_STAGE_STATUS_LOADED &&

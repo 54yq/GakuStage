@@ -35,7 +35,7 @@ await page.addInitScript(ids=>{
  window.read=()=>state
  window.setState=fields=>Object.assign(state,fields)
  window.chrome.webview={addEventListener:(n,f)=>{if(n==='message')cb=f},postMessage:({id,method,params})=>{
- if(method==='stage.mountNative'){window.calls.push(params);state={...state,mountStatus:1,sourceKind:1,activeStageId:params.id,examMusic:params.examMusic,performanceVersion:params.version,nativeTimeline:true,duration:80,endingCameraCount:params.version.startsWith("ending-001")?0:6,endingCameraIndex:0,cameraPresetReady:true,
+ if(method==='stage.mountNative'){window.calls.push(params);state={...state,mountStatus:1,sourceKind:1,activeStageId:params.id,examMusic:params.examMusic,examMusicDuration:params.examMusic?153:0,audioTime:91,performanceVersion:params.version,nativeTimeline:true,duration:80,endingCameraCount:params.version.startsWith("ending-001")?0:6,endingCameraIndex:0,cameraPresetReady:true,
    performers:[{id:101,label:'mdl_chr_ttmr-base-0000_face'},{id:102,label:'hski'},{id:103,label:'unknown'}],
    time:0,playing:false,performancePlacements:[{ready:false,hasLayout:true,followLayout:true}],presetCast:[0,0,0],
    enabledTracks:7,availableStageTracks:7,availableLightingGroups:7,enabledLightingGroups:7,
@@ -43,13 +43,14 @@ await page.addInitScript(ids=>{
  if(method==='stage.performance.set'){
   window.ops.push(params)
   if(params.target==='vocalVersion')state.performanceVersion=params.version
-  if(params.target==='examMusic'){state.examMusic=params.version;state.audioReady=!!params.version}
+  if(params.target==='examMusic'){state.examMusic=params.version;state.audioReady=!!params.version;state.audioTime=0;state.examMusicDuration=params.version?135:0}
   if(params.target==='actor'){state.presetCast[0]=params.actor;state.performancePlacements[0].ready=!!params.actor}
   if(params.target==='placement')Object.assign(state.performancePlacements[0],params)
   if(params.target==='autoVocalActor')state.autoVocalActor=params.enabled
  }
  if(method==='stage.console.settings'&&params.value===false)state[params.key==='track'?'enabledTracks':'enabledLightingGroups']&=~(1<<params.track)
  if(method==='stage.native.transport'){
+  if(params.operation==='seekMusic'&&params.examMusic===state.examMusic)state.audioTime=params.seconds
   if(params.operation==='seek'){state.time=params.seconds;state.playing=!params.pause}
   if(params.operation==='play')state.playing=params.value
  }
@@ -325,10 +326,19 @@ for (const id of exams){
  assert.equal(await page.locator('.hero .placeholder').count(),0)
  await page.waitForFunction(v=>document.querySelector('#performance-vocal-version').value===v,expected)
  assert.equal(await page.locator(singer+' option').count(),16)
+ await page.waitForFunction(()=>document.querySelector('#transport-position').max==='153')
+ const bar=page.locator('#transport-position')
+ assert.equal(await bar.inputValue(),'91')
+ await bar.evaluate(e=>{e.value='120';e.dispatchEvent(new Event('change',{bubbles:true}))})
+ await page.waitForFunction(()=>window.read().audioTime===120)
+ assert.equal(await page.evaluate(()=>window.read().time),0)
  const count=await page.evaluate(()=>window.calls.length)
  await dispatch(singer,'sud_bgm_produce_3rd-final-audition-09')
  await page.waitForFunction(()=>window.read().examMusic==='sud_bgm_produce_3rd-final-audition-09')
+ await page.waitForFunction(()=>document.querySelector('#transport-position').max==='135')
+ assert.equal(await bar.inputValue(),'0')
  await dispatch(singer,'')
+ await page.waitForFunction(()=>document.querySelector('#transport-position').max==='80')
  await page.waitForFunction(()=>window.read().examMusic===''&&!document.querySelector('#performance-vocal-version').disabled)
  await dispatch(singer,expected)
  await page.waitForFunction(v=>window.read().examMusic===v,expected)
