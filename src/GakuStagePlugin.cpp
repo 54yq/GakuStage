@@ -16,6 +16,7 @@
 #include "../include/GakuStageMotionInput.h"
 #include "../include/GkJsonLite.hpp"
 #include "UnityStageRuntime.hpp"
+#include "NativeExamContract.hpp"
 #include "StageGpuRetirement.hpp"
 #include "StagePaths.hpp"
 #include "StageFrameCap.hpp"
@@ -2909,6 +2910,7 @@ static void StageRuntimeReady(void*) {
     st.freeCamera.Runtime(st.host);
     Swing::BindHost(st.host);
     const bool ok = st.il2cpp.Resolve();
+    if (ok && st.hasLogService) InspectExamContract(st.il2cpp,st.logService);
     if (st.hasLogService) {
         st.logService.write(st.logService.context, ok ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
             ok ? "[GakuStage] IL2CPP runtime resolved successfully." : "[GakuStage] IL2CPP runtime resolve failed.");

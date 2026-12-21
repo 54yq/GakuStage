@@ -13,6 +13,61 @@ from stage_resources import Library
 from stage_dependency_index import NativeIndex
 
 
+def refresh_corrections(installed, cache, assets, names):
+    """Rebuild existing correction entries for freshly prepared timelines."""
+    source = installed / "Prepare"
+    dest = assets.parent / "Prepare"
+    if source.resolve() == dest.resolve():
+        raise ValueError("Use an isolated build directory")
+    table, archive = source / "corrections.tsv", source / "corrections.zip"
+    if not table.exists() and not archive.exists():
+        return
+    os.environ["STAGE_ZSTD"] = str((source / "libzstd.dll").resolve())
+    from stage_corrections import digest, expand, native, restore, transform
+    rows = [line.split("\t") for line in table.read_text("utf8").splitlines()]
+    dest.mkdir(exist_ok=True)
+    with ZipFile(archive) as old:
+        targets = json.loads(old.read("targets.json"))
+        updated = set(names).intersection(targets)
+        if not updated:
+            return
+        patches = {}
+        for key in sorted(updated):
+            meta = targets[key]
+            data = (assets / key).read_bytes()
+            if "patch" not in meta:
+                raise ValueError("Cannot replace an unmodified source: " + key)
+            header, plain = expand(data)
+            base = b"".join(expand(native(cache, src))[1] for src in meta["sources"])
+            patch = transform(base, plain)
+            patches[digest(patch)] = patch
+            meta.update(bytes=len(data), sha256=digest(data), patch=digest(patch),
+                        header=header.hex(), expanded=len(plain))
+        seen = set()
+        for row in rows:
+            key = row[1]
+            meta = targets[key]
+            seen.add(key)
+            if key in updated:
+                row[2:4] = [str(meta["bytes"]), meta["sha256"]]
+            if len(row) != 9 or row[2:4] != [str(meta["bytes"]), meta["sha256"]]:
+                raise ValueError("Mismatched correction index: " + key)
+        if seen != set(targets):
+            raise ValueError("Incomplete correction index")
+        with ZipFile(dest / archive.name, "w", ZIP_DEFLATED) as out:
+            for ref in sorted({m["patch"] for m in targets.values() if "patch" in m}):
+                payload = patches[ref] if ref in patches else old.read(ref)
+                if digest(payload) != ref:
+                    raise ValueError("Invalid correction payload")
+                out.writestr(ref, payload)
+            out.writestr("targets.json", json.dumps(targets, sort_keys=True))
+    with ZipFile(dest / archive.name) as check:
+        for key in updated:
+            if restore(key, targets[key], check, cache) != (assets / key).read_bytes():
+                raise ValueError("Reconstruction failed: " + key)
+    (dest / table.name).write_bytes("".join("\t".join(r)+"\n" for r in rows).encode())
+
+
 def build(package, cache, output, raw_store=None):
     output.mkdir(parents=True, exist_ok=True)
     with ZipFile(package) as old, tempfile.TemporaryDirectory(dir=output) as tmp:

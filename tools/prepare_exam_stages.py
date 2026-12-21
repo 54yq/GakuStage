@@ -70,10 +70,12 @@ def prepare(game, output):
     donor = 'env_3d_live_audition-00-00-noon'
     prepare_nia(game, output.parent, output, output.parent/'nia.json', 'audition-00-00-noon')
     prepare_hif(game, output, output.parent/'hif.json', True)
+    prepared_timelines = set()
     for venue in (EXAM_STAGE, donor):
         path = output/(venue+'.performance.json')
         profile = json.loads(path.read_bytes())
         old = profile['timeline']
+        prepared_timelines.add(old)
         bake(profile, output/old)
         path.write_text(json.dumps(profile,separators=(',',':')),encoding='utf8')
         deps = (output/(old+'.deps')).read_text().splitlines()
@@ -137,9 +139,12 @@ def prepare(game, output):
             (output/(track+'.deps')).write_text(''.join(k+'\n' for k in deps),encoding='utf8')
             (output/(track+'.octo.tsv')).write_text(''.join(resolve(k)+'\n' for k in deps),encoding='utf8')
             config.update(timeline=track, environmentPrefab=prefab)
+        prepared_timelines.add(config['timeline'])
         bake(config, output/config['timeline'])
         key=name+('-exam' if courtyard else '')
         (output/(key+'.performance.json')).write_text(json.dumps(config,separators=(',',':')),encoding='utf8')
+    from build_corrections import refresh_corrections
+    refresh_corrections(stage, game/'octo/v1/400', output, prepared_timelines)
     (output.parent/'StageOctoObjects.tsv').write_bytes(index.encode())
 
 
