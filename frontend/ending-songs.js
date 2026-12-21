@@ -24,7 +24,7 @@ const exams=new Map([
  ['env_3d_prod_hifstage-00-00-noon',['H.I.F · 决赛主舞台','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
  ...produce.map((id,i)=>[id,['NIA · '+rooms[i],'N.I.A · '+(i<2?'室内选拔':'户外选拔')+' · 3 个站位 · 暂未确定轮次',nia]])
 ])
-export function songCatalog(data) {
+export function songCatalog(data,media={}) {
  const songs=new Map()
  for(const card of data.endings??[]){
   for(const entry of card.endingChoices){
@@ -37,11 +37,15 @@ export function songCatalog(data) {
  for(const id of produce)if(!stages.some(s=>s.id===id))stages.push({id,timeOfDay:'白天',musicTitle:''})
  return stages.map(stage=>{
   const exam=exams.get(stage.id)
+  const art=media[stage.id]
+  const duration=stage.duration??art?.duration
   return {
+  ...art,
   ...stage,
   hiddenVenue: !exam && [endingCategory,'独立舞台',examCategory].includes(stage.category),
   ...(exam ? {category:examCategory,examCover:examCover(stage.id),displayName:exam[0],association:exam[1],examTracks:tracksFor(exam[2]),examMusic:exam[2][0][0]} : {}),
-  regularDuration:stage.duration,
+  duration,
+  regularDuration:duration,
   endingChoices:songs.get(stage.id)
   }
  })

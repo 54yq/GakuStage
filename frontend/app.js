@@ -1654,7 +1654,7 @@ fetch('./native_live_stages.json').then(response => {
   if (!response.ok) throw new Error('无法读取内部舞台目录。')
   return response.json()
 }).then(data => {
-  stages=songCatalog(data).map(x=>({...media[x.id],...x,coverOptions:x.coverOptions?.length>1?x.coverOptions:null}))
+  stages=songCatalog(data,media).map(x=>({...x,coverOptions:x.coverOptions?.length>1?x.coverOptions:null}))
   const navLibBadge = document.getElementById('nav-lib-badge')
   if (navLibBadge) navLibBadge.textContent = String(stages.filter(item=>inCategory(item,'ALL')).length)
   if (lastStatus) applyMountStatus(lastStatus)

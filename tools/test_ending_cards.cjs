@@ -63,6 +63,27 @@ await page.addInitScript(ids=>{
 await page.goto('https://local.test/index.html')
 
 await page.locator('#cards article .cardJacket').first().waitFor()
+const art=JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/stage-art.json')))
+const badges=await page.locator('#cards article').evaluateAll(cards=>cards.map(c=>[c.id,c.querySelector('.pic .liveDuration')?.textContent]))
+let timed=0
+for(const [id,text] of badges){
+ const stage=data.stages[Number(id.slice(4))]
+ const seconds=stage.duration??art[stage.id]?.duration
+ if(seconds)timed++
+ assert.equal(text,seconds?[Math.floor(seconds/60),Math.floor(seconds%60)].map(v=>String(v).padStart(2,'0')).join(':'):null,id)
+}
+assert(timed>1)
+console.log('PASS cover durations',timed)
+const order=page.getByRole('group',{name:'排序',includeHidden:true})
+await order.getByText('按时长',{exact:true}).evaluate(b=>b.click())
+const secondsById=id=>{
+ const stage=data.stages[Number(id.slice(4))]
+ return stage.duration??art[stage.id]?.duration??0
+}
+const sorted=badges.map(([id])=>id).sort((a,b)=>secondsById(b)-secondsById(a))
+await page.waitForFunction(ids=>JSON.stringify([...document.querySelectorAll('#cards article')].map(c=>c.id))===JSON.stringify(ids),sorted,{timeout:3000})
+await order.getByText('默认顺序',{exact:true}).evaluate(b=>b.click())
+console.log('PASS duration sort')
 
 async function verifyCover(ext){
  const link=page.getByRole('button',{name:'下载背景图',exact:true})
