@@ -704,10 +704,10 @@ nav{grid-area:nav}
 .appLinks{grid-area:links}
 #stage-scene-light{
  display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:default;
- --signal:#f4ac41;color:#e7c58e;background:#121519;font-weight:400;
+ --signal:#df9634;color:#daae6b;background:var(--stage-bg);font-weight:400;
  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--signal) 40%,transparent)
 }
-#stage-scene-light[data-connected="true"]{--signal:#6da98e;color:#b4cdc3}
+#stage-scene-light[data-connected="true"]{--signal:#549d80;color:#91bda9}
 #stage-scene-light::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--signal)}
 @media(min-width:961px){#stage-scene-light{padding-inline:13px;gap:7px}}
 #stage-scene-light:focus-visible{outline:2px solid var(--accent)}
