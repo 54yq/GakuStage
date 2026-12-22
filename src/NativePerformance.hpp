@@ -54,6 +54,7 @@ class NativePerformance {
     friend struct SuitcaseTest;
     friend struct CameraFineTest;
     friend struct PhotographyLayoutTest;
+    friend struct HiddenActorShadowTest;
     GakuLogService actorReturnLog{};
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
@@ -76,7 +77,31 @@ class NativePerformance {
     struct RailLegRotation { void* bone{}; Quat original{}, applied{}; };
     std::array<RailLegRotation, 6> railLegRotations{};
     void *railGetLocalRotation{}, *railSetLocalRotation{}, *railSetWorldRotation{};
-    struct HiddenActorRenderer { int actor; void* handle; void* getter; void* setter; bool original; };
+    struct HiddenActorRenderer {
+        int actor;
+        void *handle, *setter;
+        bool original;
+        void *getShadow, *setShadow;
+        int originalShadow{-1};
+
+        void SuppressShadow(UnityIl2CppBridge& il, void* renderer) {
+            if (!getShadow || !setShadow) return;
+            const int mode = il.ReadValue<int>(getShadow, renderer, -1);
+            if (mode < 0 || mode > 3) return;
+            if (originalShadow < 0) originalShadow = mode;
+            if (mode != 0) {
+                int off = 0;
+                void* args[]{&off};
+                il.InvokeSetter(setShadow, renderer, args);
+            }
+        }
+        void RestoreShadow(UnityIl2CppBridge& il, void* renderer) const {
+            if (originalShadow <= 0 || il.ReadValue<int>(getShadow, renderer, -1) != 0) return;
+            int mode = originalShadow;
+            void* args[]{&mode};
+            il.InvokeSetter(setShadow, renderer, args);
+        }
+    };
     std::vector<HiddenActorRenderer> hiddenActorRenderers;
     std::vector<void*> actorOcclusionOverrides;
     std::array<int, nativeActorSlots> actorOcclusionCast{};
@@ -4624,6 +4649,9 @@ public:
         const auto isBound = [&](int actor) {
             return std::find(cast.begin(), cast.end(), actor) != cast.end();
         };
+        // Release the previous cast's temporary caster repairs before snapshotting
+        // an outgoing actor. Otherwise an authored Off would be saved as On.
+        if (hideUnbound && cast != auditCast) casterAudit.Restore(il);
         const auto restore = [&](bool keepUnbound) {
             std::erase_if(hiddenActorRenderers, [&](const HiddenActorRenderer& entry) {
                 auto* renderer = il.gcTarget(entry.handle);
@@ -4631,6 +4659,7 @@ public:
                     std::any_of(actors.begin(), actors.end(), [&](const Actor& actor) { return actor.id == entry.actor; }))
                     return false;
                 if (renderer) {
+                    entry.RestoreShadow(il, renderer);
                     bool original = entry.original;
                     void* args[]{&original};
                     il.InvokeSetter(entry.setter, renderer, args);
@@ -4696,8 +4725,11 @@ public:
             restore(false);
             return;
         }
-        for (const auto& entry : hiddenActorRenderers) {
+        auto* getShadow = il.classGetMethod(il.cRenderer, "get_shadowCastingMode", 0);
+        auto* setShadow = il.classGetMethod(il.cRenderer, "set_shadowCastingMode", 1);
+        for (auto& entry : hiddenActorRenderers) {
             if (auto* renderer = il.gcTarget(entry.handle)) {
+                entry.SuppressShadow(il, renderer);
                 bool hidden = !entry.original;
                 void* args[]{&hidden};
                 il.InvokeSetter(entry.setter, renderer, args);
@@ -4718,9 +4750,11 @@ public:
                 bool hidden = hasForce;
                 void* args[]{&hidden};
                 if (il.InvokeSetter(setter, renderer, args) &&
-                    il.ReadValue<bool>(getter, renderer, !hidden) == hidden)
-                    hiddenActorRenderers.push_back({actor.id, handle, getter, setter, !hidden});
-                else il.gcFree(handle);
+                    il.ReadValue<bool>(getter, renderer, !hidden) == hidden) {
+                    auto& entry = hiddenActorRenderers.emplace_back(HiddenActorRenderer{
+                        actor.id, handle, setter, !hidden, getShadow, setShadow});
+                    entry.SuppressShadow(il, renderer);
+                } else il.gcFree(handle);
             }
             il.gcFree(pin);
         }
