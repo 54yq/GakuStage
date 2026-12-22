@@ -30,6 +30,7 @@
 
 #include "CachedStageAudio.hpp"
 #include "SceneBgmSuppressor.hpp"
+#include "PhotographyAudioIsolation.hpp"
 #include "NativePerformance.hpp"
 #include "StagePhoto.hpp"
 #include "StageMovie.hpp"
@@ -275,6 +276,7 @@ struct StageRuntimeState {
     bool wasInPhotography = false;
     bool sceneBgmAutoOpened = false;
     SceneBgmSuppressor sceneBgm;
+    PhotographyAudioIsolation photographyAudio;
     bool roarMuted = false;
     bool roarLoop = false;
     bool examLoop = true;
@@ -2242,6 +2244,9 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"monitorVideoCount":)" + std::to_string(st.roarTimeline.MonitorVideoCount()) +
             R"(,"monitorNativePlaying":)" + (st.roarTimeline.MonitorPlaying() ? "true" : "false") +
             R"(,"monitorVideoFrame":)" + std::to_string(st.monitorStatusFrame) +
+            R"(,"hiddenUnboundShadowGroups":)" + std::to_string(st.roarPerformance.HiddenActorShadowGroups()) +
+            R"(,"hiddenUnboundCasterLeaks":)" + std::to_string(st.roarPerformance.HiddenCasterLeaks()) +
+            R"(,"pausedPhotoAudioSources":)" + std::to_string(st.photographyAudio.Count()) +
             R"(,"hiddenUnboundActorRenderers":)" + std::to_string(st.roarPerformance.HiddenActorRendererCount()) +
             R"(,"stageActorRenderers":)" + std::to_string(st.roarPerformance.CasterRenderers()) +
             R"(,"stageActorCasters":)" + std::to_string(st.roarPerformance.CasterEnabledCount()) +
@@ -4333,6 +4338,8 @@ static void StageTick(void*, float deltaTime) {
     else if (status == GAKU_STAGE_STATUS_LOADED && input.photography && !st.runner.wantUnmount)
         st.photographyUi.Loaded(il, input.ownerScene, now);
     st.antialiasing.Tick(il,stageCamera,now);
+    st.photographyAudio.Tick(il, input.photography && st.muteSceneBgm && st.ExamActorTrack() &&
+        status==GAKU_STAGE_STATUS_LOADED && !st.runner.wantUnmount, log);
     st.sceneBgm.Tick(st.il2cpp, st.muteSceneBgm, log);
     st.ownsPhotographyBackground.store(status > 0 || st.runner.mountedSceneHandle || st.runner.opHandle ||
         st.roarRunner.mountedSceneHandle || st.roarRunner.opHandle);
@@ -4365,6 +4372,7 @@ static void StageShutdown(void*) {
         State().runner.observer.Resume(State().il2cpp, nullptr);
         State().runner.ReleaseEndParticles(State().il2cpp);
         State().roarRunner.ReleaseEndParticles(State().il2cpp);
+        State().photographyAudio.Tick(State().il2cpp,false,nullptr);
         State().sceneBgm.Release(State().il2cpp, nullptr, false);
         State().runner.FreeHandle(State().il2cpp, State().exitSweep);
         State().stageProbes.Shutdown(State().il2cpp);

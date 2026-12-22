@@ -83,6 +83,17 @@ class NativePerformance {
         bool original;
         void *getShadow, *setShadow;
         int originalShadow{-1};
+        bool disabledByStage{};
+
+        void DisableRenderer(UnityIl2CppBridge& il, void* renderer) {
+            // The custom actor pass can draw enabled renderers independently of
+            // the ordinary shadow caster. Keep the hierarchy and Animator alive.
+            if (!original && il.mRendererSetEnabled && il.ReadBool(il.mRendererGetEnabled, renderer)) {
+                bool off = false;
+                void* args[]{&off};
+                if (il.InvokeSetter(il.mRendererSetEnabled, renderer, args)) disabledByStage = true;
+            }
+        }
 
         void SuppressShadow(UnityIl2CppBridge& il, void* renderer) {
             if (!getShadow || !setShadow) return;
@@ -103,6 +114,9 @@ class NativePerformance {
         }
     };
     std::vector<HiddenActorRenderer> hiddenActorRenderers;
+    struct HiddenShadowGroup { int actor; void *handle, *setter; };
+    std::vector<HiddenShadowGroup> hiddenShadowGroups;
+    size_t hiddenCasterLeaks{};
     std::vector<void*> actorOcclusionOverrides;
     std::array<int, nativeActorSlots> actorOcclusionCast{};
     ULONGLONG nextActorOcclusionScan{};
@@ -4641,6 +4655,8 @@ public:
         if (virtualActorEffectEnabled) virtualActorEffect.BindShader(il, dependencies);
     }
 
+    size_t HiddenActorShadowGroups() const { return hiddenShadowGroups.size(); }
+    size_t HiddenCasterLeaks() const { return hiddenCasterLeaks; }
     size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }
 
     void TickActorVisibility(UnityIl2CppBridge& il, bool enabled) {
@@ -4653,6 +4669,18 @@ public:
         // an outgoing actor. Otherwise an authored Off would be saved as On.
         if (hideUnbound && cast != auditCast) casterAudit.Restore(il);
         const auto restore = [&](bool keepUnbound) {
+            if (!keepUnbound) hiddenCasterLeaks = 0;
+            std::erase_if(hiddenShadowGroups, [&](const HiddenShadowGroup& entry) {
+                auto* group = il.gcTarget(entry.handle);
+                if (group && keepUnbound && !isBound(entry.actor) &&
+                    std::any_of(actors.begin(), actors.end(), [&](const Actor& a){return a.id == entry.actor;}))
+                    return false;
+                bool on = true;
+                void* args[]{&on};
+                if (group) il.InvokeSetter(entry.setter, group, args);
+                il.gcFree(entry.handle);
+                return true;
+            });
             std::erase_if(hiddenActorRenderers, [&](const HiddenActorRenderer& entry) {
                 auto* renderer = il.gcTarget(entry.handle);
                 if (renderer && keepUnbound && !isBound(entry.actor) &&
@@ -4660,6 +4688,11 @@ public:
                     return false;
                 if (renderer) {
                     entry.RestoreShadow(il, renderer);
+                    if (entry.disabledByStage) {
+                        bool on = true;
+                        void* enable[]{&on};
+                        il.InvokeSetter(il.mRendererSetEnabled, renderer, enable);
+                    }
                     bool original = entry.original;
                     void* args[]{&original};
                     il.InvokeSetter(entry.setter, renderer, args);
@@ -4727,9 +4760,28 @@ public:
         }
         auto* getShadow = il.classGetMethod(il.cRenderer, "get_shadowCastingMode", 0);
         auto* setShadow = il.classGetMethod(il.cRenderer, "set_shadowCastingMode", 1);
+        hiddenCasterLeaks = 0;
+        auto* groupClass = il.FindClass("VL", "VLActorShadowGroup");
+        auto* behaviour = groupClass ? il.FindClass("UnityEngine", "Behaviour") : nullptr;
+        auto* groupType = groupClass ? il.typeGetObject(il.classGetType(groupClass)) : nullptr;
+        auto* groupGet = behaviour ? il.classGetMethod(behaviour, "get_enabled", 0) : nullptr;
+        auto* groupSet = behaviour ? il.classGetMethod(behaviour, "set_enabled", 1) : nullptr;
+        bool off = false;
+        void* disable[]{&off};
+        for (auto& entry : hiddenShadowGroups) {
+            auto* group = il.gcTarget(entry.handle);
+            if (group && groupGet && il.ReadBool(groupGet, group))
+                il.InvokeSetter(entry.setter, group, disable);
+        }
+        const auto suppress = [&](HiddenActorRenderer& entry, void* renderer) {
+            entry.SuppressShadow(il, renderer);
+            entry.DisableRenderer(il, renderer);
+            if (il.ReadBool(il.mRendererGetEnabled, renderer) ||
+                (getShadow && il.ReadValue<int>(getShadow, renderer, -1) > 0)) ++hiddenCasterLeaks;
+        };
         for (auto& entry : hiddenActorRenderers) {
             if (auto* renderer = il.gcTarget(entry.handle)) {
-                entry.SuppressShadow(il, renderer);
+                suppress(entry, renderer);
                 bool hidden = !entry.original;
                 void* args[]{&hidden};
                 il.InvokeSetter(entry.setter, renderer, args);
@@ -4738,6 +4790,27 @@ public:
         // Prefer the renderer mask so the actor hierarchy and animation remain active.
         for (const auto& actor : actors) {
             if (isBound(actor.id)) continue;
+            if (groupType && groupGet && groupSet && actor.root) {
+                bool inactive = true;
+                void* args[]{groupType, &inactive};
+                auto* root = il.gcTarget(actor.root);
+                auto* groups = root ? il.Invoke(find, root, args) : nullptr;
+                if (auto* pin = groups ? il.gcNew(groups, true) : nullptr) {
+                    auto** list = reinterpret_cast<void**>(static_cast<char*>(groups)+32);
+                    for (uintptr_t i=0; i<il.arrayLength(groups); ++i) {
+                        auto* group = list[i];
+                        if (!group || !il.ReadBool(groupGet, group) ||
+                            std::any_of(hiddenShadowGroups.begin(), hiddenShadowGroups.end(),
+                                [&](const auto& e){return il.gcTarget(e.handle)==group;})) continue;
+                        if (auto* handle = il.gcNew(group,false)) {
+                            if (il.InvokeSetter(groupSet,group,disable))
+                                hiddenShadowGroups.push_back({actor.id,handle,groupSet});
+                            else il.gcFree(handle);
+                        }
+                    }
+                    il.gcFree(pin);
+                }
+            }
             auto* array = findRenderers(actor, true);
             auto* pin = array ? il.gcNew(array, true) : nullptr;
             if (!pin) continue;
@@ -4753,7 +4826,7 @@ public:
                     il.ReadValue<bool>(getter, renderer, !hidden) == hidden) {
                     auto& entry = hiddenActorRenderers.emplace_back(HiddenActorRenderer{
                         actor.id, handle, setter, !hidden, getShadow, setShadow});
-                    entry.SuppressShadow(il, renderer);
+                    suppress(entry, renderer);
                 } else il.gcFree(handle);
             }
             il.gcFree(pin);
