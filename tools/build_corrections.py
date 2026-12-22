@@ -13,14 +13,14 @@ from stage_resources import Library
 from stage_dependency_index import NativeIndex
 
 
-def refresh_corrections(installed, cache, assets, names):
-    """Rebuild existing correction entries for freshly prepared timelines."""
+def refresh_corrections(installed, cache, assets, names, bindings=None):
+    """Refresh existing corrections or register explicit scene-to-source bindings."""
     source = installed / "Prepare"
     dest = assets.parent / "Prepare"
     if source.resolve() == dest.resolve():
         raise ValueError("Use an isolated build directory")
     table, archive = source / "corrections.tsv", source / "corrections.zip"
-    if not table.exists() and not archive.exists():
+    if not bindings and not table.exists() and not archive.exists():
         return
     os.environ["STAGE_ZSTD"] = str((source / "libzstd.dll").resolve())
     from stage_corrections import digest, expand, native, restore, transform
@@ -28,6 +28,17 @@ def refresh_corrections(installed, cache, assets, names):
     dest.mkdir(exist_ok=True)
     with ZipFile(archive) as old:
         targets = json.loads(old.read("targets.json"))
+        # Register new outputs as well as refreshing existing ones. Several
+        # selectors can share an output, and identical patches are stored once.
+        if bindings:
+            if set(bindings) != set(names):
+                raise ValueError("Incomplete timeline bindings")
+            rows = [r for r in rows if r[1] not in bindings]
+            for key, (selectors, src) in sorted(bindings.items()):
+                targets[key] = dict(sources=[src])
+                for selector in sorted(selectors):
+                    rows.append([selector, key, "", "", src["name"], src["relative"],
+                                 str(src["bytes"]), src["sha256"], str(int(src["masked"]))])
         updated = set(names).intersection(targets)
         if not updated:
             return
@@ -35,7 +46,7 @@ def refresh_corrections(installed, cache, assets, names):
         for key in sorted(updated):
             meta = targets[key]
             data = (assets / key).read_bytes()
-            if "patch" not in meta:
+            if not bindings and "patch" not in meta:
                 raise ValueError("Cannot replace an unmodified source: " + key)
             header, plain = expand(data)
             base = b"".join(expand(native(cache, src))[1] for src in meta["sources"])

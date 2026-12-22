@@ -144,7 +144,20 @@ def prepare(game, output):
         key=name+('-exam' if courtyard else '')
         (output/(key+'.performance.json')).write_text(json.dumps(config,separators=(',',':')),encoding='utf8')
     from build_corrections import refresh_corrections
-    refresh_corrections(stage, game/'octo/v1/400', output, prepared_timelines)
+    from prepare_hif_stage_effects import SOURCE
+    bindings = {}
+    for scene in (EXAM_STAGE, donor, 'env_3d_live_courtyard-00-00-noon-exam',
+                  *(f'env_3d_prod_audition-0{i}-00-noon' for i in range(4))):
+        profile = json.loads((output/(scene+'.performance.json')).read_bytes())
+        source = (SOURCE if scene == EXAM_STAGE else 'tln_audition_final-001_battle')+'.bundle'
+        name, ref, size, sha = index.resolve(source).split()
+        src = dict(name=name, relative=ref.removeprefix('masked:'), bytes=int(size),
+                   sha256=sha, masked=ref.startswith('masked:'))
+        selectors, previous = bindings.setdefault(profile['timeline'], (set(), src))
+        if src != previous:
+            raise ValueError('Conflicting timeline inputs: '+scene)
+        selectors.add(profile['stage']+'.bundle')
+    refresh_corrections(stage, game/'octo/v1/400', output, prepared_timelines, bindings)
     (output.parent/'StageOctoObjects.tsv').write_bytes(index.encode())
 
 

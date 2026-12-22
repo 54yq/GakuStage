@@ -86,7 +86,7 @@ def verify_cuts(expected, profile, label):
     return sum(map(len, expected.values()))
 
 
-def audit_profiles(profiles, requests, game):
+def audit_profiles(profiles, requests, game, corrected=None):
     """Use the exact Octo entries pinned by the package. Ending variants have no requests."""
     import hashlib
     import re
@@ -114,7 +114,9 @@ def audit_profiles(profiles, requests, game):
     for label, profile in profiles:
         target = profile["timeline"]
         if target not in checked:
-            if target in pinned:
+            if corrected and target in corrected:
+                checked[target] = native_cuts(UnityPy.load(corrected[target]))
+            elif target in pinned:
                 source, relative, size, sha = pinned[target]
                 name = Path(source).stem
                 if not re.fullmatch(r"[0-9]+/[0-9a-fA-F]+/[0-9a-f]{32}", relative):
@@ -186,7 +188,25 @@ def audit_archive(archive, game=None):
                 if key.endswith(".performance.json"):
                     data = archive.read(loose[key]) if key in loose else library.read(key)
                     yield key, json.loads(data)
-        return audit_profiles(profiles(), archive.read("GakuStage/Prepare/requests.tsv").decode("utf-8-sig"), game)
+        corrected = {}
+        if "GakuStage/Prepare/corrections.zip" in names:
+            import io
+            from zipfile import ZipFile
+            from stage_corrections import restore
+            from stage_dependency_index import verify_corrections
+            objects = dict(line.split() for line in archive.read("GakuStage/StageOctoObjects.tsv").decode().splitlines())
+            selectors = verify_corrections(archive, objects)
+            with ZipFile(io.BytesIO(archive.read("GakuStage/Prepare/corrections.zip"))) as patches:
+                records = json.loads(patches.read("targets.json"))
+                for label, profile in profiles():
+                    target = profile["timeline"]
+                    if target not in records or not profile.get("hifActorDuration"):
+                        continue
+                    if target not in selectors.get(profile["stage"]+".bundle", ()):
+                        raise ValueError(f"{label}: no scene binding for {target}")
+                    if target not in corrected:
+                        corrected[target] = restore(target, records[target], patches, game/"octo/v1/400")
+        return audit_profiles(profiles(), archive.read("GakuStage/Prepare/requests.tsv").decode("utf-8-sig"), game, corrected)
 
 
 def check_package(path):

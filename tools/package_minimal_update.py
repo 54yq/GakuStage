@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 def main():
     parser = argparse.ArgumentParser(description="Build an updated minimal zip from the previous release and current binaries.")
+    parser.add_argument("--exam", type=Path, help="Verified prepare_exam_stages output root")
     parser.add_argument("previous", type=Path)
     parser.add_argument("dll", type=Path)
     parser.add_argument("ui", type=Path)
@@ -39,6 +40,9 @@ def main():
                  "GakuStage.UI/": "GakuStage/UI/"}
     from tempfile import TemporaryDirectory
     with TemporaryDirectory(dir=args.output.parent) as temp:
+        if args.exam:
+            from stage_exam_package import merge_exam
+            index = merge_exam(args.previous, args.exam, Path(temp), index, replacements)
         partial = Path(temp) / args.output.name
         assemble(args, replacements, index, panel_files, locations, partial)
         from cri_marker_audit import check_package
