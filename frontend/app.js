@@ -67,12 +67,19 @@ function mountFailureMessage(reason) {
   }
 }
 
-const photographyPrompt = '请进入摄影模式开始使用'
+function updateSceneLight(snapshot) {
+  const light = document.getElementById('stage-scene-light')
+  const connected = snapshot?.outsidePhotography === false
+  const message = connected ? '已正常连接' : '支持摄影模式。请进入摄影场景，等待人物和背景显示。'
+  if (light.title === message) return
+  light.dataset.connected = String(connected)
+  light.title = message
+  light.setAttribute('aria-label', message)
+}
 function stageNotice() {
   if (!webview) return '请在 GakuLoader 中打开面板'
   if (busy || lastStatus?.mountStatus === 2) return '正在对接中…'
   if (!lastStatus && firstStatusFailed) return '暂时无法读取舞台状态，正在重试…'
-  if (lastStatus?.outsidePhotography && lastStatus.mountStatus === 0) return photographyPrompt
   if (lastStatus?.mountStatus === -1) return '舞台接入失败'
   if (!lastStatus || cameraConnecting) return '正在对接中…'
   return lastStatus.mountStatus === 0 ? '' : '正在确认舞台状态…'
@@ -342,7 +349,7 @@ function applyMountStatus(snapshot) {
   const vocalChanged = snapshot.performanceSinger !== lastStatus?.performanceSinger ||
     snapshot.performanceVersion !== lastStatus?.performanceVersion
   if (!lastStatus) showLoading('initialStatus')
-  if (!snapshot.outsidePhotography && description.textContent === photographyPrompt) libraryFeedback('')
+  updateSceneLight(snapshot)
   if(vocalChanged || snapshot.activeStageId!==lastStatus?.activeStageId)resetLiveArt(snapshot.activeStageId)
   lastStatus = snapshot
   renderCap(snapshot.frameRate)
@@ -423,10 +430,7 @@ async function prepareNativeTimeline(params, name) {
 export async function changeStage(method, params = {}, beforeMount, autoEnding=false) {
   if (busy) return false
   const unloading = method === 'stage.unmount'
-  if (!unloading && lastStatus?.outsidePhotography) {
-    libraryFeedback(photographyPrompt)
-    return false
-  }
+  if (!unloading && lastStatus?.outsidePhotography) return false
   const showCacheNotice = method === 'stage.mountNative'
   busy = true
   failedMount=null
@@ -490,7 +494,6 @@ export async function changeStage(method, params = {}, beforeMount, autoEnding=f
     applyMountStatus(result)
     if (!unloading && result.outsidePhotography && result.mountStatus === 0) {
       dismissNotice(cacheNotification)
-      libraryFeedback(photographyPrompt)
       return false
     }
     if (result.mountStatus !== (unloading ? 0 : 1)) {
@@ -536,7 +539,9 @@ function refreshMountedCard() {
   requestStage('stage.status').then(snapshot => {
     if (epoch === generation && !busy) applyMountStatus(snapshot)
   }).catch(() => {
-    if (epoch !== generation || busy || lastStatus || firstStatusFailed) return
+    if (epoch !== generation || busy) return
+    updateSceneLight(null)
+    if (lastStatus || firstStatusFailed) return
     firstStatusFailed = true
     showLoading('initialStatus', '正在重试读取舞台状态')
     queueStageRender()
@@ -1613,6 +1618,7 @@ document.querySelectorAll('[data-page]').forEach(tab => {
   tab.addEventListener('click', () => showStagePage(tab.dataset.page))
 })
 document.getElementById('top-active-pill')?.addEventListener('click', () => showStagePage('console'))
+updateSceneLight(null)
 document.getElementById('page-reload')?.addEventListener('click', () => window.location.reload())
 
 document.querySelectorAll('[data-library]').forEach(tab => {

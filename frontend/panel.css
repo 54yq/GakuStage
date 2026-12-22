@@ -702,6 +702,10 @@ button.mountBusy:disabled{display:inline-flex;align-items:center;justify-content
 .version{min-height:22px;font-size:11px;font-weight:600;background:var(--tint);padding:0 6px;color:var(--accent);border-radius:6px}
 nav{grid-area:nav}
 .appLinks{grid-area:links}
+#stage-scene-light{display:grid;place-items:center;flex:0 0 22px;height:28px;cursor:help;color:#facc15;border-radius:6px}
+#stage-scene-light[data-connected="true"]{color:var(--stage-success)}
+#stage-scene-light::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 14%,transparent)}
+#stage-scene-light:focus-visible{outline:2px solid var(--accent)}
 html{--tools-height:48px;scroll-padding-bottom:var(--tools-height)}
 body{padding-bottom:var(--tools-height)}
 .stageToolBar{position:fixed;inset:auto 0 0;z-index:106;box-shadow:inset 0 1px var(--line),0 -4px 14px #02071226}
