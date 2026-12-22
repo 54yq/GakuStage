@@ -54,6 +54,8 @@ struct HiddenActorShadowTest {
             Array extra{{},{&group,&disabled},2}, main{{},{&mainGroup},1};
             spare.groups=&extra; first.groups=&main;
             perf.actors={{-7,L"",nullptr,&first},{9,L"",nullptr,&spare}};
+            perf.actors[0].controller=&first;
+            perf.actors[1].controller=&spare;
             perf.bound[0]=-7;
             perf.bindingValid=true;
             perf.casterAudit.Sample(il,{&first},true);
@@ -62,6 +64,8 @@ struct HiddenActorShadowTest {
             perf.TickActorVisibility(il,true);
             assert(a.mode==1 && !a.forced && a.enabled);
             for(auto& r:b) assert(!r.mode && !r.enabled && r.forced==force);
+            assert(!perf.HiddenActorAO(il,&first) && perf.HiddenActorAO(il,&spare));
+            assert(!perf.HiddenActorAO(il,&group) && !perf.HiddenActorAO(il,nullptr));
             assert(mainGroup.enabled && !group.enabled && !disabled.enabled);
             assert(perf.HiddenActorShadowGroups()==1 && !perf.HiddenCasterLeaks());
             group.enabled=b[1].enabled=true;
@@ -72,8 +76,10 @@ struct HiddenActorShadowTest {
             perf.bound[0]=9;
             perf.TickActorVisibility(il,true);
             for(int i=0;i<4;++i) assert(b[i].mode==(i+1)%4 && b[i].enabled && !b[i].forced);
+            assert(perf.HiddenActorAO(il,&first) && !perf.HiddenActorAO(il,&spare));
             assert(!a.mode && !mainGroup.enabled && group.enabled && !disabled.enabled);
             perf.TickActorVisibility(il,false);
+            assert(!perf.HiddenActorAO(il,&first) && !perf.HiddenActorAO(il,&spare));
             assert(!a.mode && !a.forced && a.enabled && !handles && mainGroup.enabled);
             perf.bound[0]=-7;
             perf.TickActorVisibility(il,true);

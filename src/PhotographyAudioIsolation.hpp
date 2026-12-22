@@ -33,6 +33,7 @@ class PhotographyAudioIsolation {
     static bool SceneCue(std::string_view name) {
         if(name.empty() || name.starts_with("sud_bgm_produce_")) return false;
         return name.starts_with("sud_bgm_") || name.starts_with("sud_se_adv_env") ||
+               name.starts_with("sud_se_general_photo_background_") ||
                name.starts_with("sud_music_") || name.starts_with("sud_song_");
     }
     std::string Cue(IL& il,void* p) const {

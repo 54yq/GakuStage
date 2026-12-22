@@ -107,6 +107,8 @@ struct StageFrameRate {
 struct StageRuntimeState {
     StageFrameRate liveFrameRate{}, cameraFrameRate{};
     uint64_t stageTicks{};
+    std::atomic<DWORD> hiddenAOThread{};
+    std::atomic<uint64_t> actorAODraws{}, hiddenAOSkips{};
     bool measureStageRender{};
     bool measureCameraSamples{};
     std::mutex mutex;
@@ -2244,6 +2246,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"monitorVideoCount":)" + std::to_string(st.roarTimeline.MonitorVideoCount()) +
             R"(,"monitorNativePlaying":)" + (st.roarTimeline.MonitorPlaying() ? "true" : "false") +
             R"(,"monitorVideoFrame":)" + std::to_string(st.monitorStatusFrame) +
+            R"(,"actorAODraws":)" + std::to_string(st.actorAODraws.load()) +
+            R"(,"hiddenUnboundAOSkips":)" + std::to_string(st.hiddenAOSkips.load()) +
             R"(,"hiddenUnboundShadowGroups":)" + std::to_string(st.roarPerformance.HiddenActorShadowGroups()) +
             R"(,"hiddenUnboundCasterLeaks":)" + std::to_string(st.roarPerformance.HiddenCasterLeaks()) +
             R"(,"pausedPhotoAudioSources":)" + std::to_string(st.photographyAudio.Count()) +
@@ -2367,6 +2371,58 @@ static GakuWebPanelServiceV1 g_webPanelService{
 };
 
 static HMODULE g_selfModule = nullptr;
+
+// Only query Unity handles from the same thread that built the visibility mask.
+static bool FilterHiddenActorAO(void* actor) {
+    auto& st=State();
+    if (!actor || st.hiddenAOThread.load()!=GetCurrentThreadId()) return false;
+    ++st.actorAODraws;
+    if (!st.roarPerformance.HiddenActorAO(st.il2cpp,actor)) return false;
+    if (++st.hiddenAOSkips==1 && st.logService.write)
+        st.logService.write(st.logService.context,GAKU_LOG_INFO,"[GakuStage] skipped hidden photography actor AO draw");
+    return true;
+}
+struct ActorAOFilter { uint32_t version, size; bool (*hidden)(void*); };
+
+// Motion already owns this draw callback when present. Standalone Stage uses
+// the Loader's exclusive hook only when there is no Motion provider.
+struct StandaloneActorAO {
+    using Draw = void(*)(void*,void*,void*,void*,void*);
+    static inline Draw original{};
+    GakuHookService hooks{};
+    void* target{};
+    bool checked{};
+    static void Render(void* pass,void* cmd,void* actor,void* planes,void* method) {
+        if (!FilterHiddenActorAO(actor) && original) original(pass,cmd,actor,planes,method);
+    }
+    void Ensure(StageRuntimeState& st) {
+        if (checked) return;
+        checked=true;
+        auto& host=st.host;
+        GakuWebPanelServiceV1 motion{};
+        if (!host.queryService || GetModuleHandleW(L"GakuMotion.dll") ||
+            host.queryService(host.hostContext,"gakumotion.web-panel/v1",1,sizeof(motion),&motion)==GAKU_OK) return;
+        auto& il=st.il2cpp;
+        auto* cls=il.FindClass("VL.Rendering","DownscalePass");
+        auto* method=il.FindMethodWithParams(cls,"RenderActorAO",3,"CommandBuffer","IVLActorController");
+        if (!method) return;
+        auto* arg=il.typeGetName(il.methodGetParam(method,2));
+        const bool match=arg && std::string_view(arg)=="VL.Rendering.CameraPlanes&";
+        auto release=reinterpret_cast<void(*)(void*)>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"il2cpp_free"));
+        if (arg && release) release(arg);
+        auto* address=*static_cast<void**>(method);
+        if (match && address && host.queryService(host.hostContext,GAKU_SERVICE_HOOKS,1,sizeof(hooks),&hooks)==GAKU_OK &&
+            hooks.acquire && hooks.release && hooks.acquire(hooks.context,address,reinterpret_cast<void*>(&Render),
+                reinterpret_cast<void**>(&original))==GAKU_OK) target=address;
+    }
+    void Close() {
+        State().hiddenAOThread.store(0);
+        if (target) hooks.release(hooks.context,target);
+        target=nullptr;
+        checked=false;
+    }
+};
+static StandaloneActorAO standaloneActorAO;
 
 static bool OwnsPhotographyBackground() {
     return State().ownsPhotographyBackground.load();
@@ -2931,6 +2987,8 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
     if (host && host->registerService) {
         const PerformanceHandoff::Service handoff{1, sizeof(PerformanceHandoff::Service), ReleaseStagePerformance};
         host->registerService(host->hostContext, PerformanceHandoff::Stage, sizeof(handoff), &handoff);
+        const ActorAOFilter filter{1,sizeof(ActorAOFilter),FilterHiddenActorAO};
+        host->registerService(host->hostContext,"gakustage.actor-ao/v1",sizeof(filter),&filter);
         const GakuStageSceneOwnershipV1 ownership{1, sizeof(GakuStageSceneOwnershipV1), OwnsPhotographyBackground};
         host->registerService(host->hostContext, kGakuStageSceneOwnershipService, sizeof(ownership), &ownership);
         host->registerService(host->hostContext, "gakustage.web-panel/v1",
@@ -4338,6 +4396,15 @@ static void StageTick(void*, float deltaTime) {
     else if (status == GAKU_STAGE_STATUS_LOADED && input.photography && !st.runner.wantUnmount)
         st.photographyUi.Loaded(il, input.ownerScene, now);
     st.antialiasing.Tick(il,stageCamera,now);
+    const bool filterAO=input.photography && st.hideUnboundActors && !st.motionActorVisibility &&
+        status==GAKU_STAGE_STATUS_LOADED && !st.runner.wantUnmount && st.roarPerformance.HiddenActorRendererCount();
+    if (filterAO) {
+        standaloneActorAO.Ensure(st);
+        st.hiddenAOThread.store(GetCurrentThreadId());
+    } else {
+        st.hiddenAOThread.store(0);
+        st.actorAODraws=st.hiddenAOSkips=0;
+    }
     st.photographyAudio.Tick(il, input.photography && st.muteSceneBgm && st.ExamActorTrack() &&
         status==GAKU_STAGE_STATUS_LOADED && !st.runner.wantUnmount, log);
     st.sceneBgm.Tick(st.il2cpp, st.muteSceneBgm, log);
@@ -4351,6 +4418,7 @@ static void StageTick(void*, float deltaTime) {
 }
 
 static void StageShutdown(void*) {
+    standaloneActorAO.Close();
     State().captureDirectory.Close();
     movieRenderHook.Close();
     Swing::Shutdown();

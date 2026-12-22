@@ -4655,6 +4655,18 @@ public:
         if (virtualActorEffectEnabled) virtualActorEffect.BindShader(il, dependencies);
     }
 
+    // DownscalePass draws each actor's AO from capsules, independently of mesh visibility.
+    bool HiddenActorAO(UnityIl2CppBridge& il, void* controller) const {
+        if (!controller || !ActorsActive() || hiddenActorRenderers.empty()) return false;
+        for (const auto& actor : actors) {
+            if (!actor.controller || il.gcTarget(actor.controller) != controller) continue;
+            if (std::find(bound.begin(), bound.end(), actor.id) != bound.end()) return false;
+            return std::any_of(hiddenActorRenderers.begin(), hiddenActorRenderers.end(),
+                [&](const auto& entry){ return entry.actor == actor.id && il.gcTarget(entry.handle); });
+        }
+        return false;
+    }
+
     size_t HiddenActorShadowGroups() const { return hiddenShadowGroups.size(); }
     size_t HiddenCasterLeaks() const { return hiddenCasterLeaks; }
     size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }

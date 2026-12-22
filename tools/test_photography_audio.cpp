@@ -20,7 +20,7 @@ struct PhotographyAudioTest {
         bool playing{true};
     };
     struct Array { uintptr_t padding[4]; void* entries[6]; };
-    static void Run() {
+    static bool Run() {
         assert(!PhotographyAudioIsolation::SceneCue("sud_bgm_produce_2nd-audition-001"));
 #if __has_include("../src/ExamCue.hpp")
         for(const auto& cue:ExamCues) assert(!PhotographyAudioIsolation::SceneCue(cue.name));
@@ -70,8 +70,25 @@ struct PhotographyAudioTest {
         assert(music.paused && audio.Count()==1);
         audio.Tick(il,false,nullptr);
         assert(!music.paused && !refs);
+        Player room{L"sud_se_general_photo_background_danceroom-01",7};
+        Player other{L"sud_se_general_photo_background_other-02",8};
+        Player click{L"sud_se_general_photo_shutter-01",9};
+        list={{},{&room,&other,&click,&exam,&voice,&external}};
+        audio.Tick(il,true,nullptr);
+        if (!room.paused || !other.paused || audio.Count()!=2) {
+            std::puts("FAIL photography background still playing");
+            return false;
+        }
+        assert(!click.paused && !exam.paused && !voice.paused);
+        room.paused=false;
+        audio.Tick(il,true,nullptr);
+        assert(room.paused);
+        audio.Tick(il,false,nullptr);
+        assert(!room.paused && !other.paused && external.paused && !refs);
+        std::puts("PASS photography room background pause, reassert and release");
         std::puts("PASS concurrent BGM, environment, exam cues, voice, shutter, reused and externally paused players");
+        return true;
     }
 };
 }
-int main(){ GakuStage::PhotographyAudioTest::Run(); }
+int main(){ return GakuStage::PhotographyAudioTest::Run() ? 0 : 1; }
