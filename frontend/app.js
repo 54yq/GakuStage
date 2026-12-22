@@ -73,7 +73,7 @@ function updateSceneLight(snapshot) {
   const message = connected ? '已正常连接' : '支持摄影模式。请进入摄影场景，等待人物和背景显示。'
   if (light.title === message) return
   light.dataset.connected = String(connected)
-  light.textContent = connected ? '可使用' : '不可用'
+  light.textContent = connected ? '场景已连接' : '场景未连接'
   light.title = message
   light.setAttribute('aria-label', message)
 }
