@@ -1165,6 +1165,8 @@ class NativePerformance {
     uint64_t actorSession{};
     int discoveredScene{};
     void* photoLetterboxTexture{};
+    int photoProbeOwner{}, photoProbeWidth{}, photoProbeHeight{};
+    bool photoProbeBars{};
     void* photoOverlayRoot{};
     ULONGLONG nextPhotoOverlayProbe{};
     const char* letterboxParent = "unbound";
@@ -3235,9 +3237,21 @@ class NativePerformance {
         return photoOverlayRoot ? il.gcTarget(photoOverlayRoot) : nullptr;
     }
 
-    void* PhotographyUiRoot(UnityIl2CppBridge& il, int ownerScene) {
+    // FindObjectsOfType traverses the entire game even when no surface matches.
+    // A native Live has a bound graph (including inactive volumes). Keep sampling
+    // it every frame, but retry global discovery on pause or a binding change.
+    static bool DiscoveryDue(ULONGLONG now, ULONGLONG next, bool continuous) {
+        return !next || (!continuous && now >= next);
+    }
+
+    void* PhotographyUiRoot(UnityIl2CppBridge& il, int ownerScene, int width, int height, bool continuous) {
         auto* texture = stageOutput.PresentationTexture(il);
-        if (photoLetterboxTexture != texture) {
+        if (photoLetterboxTexture != texture || photoProbeOwner != ownerScene ||
+            photoProbeWidth != width || photoProbeHeight != height || photoProbeBars != textureLetterbox) {
+            photoProbeOwner = ownerScene;
+            photoProbeWidth = width;
+            photoProbeHeight = height;
+            photoProbeBars = textureLetterbox;
             Release(il, photoUiRoot);
             photoLetterboxTexture = texture;
             nextPhotoUiProbe = 0;
@@ -3245,7 +3259,8 @@ class NativePerformance {
         auto* cached = photoUiRoot ? il.gcTarget(photoUiRoot) : nullptr;
         if (ActorObjectAlive(il, cached)) return cached;
         const auto now = GetTickCount64();
-        if (now < nextPhotoUiProbe) return nullptr;
+        if (photoUiRoot) nextPhotoUiProbe = 0; // A previously bound Unity object was destroyed.
+        if (!DiscoveryDue(now, nextPhotoUiProbe, continuous)) return nullptr;
         nextPhotoUiProbe = now + 500;
         Release(il, photoUiRoot);
         letterboxParent = "unbound";
@@ -5373,9 +5388,9 @@ public:
         return true;
     }
 
-    bool DiscoverFocusVolumes(UnityIl2CppBridge& il) {
+    bool DiscoverFocusVolumes(UnityIl2CppBridge& il, bool continuous = false) {
         const auto now = GetTickCount64();
-        if (!focusVolumeClass || now < nextFocusVolumeProbe) return false;
+        if (!focusVolumeClass || !DiscoveryDue(now, nextFocusVolumeProbe, continuous)) return false;
         nextFocusVolumeProbe = now + 500;
         Visit(il, focusVolumeClass, focusVolumeScene, [&](void* component, void*) {
             focusVolume.Add(il, component);
@@ -7030,7 +7045,8 @@ public:
             const bool requested = showLetterbox && barHeight > 0.f;
             const bool rendersToTexture = !stageOutput.RendersDirectly(il);
             textureLetterbox = requested && rendersToTexture;
-            auto* presentation = rendersToTexture ? PhotographyUiRoot(il, ownerScene) : nullptr;
+            const bool continuous = engineLive && playing && !seeking;
+            auto* presentation = rendersToTexture ? PhotographyUiRoot(il, ownerScene, width, height, continuous) : nullptr;
             presentationFit.Update(il, presentation, textureLetterbox, liveLensAspect);
             ApplyFilmGate(il, camera, barHeight);
             UpdatePresetProjection(il, camera, useLiveZoom, sampledFocalLength, rendersToTexture, presentation, aspect);
@@ -7038,7 +7054,7 @@ public:
             auto* controls = needsOverlay ? PhotographyControlsGroup(il, ownerScene) : nullptr;
             letterbox.Update(il, controls, needsOverlay, barHeight);
             usePresetDepth = useLiveDepth;
-            DiscoverFocusVolumes(il);
+            DiscoverFocusVolumes(il, continuous);
             lightingProbe.SetBokehBudget(useLiveDepth && budgetBokeh && firstSongBokeh &&
                 cameraShot >= 0 && shots[cameraShot].start >= 50. && shots[cameraShot].start < 55.);
             UpdateDepth(il, il.ReadValue<int>(faceProbeFrame, nullptr, -1), false);

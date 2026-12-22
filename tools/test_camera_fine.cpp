@@ -4,6 +4,19 @@
 
 namespace GakuStage {
 struct CameraFineTest {
+    static void Discovery() {
+        ULONGLONG next{};
+        int scans{};
+        for (ULONGLONG ms=1; ms<90000; ms+=12) {
+            if (!NativePerformance::DiscoveryDue(ms,next,true)) continue;
+            ++scans;
+            next=ms+500;
+        }
+        assert(scans==1);
+        assert(!NativePerformance::DiscoveryDue(500,next,false));
+        assert(NativePerformance::DiscoveryDue(501,next,false));
+        assert(NativePerformance::DiscoveryDue(800,0,true));
+    }
     using Vec = NativePerformance::Vec;
     inline static Vec pos{2,3,4};
     inline static StageProjection projection{};
@@ -135,4 +148,4 @@ struct CameraFineTest {
     }
 };
 }
-int main(){GakuStage::CameraFineTest::Run();}
+int main(){ GakuStage::CameraFineTest::Discovery();GakuStage::CameraFineTest::Run();}
