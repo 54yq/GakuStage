@@ -25,6 +25,7 @@ async function test() {
     context.updateSceneLight(snapshot)
     const connected = snapshot?.outsidePhotography === false
     assert.equal(light.dataset.connected, String(connected))
+    assert.equal(light.textContent, connected ? '可使用' : '不可用')
     assert.equal(light['aria-label'], light.title)
     if (connected) assert.equal(light.title, '已正常连接')
     else assert.match(light.title, /摄影模式/)
