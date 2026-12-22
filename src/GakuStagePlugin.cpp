@@ -1196,6 +1196,17 @@ static bool CanSyncExternal(const StageRuntimeState& st){
     return st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && !st.meniFollow && st.durationSeconds>0 && st.show.issue.empty();
 }
 
+// Stable across panel recreation. Only identifies the current game run for UI notices.
+static const std::string& GameRunId() {
+    static const auto id=[] {
+        FILETIME created{}, exited{}, kernel{}, user{};
+        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+        return std::to_string(GetCurrentProcessId())+"-"+std::to_string(created.dwHighDateTime)+
+            "-"+std::to_string(created.dwLowDateTime);
+    }();
+    return id;
+}
+
 static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     uint32_t responseCapacity, char* responseJson, uint32_t* requiredBytes) {
     Value request;
@@ -2190,6 +2201,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"presetCameraActive":)" + (st.roarPerformance.CameraActive() ? "true" : "false") +
             R"(,"stageCameraOutput":)" + (st.roarPerformance.StageCameraOutput() ? "true" : "false") +
             R"(,"frameRate":)" + st.frameRate.Status() +
+            R"(,"gameRunId":")" + GameRunId() + "\"" +
             R"(,"swingRuntime":)" + st.roarPerformance.SwingStatus() +
             R"(,"antialiasing":)" + st.antialiasing.Status() +
             R"(,"nativeOcclusionTest":)" + (st.nativeOcclusionTest ? "true" : "false") +

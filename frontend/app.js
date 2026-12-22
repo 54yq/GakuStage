@@ -1110,18 +1110,36 @@ const capTray=$('#cap-tray')
 const capStatus=$('#cap-status')
 const capOptions=[...capTray.querySelectorAll('[data-cap]')]
 const capLabel=mode=>capOptions.find(option=>option.dataset.cap===mode)?.textContent ?? '未知'
-let capSaving=false, capError='', swingNoticeKey=''
-function renderSwingOwner(rt){
+let capSaving=false, capError=''
+let swingNoticeKey='', swingNotifiedRun=''
+function renderSwingOwner(rt,runId){
  const conflict=rt?.route==='conflict'
  const coordinated=rt?.route==='legacy'||rt?.route==='policy'
  const label=conflict?'物理协调失败':rt?.mismatch?'物理设置未完全生效':rt?.route==='stage'?'Stage 独立运行':
   coordinated?'Stage 设置优先':'仅影响舞台演员'
  $('#swing-owner').textContent=label
- const key=conflict?'conflict':rt?.mismatch?'mismatch':rt?.service&&rt.localify&&(rt.fix===1||coordinated)?
-  rt.route+'-'+rt.configRevision:''
+ const normal=rt?.service&&rt.localify&&(rt.fix===1||coordinated)
+ const run=runId||'legacy'
+ const key=conflict?'conflict':rt?.mismatch?'mismatch':normal?'normal-'+run:''
  if(key===swingNoticeKey)return
  swingNoticeKey=key
  const notice=$('#swing-notice')
+ if(key==='normal-'+run){
+  let seen=swingNotifiedRun===run
+  if(!seen){
+   try{
+    const storage=runId?localStorage:sessionStorage
+    seen=storage.getItem('stage.swingNotifiedRun')===run
+    if(!seen)storage.setItem('stage.swingNotifiedRun',run)
+   }catch{} // Keep page-level deduplication when storage is unavailable.
+  }
+  swingNotifiedRun=run
+  if(seen){
+   notice.hidden=true
+   notice.textContent=''
+   return
+  }
+ }
  notice.hidden=!key
  notice.textContent=!key?'':conflict?'无法取得舞台物理控制权，已避免重复计算。请检查 Loader 和物理插件版本。':
   rt.mismatch?'舞台物理未完全按 Stage 设置运行。请检查物理服务、频率和插值状态。':
@@ -1139,7 +1157,7 @@ function renderCap(state){
  $('#fsr-status').textContent=state?.ssaa?'关闭':scaleStatus
  const mode=state?.mode ?? 'game'
  const rt=lastStatus?.swingRuntime, wind=lastStatus?.actorRuntime?.wind
- renderSwingOwner(rt)
+ renderSwingOwner(rt,lastStatus?.gameRunId)
  const physical=state?.physics??0
  const frequency=physical===1?state.hz:60
  const sampling=physical!==2&&rt?.service&&rt.ready&&rt.bound&&rt.responding&&lastStatus.playing&&rt.rate>0
