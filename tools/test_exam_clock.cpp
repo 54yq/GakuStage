@@ -1,49 +1,29 @@
-#include "../src/UnityStageRuntime.hpp"
-#include "../src/RoarAudio.hpp"
+#include "../src/ExamCue.hpp"
 #include <cassert>
 #include <cstdio>
+#include <iterator>
 
-int wmain(int argc,wchar_t** argv) {
-    using GakuStage::RoarAudio;
-    assert(argc==2);
-    assert(RoarAudio::ExamFrame(99,100,20)==99);
-    assert(RoarAudio::ExamFrame(100,100,20)==20);
-    assert(RoarAudio::ExamFrame(185,100,20)==25);
-    assert(RoarAudio::ExamFrame(185,100,0)==185);
-    unsigned count=0;
-    for (auto& e:std::filesystem::directory_iterator(argv[1])) {
-        auto p=e.path();
-        if(!p.filename().wstring().starts_with(L"sud_bgm_produce_") || p.extension()!=L".wav") continue;
-        RoarAudio audio;
-        assert(audio.OpenExam(p));
-        const double duration=audio.ExamDuration();
-        assert(duration>1 && audio.ExamPosition(true)==0);
-        assert(audio.Seek(duration*.75));
-        assert(std::abs(audio.ExamPosition(true)-duration*.75)<.00003);
-        unsigned frame{};
-        std::ifstream(p.replace_extension(".loop"))>>frame;
-        assert(frame>0);
-        assert(audio.Seek(duration+.125));
-        assert(std::abs(audio.ExamPosition(true)-(frame/48000.+.125))<.00003);
-        audio.Volume(0.f);
-        assert(audio.Seek(duration-.04));
-        assert(audio.Playing(true));
-        for(int i=0;i<100 && audio.Position()<duration+.03;++i) Sleep(10);
-        assert(audio.Playing(false));
-        const double stopped=audio.ExamPosition(true);
-        assert(audio.Position()>duration);
-        assert(std::abs(stopped-(frame/48000.+audio.Position()-duration))<.00003);
-        Sleep(20);
-        assert(audio.ExamPosition(true)==stopped);
-        assert(audio.Seek(duration-.04,false) && !audio.ExamRepeating());
-        assert(audio.Playing(true));
-        for(int i=0;i<100 && audio.HasBuffer();++i) Sleep(10);
-        assert(!audio.HasBuffer());
-        assert(audio.ExamPosition(false)==duration);
-        audio.Reset();
-        assert(!audio.ExamDuration() && !audio.ExamPosition(false));
-        ++count;
+int main() {
+    using namespace GakuStage;
+    static_assert(std::size(ExamCues)==15);
+    assert(!FindExamCue("") && !FindExamCue("../audition") && !FindExamCue("sud_bgm_produce_unknown"));
+    for(const auto& cue:ExamCues) {
+        assert(FindExamCue(cue.name)==&cue);
+        const auto loop=cue.Loop(),end=cue.Length(),span=end-loop;
+        assert(loop>0 && span>0);
+        assert(cue.Block(0)==0 && cue.SeekMs(0)==0);
+        assert(cue.Block(loop)==1 && cue.SeekMs(loop)==std::lround(loop*1000.));
+        assert(cue.Block(loop-.001)==0);
+        assert(cue.Position(end-.01,true)==end-.01);
+        assert(std::abs(cue.Position(end,true)-loop)<1e-7);
+        assert(std::abs(cue.Position(end+span*5+.125,true)-loop-.125)<1e-7);
+        assert(cue.Position(end+.01,false)==end);
+        assert(cue.Position(-1,true)==0);
+        for(double t=0.;t<end;t+=.233) {
+            const auto native=cue.SeekMs(t)-(cue.Block(t)?std::lround(loop*1000.):0);
+            const double seek=cue.Readback(t,native);
+            assert(std::abs(t-seek)<.00101);
+        }
     }
-    assert(count>0);
-    std::printf("PASS %u exam tracks\n",count);
+    std::puts("PASS 15 native cue clocks and seek offsets");
 }

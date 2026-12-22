@@ -12,7 +12,7 @@ public:
     bool TakenOverFromOther() const { return takenOverFromOther_; }
     bool Active() const { return requested_; }
 
-    void Tick(UnityIl2CppBridge& il, bool enabled, const GakuLogService* log) {
+    void Tick(UnityIl2CppBridge& il, bool enabled, const GakuLogService* log, bool examOutput=false) {
         if (!enabled) {
             if (requested_) Release(il, log, true);
             return;
@@ -34,18 +34,26 @@ public:
             unityOriginal_ = unity;
             SetUnityVolume(il, 0.0f);
         }
-        if (setCriVolume_ && std::isfinite(cri) && cri > 0.0f) {
+        if (examOutput) {
+            // CampusSoundPlayer needs MasterOut. Keep Unity muted and leave
+            // externally muted buses alone. Scene() pauses the game BGM.
+            if (setCriVolume_ && criOriginal_ && cri >= 0.f) {
+                if (cri == 0.f || cri == *criOriginal_) setCriVolume_("MasterOut", *criOriginal_);
+                criOriginal_.reset();
+            }
+        } else if (setCriVolume_ && std::isfinite(cri) && cri > 0.0f) {
             criOriginal_ = cri;
             setCriVolume_("MasterOut", 0.0f);
         }
 
-        if (!requested_ && log && log->write) {
+        if ((!requested_ || examOutput_ != examOutput) && log && log->write) {
             const auto msg = std::string("[GakuStage][SceneBgm] enabled=1 takenOver=") +
                 (takenOverFromOther_ ? "1" : "0") +
-                " Unity=" + std::to_string(unity) + "->" + std::to_string(UnityVolume(il)) +
+                " examOutput=" + (examOutput ? "1" : "0") + " Unity=" + std::to_string(unity) + "->" + std::to_string(UnityVolume(il)) +
                 " CRI=" + std::to_string(cri) + "->" + std::to_string(CriVolume());
             log->write(log->context, GAKU_LOG_INFO, msg.c_str());
         }
+        examOutput_ = examOutput;
         requested_ = true;
     }
 
@@ -127,6 +135,7 @@ private:
     GetCriVolFn getCriVolume_ = nullptr;
     SetCriVolFn setCriVolume_ = nullptr;
     std::optional<float> unityOriginal_;
+    bool examOutput_{};
     std::optional<float> criOriginal_;
     bool requested_ = false;
     bool takenOverFromOther_ = false;

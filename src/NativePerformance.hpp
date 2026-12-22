@@ -2719,7 +2719,7 @@ class NativePerformance {
         auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
         if (liveWind.enabled) {
             liveWind.ConnectImported(il,actors,bound);
-            liveWind.Apply(il,actors,bound);
+            liveWind.Apply(il,actors,bound,sample.seconds);
             liveWind.SubmitNative(il);
         } else if (liveWind.linked || liveWind.borrowedMask) liveWind.Clear(il);
         liveWind.BindShotActors(il,actors,bound,seek && sample.seconds!=engineTransport.lastRequest);
@@ -5952,6 +5952,8 @@ public:
         }
         Visit(il, director, scene, [&](void* component, void* go) {
             const auto name = Name(il, go);
+            if(engineLive && engineWindSources)
+                liveWind.BindWindows(il,component,timeline,getAsset,getTrackCount,getTrack);
             if (name == L"Actor" && !actorDirector) actorDirector = il.gcNew(component, false);
             if (name == L"Camera" && !cameraDirector) cameraDirector = il.gcNew(component, false);
         });
@@ -6559,6 +6561,8 @@ public:
     }
 
     void ConfigureSwing(const StagePhysics& config){liveWind.settings=config;}
+    // Only ControlEngineCast publishes SyncJobs. Photography steps its own graph.
+    bool NeedsSwingFallback() const { return engineLive && ActorSlotReady(0) && !SwingReady(); }
     bool SwingReady()const{return liveWind.physics.stats.available && liveWind.physics.responding;}
     std::string SwingStatus()const{return liveWind.physics.Status();}
     bool ActorWindReady(size_t slot) const {

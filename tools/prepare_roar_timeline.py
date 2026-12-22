@@ -31,6 +31,18 @@ INACTIVE_ROOTS = {
 }
 
 
+def live_monitor_canvas(obj, chosen):
+    """Only the canvas feeding the authored offscreen camera may render in an exam."""
+    if obj.type.name != "Canvas" or "Monitor" not in chosen:
+        return False
+    canvas = obj.read()
+    camera = canvas.m_Camera
+    if not camera or camera.m_FileID or not camera.m_PathID:
+        return False
+    source = camera.deref()
+    return bool(canvas.m_Enabled and live_monitor_camera(source, source.read(), chosen))
+
+
 def live_monitor_camera(obj, component, chosen):
     """Keep only the authored offscreen camera for the native Live Monitor director."""
     if obj.type.name != "Camera" or "Monitor" not in chosen or component.m_GameObject.read().m_Name != "Monitor":

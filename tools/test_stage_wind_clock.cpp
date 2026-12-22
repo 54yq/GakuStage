@@ -30,6 +30,13 @@ int main(){
     std::array<Clock::Span,3> clips{{{0,30},{30,34.3},{44,50}}};
     for(double t:{0.,29.999,30.,34.299,44.}) assert(Clock::Active(clips,t));
     for(double t:{-1.,34.3,40.,50.,double(NAN)}) assert(!Clock::Active(clips,t));
+    // Agitato: a stale active flag after the second ControlTrack must
+    // neither re-open the window nor prevent a backwards seek into it.
+    const std::array<Clock::Span,2> agitato{{{0.,10.5},{64.21666666666667,65.45}}};
+    for(double t:{0.,10.49,64.23,65.44,64.74}) assert(Clock::Active(agitato,t));
+    for(double t:{10.5,63.57,65.45,65.74,81.44}) assert(!Clock::Active(agitato,t));
+    for(int frame=0;frame<1000;++frame)
+        assert(!Clock::Active(agitato,65.71+frame/60.));
     assert(source[7]==3);
     for(float invalid:{0.f,-1.f,NAN,INFINITY}){
         assert(!Clock::Align(target,invalid,137) && target==source);

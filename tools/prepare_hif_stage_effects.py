@@ -7,7 +7,7 @@ from pathlib import Path
 
 import UnityPy
 
-from prepare_roar_timeline import live_monitor_camera
+from prepare_roar_timeline import live_monitor_camera, live_monitor_canvas
 from audit_native_lives import rows_from_catalog
 from native_stage_import import inspect_master, read_master, select_supported_branches, target_name, track_inventory
 from prepared_bundle_source import bundle_input
@@ -151,6 +151,8 @@ def prepare(game_root, output, report_path, actor_lane=False):
             director.save()
         elif kind in {"Camera", "AudioSource", "AudioListener", "Canvas", "VideoPlayer"}:
             component = obj.read()
+            if live_monitor_canvas(obj, directors):
+                continue
             if live_monitor_camera(obj, component, directors):
                 monitor_cameras += 1
                 continue
@@ -180,7 +182,7 @@ def prepare(game_root, output, report_path, actor_lane=False):
                 name = target_name(director.m_GameObject)
                 actual[name] = (list(actor_assets) if name == "Actor" else track_inventory(director, False))
         elif obj.type.name in {"Camera", "AudioSource", "AudioListener", "Canvas"}:
-            assert bool(obj.read().m_Enabled) == live_monitor_camera(obj, obj.read(), directors)
+            assert bool(obj.read().m_Enabled) == (live_monitor_camera(obj, obj.read(), directors) or live_monitor_canvas(obj, directors))
     assert actual.keys() == directors
     master_tracks = inspect_master(read_master(reloaded), False)
     assert master_tracks.keys() == {"Light", "EquipmentController", "Gobo"}

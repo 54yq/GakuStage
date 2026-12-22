@@ -1244,7 +1244,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     renderVenueMarks(next, standalone && !hifStage, roster, currentCast)
     if (!mounted) {
       autoFilledStage = ''
-    } else if (!standalone && !changing && next.activeStageId && autoFilledStage !== (catalogItem?.ending?.version || next.activeStageId) && roster.length > 0) {
+    } else if (!next.nativeAutoCast && !standalone && !changing && next.activeStageId && autoFilledStage !== (catalogItem?.ending?.version || next.activeStageId) && roster.length > 0) {
       const anySlotReady = cast.some((_, slot) => next.performanceActorSlots?.[slot] ?? (slot < 2 && next.actorPresetReady))
       if (anySlotReady) {
         autoFilledStage = catalogItem?.ending?.version || next.activeStageId
@@ -1494,7 +1494,10 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       sumCam.classList.toggle('on', presetCamera.checked)
     }
 
-    presetStatus.textContent = next.performanceError ||
+    const examNotice = !examTracks ? '' : next.examMusicFailed
+      ? (next.examMusicActive ? '配乐切换失败，已保留上一首。' : '游戏未能载入考试配乐，请检查游戏资源或切换曲目。')
+      : next.examMusicPending ? '正在载入原版考试配乐…' : ''
+    presetStatus.textContent = next.performanceError || examNotice ||
       (noPreset || next.presetActorsActive || next.presetCameraActive ? '' :
         '从当前摄影角色中选人，动作和镜头可分别启用。')
 
@@ -1600,7 +1603,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       stageVolume.value = String(volPct)
       volLabel.textContent = `${volPct}%`
     }
-    volumePanel.title = external ? '' : roar
+    volumePanel.title = examTracks ? examNotice || (next.audioReady ? '原版考试配乐 · 按原曲循环点播放' : '未选择配乐') : external ? '' : roar
       ? next.audioReady ? (next.venueAudio ? '原版音源与舞台效果同步。' : '演出音源与舞台进度同步。')
         : (next.venueAudio ? '正在准备舞台音源。' : '当前舞台没有可播放的配套音源。')
       : '当前舞台未提供由 Stage 控制的歌曲音源'

@@ -68,9 +68,9 @@ struct NativeLiveBinderTest {
         assert(b.Retire(il,nullptr));
         Prepare(b,il);done=true;env=0;
         assert(tick()==-1 && !attached && b.Retire(il,nullptr));
-        Prepare(b,il);done=true;env=0;b.lessonRoom=true;
+        Prepare(b,il);done=true;env=0;b.optionalEnvironment=true;
         assert(tick()==1 && attached==1 && b.Retire(il,nullptr));
-        Prepare(b,il);done=true;env=99;b.lessonRoom=true;
+        Prepare(b,il);done=true;env=99;b.optionalEnvironment=true;
         assert(tick()==-1 && !attached && b.Retire(il,nullptr));
         Prepare(b,il);done=true;env=99;
         assert(tick()==-1 && !attached && b.Retire(il,nullptr));

@@ -59,7 +59,11 @@ def verify(base, game):
             if key == EXAM_STAGE:
                 assert len(p["hifActorMarks"]) == 5
                 assert all(m[0][1][0][-1] == 2 for m in p["hifActorMarks"])
+            canvas, = (o.read() for o in scene.objects if o.type.name == "Canvas" and o.read().m_Enabled)
             cam, = cameras
+            assert canvas.m_Camera.m_FileID == 0 and canvas.m_Camera.m_PathID == cam.path_id
+            assert canvas.m_GameObject.read().m_IsActive
+            assert canvas.m_GameObject.read().m_Component[0].component.read().m_Father.read().m_GameObject.read().m_IsActive
             assert live_monitor_camera(cam, cam.read(), actors)
             player, = players
             clip, = (o for o in UnityPy.load(str(base / (movie + ".bundle"))).objects if o.type.name == "VideoClip")

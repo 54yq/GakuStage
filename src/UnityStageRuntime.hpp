@@ -468,7 +468,7 @@ struct LiveBundleMountRunner {
     bool UsesVenue() const { return independentLive || externalVenue; }
     const char* venueFailure{};
     std::wstring roomName;
-    std::string roomLoadKey;
+    #include "PhotographyRoomLoader.inl"
     enum class SceneAction { RemoveRoom, Load, Reject };
 
     SceneAction NextSceneAction() const {
@@ -860,6 +860,7 @@ struct LiveBundleMountRunner {
             return collision.Ready(il,room,log);
         }
         void ResumeObserver() {
+            runner.roomLoader.Release(il);
             auto& parts=runner.observer.collision.parts;
             // An unload that never started or failed leaves the old room intact.
             if (parts.handle && parts.owner==Owner() && Loaded(parts.original))
@@ -919,7 +920,7 @@ struct LiveBundleMountRunner {
             if (active != background && active != owner) return Fail("当前活动场景不属于摄影会话。");
 
             // The player strips Application.CanStreamedLevelBeLoaded. Verify the
-            // actual streamed scene and reuse its Unity path for additive reload.
+            // actual streamed scene before asking the photography loader to restore it.
             auto* bundle = runner.FindLoadedBundleByName(il, name);
             if (!bundle) return Fail("未找到已加载的摄影背景资源包，无法确认背景可恢复。");
             auto* paths = il.Invoke(il.mGetAllScenePaths, bundle);
@@ -933,8 +934,6 @@ struct LiveBundleMountRunner {
                 restorePath = std::move(path);
             }
             if (restorePath.empty()) return Fail("摄影背景资源包中未找到当前场景的恢复路径。");
-            const auto utf8 = std::filesystem::path(restorePath).u8string();
-            runner.roomLoadKey.assign(utf8.begin(), utf8.end());
             runner.roomName = name;
             // Reject any room containing an actor or a UI root, including inactive objects.
             for (auto* type : {il.FindClass("Campus.Common", "CampusActorController"),
@@ -964,15 +963,30 @@ struct LiveBundleMountRunner {
             return runner.opHandle != nullptr;
         }
         bool Remove(int id) {
+            if(!runner.roomLoader.Capture(il,Owner(),id,runner.roomName))
+                return Fail("原版摄影加载器与当前房间不一致，已保留原背景。");
+            if(log && log->write) {
+                auto msg="[GakuStage] Photography loader captured room="+std::to_string(id);
+                log->write(log->context,GAKU_LOG_INFO,msg.c_str());
+            }
             if (runner.observer.handle && !runner.observer.collision.Visit(il,id,false,log,runner.observer.scene))
                 return Fail("无法保存摄影房间碰撞状态，已保留原摄影背景。");
             void* args[]{&id};
             return Keep(il.Invoke(il.mUnloadSceneAsync, nullptr, args)) || Fail("无法开始卸载摄影背景。");
         }
         bool Reload() {
-            int additive = 1;
-            void* args[]{il.stringNew(runner.roomLoadKey.c_str()), &additive};
-            return args[0] && Keep(il.Invoke(il.mLoadSceneAsync, nullptr, args));
+            return runner.roomLoader.Start(il,runner.venue.owner,runner.venue.room,runner.roomName);
+        }
+        bool RestoredByOwner(int room) {
+            auto& loader=runner.roomLoader;
+            const int actual=loader.Owns(il,runner.venue.owner)?loader.Current(il,il.gcTarget(loader.loaderPin)):0;
+            const bool ok=!loader.failed && actual==room;
+            if(log && log->write && !runner.observer.collision.preparedRoom){
+                auto msg="[GakuStage] Photography loader restore old="+std::to_string(runner.venue.room)+
+                    " unity="+std::to_string(room)+" loader="+std::to_string(actual)+" success="+std::to_string(ok);
+                log->write(log->context,ok?GAKU_LOG_INFO:GAKU_LOG_WARNING,msg.c_str());
+            }
+            return ok;
         }
     };
 
@@ -1901,6 +1915,7 @@ struct LiveBundleMountRunner {
             if (log && log->write) log->write(log->context, level, message);
         };
         DetachForPhotographyExit(il, log);
+        if (roomLoader.Pending(il)) return 2;
         if (opHandle) {
             void* request = il.gcTarget(opHandle);
             if (!il.ReadBool(il.mIsDone, request)) return 2;

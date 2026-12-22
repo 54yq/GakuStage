@@ -3,6 +3,17 @@ import hashlib
 from pathlib import Path
 
 
+def is_legacy_exam_track(name):
+    leaf = str(name).replace(chr(92), '/').rsplit('/', 1)[-1].casefold()
+    return leaf.startswith('sud_bgm_produce_') and leaf.endswith(('.wav', '.loop'))
+
+
+def check_exam_payload(names):
+    for name in names:
+        if is_legacy_exam_track(name):
+            raise ValueError("Unexpected decoded exam soundtrack: " + str(name))
+
+
 def audio_files():
     tools = Path(__file__).resolve().parent
     folder = tools.parent / "data/audio-decoder"

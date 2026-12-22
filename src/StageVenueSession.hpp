@@ -124,7 +124,9 @@ struct StageVenueSession {
         if (!host.OnlyEnvironment(0)) {
             const int restored = host.Room();
             if (!restored || !host.OnlyEnvironment(restored)) { Finish(host); return Result::Done; }
-            if (wasActive && !host.Activate(restored)) {
+            // A Unity scene alone does not prove that the game's loader owns it.
+            if ((phase==Phase::Restoring && !host.RestoredByOwner(restored)) ||
+                (wasActive && !host.Activate(restored))) {
                 host.ResumeObserver();
                 phase = Phase::Broken;
                 return Result::Failed;

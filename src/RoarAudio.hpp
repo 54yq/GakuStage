@@ -21,8 +21,6 @@ class RoarAudio {
     std::vector<uint8_t> pcm;
     WAVEFORMATEX format{};
     uint64_t firstFrame = 0;
-    UINT32 loopStart = 0;
-    bool repeatMusic = true;
     float gain = 1.f;
     bool running = false;
     NativeStageAudioSource native;
@@ -58,8 +56,6 @@ public:
         pcm.swap(other.pcm);
         std::swap(format, other.format);
         std::swap(firstFrame, other.firstFrame);
-        std::swap(loopStart, other.loopStart);
-        std::swap(repeatMusic, other.repeatMusic);
         std::swap(gain, other.gain);
         std::swap(running, other.running);
     }
@@ -73,8 +69,6 @@ public:
         master = nullptr;
         engine.Reset();
         pcm.clear();
-        loopStart = 0;
-        repeatMusic = true;
         format = {};
         gain = 1.f;
         running = false;
@@ -137,38 +131,7 @@ public:
 
     void SetTimelineTime(double seconds) { nativeTime = seconds; }
 
-    bool OpenExam(std::filesystem::path file) {
-        unsigned frame = 0;
-        auto marker = file;
-        if (!(std::ifstream(marker.replace_extension(".loop")) >> frame) || !frame || !Open(file)) return false;
-        loopStart = frame;
-        if (format.nSamplesPerSec == 48000 && frame < pcm.size()/4 && Seek(0)) return true;
-        Reset();
-        return false;
-    }
-
-    bool ExamMusic() const { return loopStart != 0; }
-    double ExamDuration() const {
-        return voice && loopStart && format.nBlockAlign && format.nSamplesPerSec
-            ? double(pcm.size()/format.nBlockAlign)/format.nSamplesPerSec : 0.0;
-    }
-    static uint64_t ExamFrame(uint64_t frame,uint64_t frames,uint64_t loop) {
-        return loop && loop<frames && frame>=frames ? loop+(frame-loop)%(frames-loop) : frame;
-    }
-    double ExamPosition(bool repeat) const {
-        if (!ExamDuration()) return 0;
-        XAUDIO2_VOICE_STATE state{};
-        voice->GetState(&state);
-        // XAudio2 resets SamplesPlayed after XAUDIO2_END_OF_STREAM.
-        if (!repeat && !state.BuffersQueued) return ExamDuration();
-        const uint64_t frames=pcm.size()/format.nBlockAlign;
-        const auto played=firstFrame+state.SamplesPlayed;
-        return double(repeat ? ExamFrame(played,frames,loopStart) :
-            std::min<uint64_t>(played,frames))/format.nSamplesPerSec;
-    }
-
-    bool ExamRepeating() const { return repeatMusic; }
-    bool Seek(double seconds, bool repeat = true) {
+    bool Seek(double seconds) {
         if (!std::isfinite(seconds)) return false;
         if (native.Ready()) {
             nativeTime = seconds;
@@ -177,8 +140,6 @@ public:
         if (!engine) return false;
         const auto frames = pcm.size() / format.nBlockAlign;
         firstFrame = static_cast<uint64_t>(std::clamp(seconds * format.nSamplesPerSec, 0.0, double(frames)));
-        if (loopStart && firstFrame >= frames)
-            firstFrame = loopStart + (static_cast<uint64_t>(seconds*format.nSamplesPerSec)-loopStart) % (frames-loopStart);
         if (voice) voice->DestroyVoice();
         voice = nullptr;
         if (FAILED(engine->CreateSourceVoice(&voice, &format))) return false;
@@ -189,15 +150,6 @@ public:
             buffer.AudioBytes = static_cast<UINT32>(pcm.size());
             buffer.pAudioData = pcm.data();
             buffer.PlayBegin = static_cast<UINT32>(firstFrame);
-            repeatMusic = repeat;
-            if (loopStart && repeatMusic) {
-                // Play the requested remainder once, then repeat the ACB's second block.
-                buffer.Flags = 0;
-                if (FAILED(voice->SubmitSourceBuffer(&buffer))) return false;
-                buffer.PlayBegin = buffer.LoopBegin = loopStart;
-                buffer.PlayLength = buffer.LoopLength = static_cast<UINT32>(frames-loopStart);
-                buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
-            }
             if (FAILED(voice->SubmitSourceBuffer(&buffer))) return false;
         }
         return !running || SUCCEEDED(voice->Start());

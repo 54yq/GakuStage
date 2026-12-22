@@ -108,6 +108,8 @@ def write_checked_zip(partial, files, overrides):
         for name, path in sorted(files.items()):
             z.write(path, name)
     with ZipFile(partial) as z:
+        from stage_audio_payload import check_exam_payload
+        check_exam_payload(z.namelist())
         check_licenses(z)
         assert len(z.namelist()) == len(files) + len(overrides)
         for name, data in overrides.items():

@@ -16,7 +16,8 @@ struct Photo {
         return paused=pauseOK;
     }
     int checks{}, resumes{};
-    bool ready=true;
+    bool ready=true, loaderMatches=true;
+    bool RestoredByOwner(int id) {return loaderMatches && id==room;}
     bool RoomReady(int id) {assert(id==room && paused); ++checks; return ready;}
     void ResumeObserver() { paused=false; ++resumes; }
     bool Safe(int o, int r) { return safe && o==owner && r==room && environment==room; }
@@ -153,6 +154,14 @@ int main(int argc,char** argv){
         assert(h.checks==(changeOwner?1:2));
         for (int i=0;i<3600;++i) assert(s.Restore(h)==Result::Done);
         assert(h.resumes==1 && h.checks==(changeOwner?1:2));
+    }
+    {
+        Photo h; Session s; vacate(s,h);
+        assert(s.Restore(h)==Result::Wait);
+        h.room=h.environment=42;
+        h.loaderMatches=false;
+        assert(s.Restore(h)==Result::Failed);
+        assert(h.restores==1 && h.checks==0 && !h.paused && h.active==1);
     }
     std::puts("StageVenueSession OK");
 }

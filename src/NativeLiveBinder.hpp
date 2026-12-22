@@ -10,6 +10,7 @@ namespace GakuStage {
 // No Unity calls from the UI thread. Scene retirement waits for GetResult.
 class NativeLiveBinder {
     friend struct NativeLiveBinderTest;
+    friend struct ExamPhotoTrial;
     using IL = UnityIl2CppBridge;
     struct Api {
         void* (*fromType)(void*){};
@@ -56,7 +57,7 @@ class NativeLiveBinder {
     void *completed{}, *finish{}, *cancel{}, *dispose{}, *listClear{}, *listAdd{}, *bindActor{};
     ULONGLONG deadline{};
     const char* reason{};
-    bool published{}, lessonRoom{};
+    bool published{}, optionalEnvironment{}, examTimeline{};
     static void Log(GakuLogService* log, GakuLogLevel level, const char* message) {
         if (log && log->write) log->write(log->context,level,message);
     }
@@ -91,7 +92,7 @@ class NativeLiveBinder {
             !il.methodGetParam || !api.Resolve()) return Fail(log,"缺少原生 Live 初始化接口。");
         auto* timeline=Unique(il,timelineType,scene);
         auto* environment=Unique(il,envType,stage);
-        if (!timeline || (!environment && !lessonRoom)) return Fail(log,"无法唯一定位本次 Live 的时间轴和舞台环境。");
+        if (!timeline || (!environment && !optionalEnvironment)) return Fail(log,"无法唯一定位本次 Live 的时间轴和舞台环境。");
         auto* actorLayout=il.Invoke(il.classGetMethod(timelineType,"get_actorLayout",0),timeline);
         auto* virtuals=il.Invoke(il.classGetMethod(timelineType,"get_virtualActors",0),timeline);
         auto* ctor=il.classGetMethod(klass,".ctor",1);
@@ -135,6 +136,18 @@ class NativeLiveBinder {
             (actorLayout && !api.Assign(params,"actorLayout",actorLayout)) ||
             (virtuals && !api.Assign(params,"virtualActors",virtuals)))
             return Fail(log,"无法写入或核对原生 Live 场景引用。");
+        if (examTimeline) {
+            auto* playerType=il.FindClass("UnityEngine.Video","VideoPlayer");
+            auto* getPlayer=il.classGetMethod(timelineType,"get_MonitorVideoPlayer",0);
+            auto* player=getPlayer ? il.Invoke(getPlayer,timeline) : nullptr;
+            auto* getClip=playerType && player && api.objectClass(player)==playerType
+                ? il.classGetMethod(playerType,"get_clip",0) : nullptr;
+            auto* clip=getClip ? il.Invoke(getClip,player) : nullptr;
+            if (clip && !api.Assign(params,"monitorVideoClip",clip))
+                return Fail(log,"原生考试大屏视频参数不匹配。");
+            Log(log,GAKU_LOG_INFO,clip ? "[GakuStage] Exam monitor clip passed to native binder."
+                                      : "[GakuStage] Exam timeline has no resolved monitor clip.");
+        }
         auto* initial=api.field(paramClass,"initialTime");
         if (api.ClassOfField(initial)!=il.FindClass("System","Single")) return Fail(log,"原生 Live 时间参数无效。");
         api.set(params,initial,&seconds);
@@ -197,7 +210,7 @@ class NativeLiveBinder {
             return obj && il.ReadSceneHandle(il.Invoke(il.mComponentGetGo,obj))==expected;
         };
         if (!actors || api.objectClass(actors)!=api.objectClass(il.gcTarget(listPin)) ||
-            !inScene(controller,scene) || (!(lessonRoom && !env) && !inScene(env,stage))) {
+            !inScene(controller,scene) || (!(optionalEnvironment && !env) && !inScene(env,stage))) {
             Fail(log,"Live 初始化完成后场景或角色列表不匹配。");
             return;
         }
@@ -223,10 +236,11 @@ public:
         }
     }
     template<class Attach>
-    int Tick(IL& il,int photo,int environment,int timeline,float seconds,GakuLogService* log,Attach attach,bool lesson = false) {
+    int Tick(IL& il,int photo,int environment,int timeline,float seconds,GakuLogService* log,Attach attach,bool allowMissingEnvironment = false, bool exam = false) {
         if (phase==Phase::Empty) {
             // The lesson scene has no CampusLiveEnvironment or stage equipment.
-            lessonRoom=lesson;
+            optionalEnvironment=allowMissingEnvironment;
+            examTimeline=exam;
             owner=photo; stage=environment; scene=timeline;
             if (!owner || !stage || !scene || owner==stage || stage==scene || scene==owner) {
                 Fail(log,"原生 Live 的场景句柄无效。");

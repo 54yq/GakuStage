@@ -6,7 +6,7 @@ from pathlib import Path
 
 import UnityPy
 
-from prepare_roar_timeline import live_monitor_camera
+from prepare_roar_timeline import live_monitor_camera, live_monitor_canvas
 from audit_native_lives import rows_from_catalog
 from native_stage_import import inspect_master, read_master, select_supported_branches, target_name
 from prepare_hif_stage_effects import bind_exam_directors, MASTER_TRACKS, MICROPHONE, MOTION_LABELS, authored_camera, authored_motion_duration, microphone_clip
@@ -77,6 +77,8 @@ def prepare_effects(raw, actor_lane=False, movie=None):
             director.save()
         elif obj.type.name in {"Camera", "AudioSource", "AudioListener", "Canvas", "VideoPlayer"}:
             component = obj.read()
+            if live_monitor_canvas(obj, directors):
+                continue
             if live_monitor_camera(obj, component, directors):
                 monitor_cameras += 1
                 continue
