@@ -93,6 +93,27 @@ int main() {
     assert(!LiveChildDrifted(74., -1., 67.833333));
     assert(!LiveChildDrifted(74., 73.75, 89.));
     assert(LiveChildDrifted(74., 73.749, 89.));
+    for (double end : {18.383333, 49.616667, 65.55, 82.716667, 145.75, 177.233333}) {
+        RateEngine graph;
+        GakuStage::EngineLiveTransport control;
+        assert(control.Resolve(graph, &graph));
+        control.ResolveRate(graph, &graph);
+        control.holdEnd = end;
+        assert(control.Control(graph, &graph, end, false, false));
+        for (int frame = 1; frame <= 360; ++frame)
+            assert(control.Control(graph, &graph, end + frame / 120., false, false));
+        assert(!control.corrections && !control.trims && graph.speed == 1.);
+        assert(!graph.calls["set_time"] && !graph.calls["Evaluate"]);
+        assert(control.Control(graph, &graph, end - 1., true, true));
+        assert(graph.now == end - 1. && graph.calls["Evaluate"] == 1);
+        assert(control.Control(graph, &graph, end - 1., false, false));
+        assert(control.Control(graph, &graph, end + .5, false, false));
+        assert(control.corrections == 1); // genuinely stuck before end
+        graph.now = end;
+        control.holdEnd = 0.; // non-Hold or unavailable duration
+        assert(control.Control(graph, &graph, end + .6, false, false));
+        assert(control.corrections == 2);
+    }
     GakuStage::LiveMasterDrift drift;
     // all008: master remained ahead after the mixer advanced the visual target.
     assert(!drift.Observe(11.968,12.068001,12.290957,true));

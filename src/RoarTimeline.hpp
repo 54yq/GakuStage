@@ -11,7 +11,8 @@ public:
     static constexpr unsigned goboTrack = 1u << 4;
     static constexpr unsigned nativeLightingTracks = (1u << 0) | equipmentTrack | goboTrack;
     static constexpr unsigned presentationTrack = 1u << 5;
-    static constexpr unsigned monitorTrack = 1u << 6;
+    static constexpr unsigned monitorIndex = 6;
+    static constexpr unsigned monitorTrack = 1u << monitorIndex;
     static constexpr unsigned titanTrack = 1u << 7;
     static constexpr unsigned optionalTracks = presentationTrack | monitorTrack | titanTrack;
     static constexpr unsigned allTracks = (1u << names.size()) - 1u;
@@ -126,7 +127,9 @@ private:
                 return false;
         }
         const auto clock = il.ReadValue<double>(getTime, director, NAN);
-        if (playing && !seeking && std::isfinite(clock) && std::abs(clock - time) <= .25) return true;
+        if (playing && !seeking && std::isfinite(clock) &&
+            (std::abs(clock - time) <= .25 || (time >= last &&
+                LiveAtHeldEnd(time, clock, childTransport[monitorIndex].holdEnd)))) return true;
         return il.InvokeSetter(setTime, director, position) && il.InvokeSetter(evaluate, director, nullptr);
     }
 
@@ -592,6 +595,10 @@ public:
         auto* type = il.FindClass("UnityEngine.Playables", "PlayableDirector");
         if (!type || !il.mObjectGetName) return false;
         auto* getDuration = il.classGetMethod(type, "get_duration", 0);
+        auto* wrapMode = il.classGetMethod(type, "get_extrapolationMode", 0);
+        auto holdsEnd = [&](void* director) {
+            return nativeLive && wrapMode && il.ReadValue<int>(wrapMode, director, -1) == 0;
+        };
         rebuild = il.classGetMethod(type, "RebuildGraph", 0);
         play = il.classGetMethod(type, "Play", 0);
         pause = il.classGetMethod(type, "Pause", 0);
@@ -662,6 +669,7 @@ public:
             }
             availableTracks |= 1u << index;
             childDurations[index] = end;
+            if (!controlled && holdsEnd(director)) childTransport[index].holdEnd = end;
             duration = std::max(duration, end);
         }
         for (auto it = audienceDirectors.begin(); it != audienceDirectors.end();) {
@@ -672,10 +680,15 @@ public:
                 it = audienceDirectors.erase(it);
             } else {
                 audienceManaged.push_back(managed);
+                if (engineLive) {
+                    // Copy the resolved API, never the light director's endpoint.
+                    audienceTransport.push_back(childTransport[0]);
+                    audienceTransport.back().holdEnd = !managed && holdsEnd(director)
+                        ? il.ReadValue<double>(getDuration, director, 0.) : 0.;
+                }
                 ++it;
             }
         }
-        if (engineLive) audienceTransport.assign(audienceDirectors.size(),childTransport[0]);
         if (availableTracks & monitorTrack) BindMonitorVideo(il, type, scene);
         activeTracks = availableTracks;
         if (Seek(il, 0, tracks)) return true;
