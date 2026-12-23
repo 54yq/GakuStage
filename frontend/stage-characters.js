@@ -17,14 +17,22 @@ function readableName(text) {
   return text
 }
 
+export function performerName(label) {
+  const raw = (label ?? '').trim()
+  // Actors appends a signed Unity instance ID. Keep separators inside the model name.
+  const external = /^External_([^/\\\r\n]+)_-?\d+$/.exec(raw)
+  if (external) return external[1].trim()
+  const head = raw.split('|', 1)[0].trim()
+  return characterName(head) || (/\p{Script=Han}/u.test(head) && readableName(head)) || ''
+}
+
 export function performerOptions(performers) {
   const counts = new Map()
   const people = performers.map(({ id, label = '' }) => {
     // GakuActors labels identify the face. The costume can belong to someone else.
-    const [head, ...fields] = (label ?? '').split('|').map(part => part.trim())
+    const [, ...fields] = (label ?? '').split('|').map(part => part.trim())
     const preset = readableName(fields.find(field => field.startsWith('preset:'))?.slice(7).trim())
-    const name = characterName(head) || (/\p{Script=Han}/u.test(head) && readableName(head))
-      || preset || '摄影角色'
+    const name = performerName(label) || preset || '摄影角色'
     counts.set(name, (counts.get(name) || 0) + 1)
     return { id, name, preset }
   })

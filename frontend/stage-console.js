@@ -7,7 +7,7 @@ import { createTrackInspector } from "./track-inspector.js"
 import { I } from './icons.js'
 import { liveArt, toggleLiveArt } from './live-art.js'
 import stageArt from './stage-art.json'
-import { performerOptions, faceName, characterName } from './stage-characters.js'
+import { performerOptions, performerName, faceName, characterName } from './stage-characters.js'
 export { stageCharacters } from './stage-characters.js'
 function placementControl(input, preview){
  const wrap=document.createElement('div')
@@ -1232,10 +1232,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
       rosterKey = key
       roster = performerOptions(performers)
     }
-    const identities = new Set(performers.map(({label}) => {
-      const head = (label || '').split('|')[0].trim()
-      return characterName(head) || (/^[㐀-鿿·]+$/.test(head) ? head : '')
-    }).filter(Boolean))
+    const identities = new Set(performers.map(({label}) => performerName(label)).filter(Boolean))
     for (const pill of characterCounts) updateCount(pill, '已识别角色', identities.size)
     updateCount(propCount, '演出道具', next.actorPropsReady)
     const currentCast = next.presetCast ?? [0, 0]
