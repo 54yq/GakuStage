@@ -83,7 +83,7 @@ public:
         leases.clear();
         for (const auto& [source, copy] : materialCopies) {
             void* args[]{il.gcTarget(copy)};
-            if (args[0]) il.InvokeSetter(destroy, nullptr, args);
+            if (args[0]) il.Invoke(destroy, nullptr, args);
             il.gcFree(copy);
         }
         materialCopies.clear();

@@ -143,7 +143,8 @@ public:
     void ReleaseTransient(UnityIl2CppBridge& il) {
         if (!settlingTarget) return;
         void* args[]{il.gcTarget(settlingTarget)};
-        if (args[0]) il.InvokeSetter(releaseTemporary,nullptr,args);
+        // ReleaseTemporary is static. InvokeSetter rejects null instances.
+        if (args[0]) il.Invoke(releaseTemporary,nullptr,args);
         il.gcFree(settlingTarget);
         settlingTarget=nullptr;
     }
@@ -166,7 +167,7 @@ public:
         if (!temp) return false;
         args[0]=temp;
         settlingTarget=il.gcNew(temp,false);
-        if (!settlingTarget) { il.InvokeSetter(releaseTemporary,nullptr,args); return false; }
+        if (!settlingTarget) { il.Invoke(releaseTemporary,nullptr,args); return false; }
         if ((target && !il.InvokeSetter(setTarget,camera,args)) ||
             (vl && !il.InvokeSetter(setVlTarget,il.gcTarget(outputVlData),args))) {
             SyncTargets(il);
@@ -330,7 +331,7 @@ public:
     }
 
     void Clear(UnityIl2CppBridge& il) {
-        ReleaseTransient(il);
+        if (settlingTarget) SyncTargets(il);
         testOriginalOcclusion.reset();
         auto* gameObject = root ? il.gcTarget(root) : nullptr;
         auto* original = Source(il);
@@ -354,6 +355,9 @@ public:
             void* inactive[]{&off};
             il.InvokeSetter(setActive, gameObject, inactive);
         }
+        // If either camera vanished before SyncTargets, retire the loan
+        // after deactivating the remaining output.
+        ReleaseTransient(il);
         if (auto* originalBrain = sourceBrain ? il.gcTarget(sourceBrain) : nullptr;
             sourceBrainSuspended && Exists(il, originalBrain)) {
             bool on = true;
