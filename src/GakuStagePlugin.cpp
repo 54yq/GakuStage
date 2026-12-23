@@ -4211,7 +4211,8 @@ static void StageTick(void*, float deltaTime) {
             st.motionActorVisibility = st.hideUnboundActors && st.motionOwnsActorPose;
             const auto visibilityStart = TickClock::now();
             st.roarPerformance.TickActorVisibility(st.il2cpp,
-                input.photography && st.hideUnboundActors && !st.motionActorVisibility);
+                input.photography && st.hideUnboundActors && !st.motionActorVisibility,
+                &st.performanceCast);
             visibilityMs = std::chrono::duration<double,std::milli>(TickClock::now()-visibilityStart).count();
             const bool actorLightPoseChanged = st.roarPerformance.SyncActorLightAnchors(
                 st.il2cpp, input.photography && (tracks & 1u));

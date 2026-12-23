@@ -117,13 +117,8 @@ class NativePerformance {
     struct HiddenShadowGroup { int actor; void *handle, *setter; };
     std::vector<HiddenShadowGroup> hiddenShadowGroups;
     size_t hiddenCasterLeaks{};
-    struct SleepingActor { int id; void *root, *get, *set; };
+    using SleepingActor = StagePhotographyPlayback::HiddenClock;
     std::vector<SleepingActor> sleepingActors;
-    bool SleepingRoot(UnityIl2CppBridge& il, int id, void* root) const {
-        return root && std::any_of(sleepingActors.begin(), sleepingActors.end(), [&](const auto& s) {
-            return s.id == id && il.gcTarget(s.root) == root;
-        });
-    }
     std::vector<void*> actorOcclusionOverrides;
     std::array<int, nativeActorSlots> actorOcclusionCast{};
     ULONGLONG nextActorOcclusionScan{};
@@ -4679,32 +4674,45 @@ public:
     size_t SleepingActorCount() const { return sleepingActors.size(); }
     size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }
 
-    void TickActorVisibility(UnityIl2CppBridge& il, bool enabled) {
+    // A requested actor may still be asleep while bound describes the previous cast.
+    // Release its mask before placement and SetCast, without retiring the old cast.
+    bool PrepareActorVisibility(UnityIl2CppBridge& il, const std::array<int,nativeActorSlots>& selected) {
+        if (sleepingActors.empty() && hiddenActorRenderers.empty() && hiddenShadowGroups.empty()) return true;
+        const auto requested = [&](const auto& entry) {
+            return std::find(selected.begin(), selected.end(), entry.id) != selected.end();
+        };
+        if (selected == bound && bindingValid &&
+            std::none_of(sleepingActors.begin(), sleepingActors.end(), requested)) return true;
+        const auto previous = sleepingActors.size();
+        TickActorVisibility(il, true, &selected, true);
+        const bool ready = std::none_of(sleepingActors.begin(), sleepingActors.end(), requested);
+        if (actorReturnLog.write && previous != sleepingActors.size()) {
+            const auto msg = "[GakuStage] pre-bind wake count=" + std::to_string(previous-sleepingActors.size()) +
+                " ready=" + std::to_string(ready);
+            actorReturnLog.write(actorReturnLog.context,GAKU_LOG_INFO,msg.c_str());
+        }
+        return ready;
+    }
+
+    void TickActorVisibility(UnityIl2CppBridge& il, bool enabled,
+                             const std::array<int,nativeActorSlots>* requested = nullptr,
+                             bool restoreOnly = false) {
         const bool hideUnbound = enabled && ActorsActive();
         const auto cast = bindingValid ? bound : std::array<int, nativeActorSlots>{};
         const auto isBound = [&](int actor) {
-            return std::find(cast.begin(), cast.end(), actor) != cast.end();
+            return std::find(cast.begin(), cast.end(), actor) != cast.end() ||
+                (requested && std::find(requested->begin(), requested->end(), actor) != requested->end());
         };
         // Release the previous cast's temporary caster repairs before snapshotting
         // an outgoing actor. Otherwise an authored Off would be saved as On.
         if (hideUnbound && cast != auditCast) casterAudit.Restore(il);
         const auto restore = [&](bool keepUnbound) {
             if (!keepUnbound) hiddenCasterLeaks = 0;
-            // Wake the original instance before restoring renderer and shadow states.
-            std::erase_if(sleepingActors, [&](const SleepingActor& s) {
-                auto* root = il.gcTarget(s.root);
-                auto* go = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
-                if (go && keepUnbound && !isBound(s.id) &&
-                    std::any_of(actors.begin(), actors.end(), [&](const Actor& a) {
-                        return a.id == s.id && a.root && il.gcTarget(a.root) == root;
-                    })) return false;
-                if (go && !il.ReadBool(s.get, go)) {
-                    bool on = true;
-                    void* args[]{&on};
-                    if (!il.InvokeSetter(s.set, go, args) || !il.ReadBool(s.get, go)) return false;
-                }
-                il.gcFree(s.root);
-                return true;
+            std::erase_if(sleepingActors, [&](SleepingActor& s) {
+                if (keepUnbound && !isBound(s.id) && std::any_of(actors.begin(), actors.end(),
+                    [&](const Actor& a) { return a.id==s.id && a.player && il.gcTarget(a.player)==il.gcTarget(s.player); }))
+                    return false;
+                return s.Release(il);
             });
             std::erase_if(hiddenShadowGroups, [&](const HiddenShadowGroup& entry) {
                 auto* group = il.gcTarget(entry.handle);
@@ -4738,6 +4746,10 @@ public:
             });
         };
         restore(hideUnbound);
+        if (restoreOnly) {
+            nextActorVisibilityScan = 0;
+            return;
+        }
         if (!hideUnbound) {
             nextActorVisibilityScan = 0;
             return;
@@ -4823,15 +4835,8 @@ public:
                 il.InvokeSetter(entry.setter, renderer, args);
             }
         }
-        auto* self = il.classGetMethod(object, "get_activeSelf", 0);
-        auto* setActive = il.classGetMethod(object, "SetActive", 1);
-        auto* transform = il.FindClass("UnityEngine", "Transform");
-        auto* parent = transform ? il.classGetMethod(transform, "get_parent", 0) : nullptr;
         for (const auto& actor : actors) {
             if (isBound(actor.id)) continue;
-            auto* actorRoot = actor.root ? il.gcTarget(actor.root) : nullptr;
-            auto* go = actorRoot ? il.Invoke(il.mComponentGetGo, actorRoot) : nullptr;
-            if (go && self && SleepingRoot(il, actor.id, actorRoot) && !il.ReadBool(self, go)) continue;
             if (groupType && groupGet && groupSet && actor.root) {
                 bool inactive = true;
                 void* args[]{groupType, &inactive};
@@ -4872,35 +4877,16 @@ public:
                 } else il.gcFree(handle);
             }
             il.gcFree(pin);
-            if (!go || !self || !setActive || !parent || !actor.controller ||
-                !il.ReadBool(self, go) || !il.ReadBool(active, go) ||
-                !std::any_of(hiddenActorRenderers.begin(), hiddenActorRenderers.end(),
-                    [&](const auto& r) { return r.actor == actor.id; })) continue;
-            // Never deactivate a common ancestor or an unidentified hierarchy.
-            const bool shared = std::any_of(actors.begin(), actors.end(), [&](const Actor& other) {
-                if (other.id == actor.id) return false;
-                auto* node = other.root ? il.gcTarget(other.root) : nullptr;
-                if (!node) return true;
-                for (int depth=0; node && depth<128; ++depth) {
-                    if (node == actorRoot) return true;
-                    node = il.Invoke(parent, node);
-                }
-                return node != nullptr;
-            });
-            if (shared) continue;
-            if (!SleepingRoot(il, actor.id, actorRoot)) {
-                auto* handle = il.gcNew(actorRoot, false);
-                if (!handle) continue;
-                sleepingActors.push_back({actor.id, handle, self, setActive});
-            }
-            il.InvokeSetter(setActive, go, disable);
-            if (il.ReadValue<bool>(self, go, true)) {
-                std::erase_if(sleepingActors, [&](const auto& s) {
-                    if (s.id != actor.id || il.gcTarget(s.root) != actorRoot) return false;
-                    il.gcFree(s.root);
-                    return true;
-                });
-            }
+            if (!actor.player || std::any_of(sleepingActors.begin(), sleepingActors.end(),
+                [&](const auto& s){return s.id==actor.id;}) ||
+                !std::any_of(hiddenActorRenderers.begin(),hiddenActorRenderers.end(),
+                    [&](const auto& r){return r.actor==actor.id;})) continue;
+            auto* player = il.gcTarget(actor.player);
+            if (!player || std::any_of(actors.begin(),actors.end(),[&](const Actor& other){
+                return other.id!=actor.id && other.player && il.gcTarget(other.player)==player;
+            })) continue;
+            SleepingActor clock;
+            if (clock.Capture(il,actor.id,player)) sleepingActors.push_back(clock);
         }
     }
 
@@ -6506,15 +6492,12 @@ public:
         auto* gazeField = photographyGazeClass ? fieldOf(photographyGazeClass, "isEnableLookAt") : nullptr;
         auto* gazeType = gazeField ? fieldType(gazeField) : nullptr;
         photographyGazeEnabledField = gazeType && typeCode(gazeType) == 0x02 && readField && writeField ? gazeField : nullptr;
-        const bool includeSleeping = !sleepingActors.empty();
-        auto* activeInHierarchy = includeSleeping && goClass ? il.classGetMethod(goClass, "get_activeInHierarchy", 0) : nullptr;
         Visit(il, klass, input.ownerScene, [&](void* animation, void* go) {
             void* player = nullptr;
             read(animation, field, &player);
             if (!player || !assignable(playerClass, getClass(player))) return;
             const int id = il.ReadValue<int>(instanceId, animation);
             if (!id || std::any_of(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == id; })) return;
-            const bool inactive = includeSleeping && (!activeInHierarchy || !il.ReadBool(activeInHierarchy, go));
             auto label = Name(il, go);
             void* root = nullptr;
             void* controller = nullptr;
@@ -6530,7 +6513,6 @@ public:
                 if (!current.empty() && (current.find(L"GakuActors[") != std::wstring::npos ||
                     (label.find(L"GakuActors[") == std::wstring::npos && current.starts_with(L"chr_")))) label = current;
             }
-            if (inactive && !SleepingRoot(il, id, root)) return;
             if (auto* handle = il.gcNew(player, false)) {
                 auto* descriptor = controller && getDescriptor ? il.Invoke(getDescriptor, controller) : nullptr;
                 auto* descriptorClass = descriptor ? getClass(descriptor) : nullptr;
@@ -6605,7 +6587,7 @@ public:
                 actors.push_back({id, std::move(label), handle, root ? il.gcNew(root, false) : nullptr, headHandle,
                                   controller ? il.gcNew(controller, false) : nullptr, il.gcNew(animation, false), actorsAdded, eyeBoneMask, eyes, rightHand, leftHand, humanScale, seatPelvis, std::move(character), movementRoot});
             }
-        }, includeSleeping);
+        });
         std::sort(actors.begin(), actors.end(), [](const Actor& a, const Actor& b) { return a.id < b.id; });
     }
 
@@ -6619,7 +6601,7 @@ public:
                         const std::array<int, nativeActorSlots>& selected, const Vec& alignment) {
         if (!VenueMarksReady()) return;
         RefreshActors(il, input);
-        if (!input.photography) return;
+        if (!input.photography || !PrepareActorVisibility(il, selected)) return;
         std::array<PerformerPlacement, nativeActorSlots> marks{};
         ApplyPlacement(il, selected, 0., marks, alignment, false, false);
     }
@@ -6677,13 +6659,17 @@ public:
             ReleaseActorWriters(il);
             return std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; });
         }
+        // Retry a failed clock restore without discarding the user's pending selection.
+        if (!PrepareActorVisibility(il, selected)) return true;
         if (engineLive) {
             // Submit volume inputs to the bound cast. Never run the manual
             // graph, clock, placement or bone simulation paths below.
             drivingPlayers = false;
-            if (ConfigureActors(il, selected) &&
-                ControlEngineCast(il, {seconds, settings, alignment, stagePupils, freezeHead}, paused, discontinuity))
+            const bool configured = ConfigureActors(il, selected);
+            if (configured && ControlEngineCast(il, {seconds, settings, alignment, stagePupils, freezeHead}, paused, discontinuity))
                 return true;
+            if (actorReturnLog.write) actorReturnLog.write(actorReturnLog.context,GAKU_LOG_WARNING,
+                configured ? "[GakuStage] ControlEngineCast failed" : "[GakuStage] ConfigureActors failed");
             ConfigureActors(il, {});
             return false;
         }

@@ -4,11 +4,37 @@
 namespace GakuStage {
 struct HiddenActorShadowTest {
     struct Renderer { int mode; bool enabled{true}, forced{}, active{true}; };
-    struct Array { uintptr_t padding[4]{}; void* items[4]{}; uintptr_t count{}; Array* groups{}; bool self{true}; Array* parent{}; };
-    inline static void *rootA{}, *rootB{}; inline static bool useForce = true;
+    struct Array { uintptr_t padding[4]{}; void* items[4]{}; uintptr_t count{}; Array* groups{}; };
+    inline static bool useForce = true;
     inline static int handles = 0;
     static void* Name(const char* n) { return const_cast<char*>(n); }
     static void Run() {
+        StagePhotographyPlayback::HiddenClock clock;
+        struct MockGraph {
+            decltype(clock.identity) identity{};
+            int mode=1;
+            bool playing=true, fail=false;
+            int UpdateMode() const {return mode;}
+            bool Playing() const {return playing;}
+            bool SetMode(int value) {if(fail)return false; mode=value; return true;}
+        } graph;
+        assert(!clock.Hold(graph,3));
+        graph.identity.handle=&graph;
+        graph.playing=false;
+        assert(!clock.Hold(graph,3));
+        graph.playing=true;
+        assert(clock.Hold(graph,3) && graph.mode==3 && graph.playing);
+        graph.fail=true;
+        assert(!clock.Restore(graph));
+        graph.fail=false;
+        assert(clock.Restore(graph) && graph.mode==1 && graph.playing);
+        assert(clock.Hold(graph,3));
+        graph.mode=2;
+        assert(clock.Restore(graph) && graph.mode==2);
+        assert(clock.Hold(graph,3));
+        ++graph.identity.version;
+        assert(clock.Restore(graph) && graph.mode==3);
+        assert(!clock.Hold(graph,3));
         UnityIl2CppBridge il;
         il.cRenderer = Name("Renderer");
         il.domainGet=[](){return Name("domain");};
@@ -34,12 +60,10 @@ struct HiddenActorShadowTest {
             if(n=="GetComponentsInChildren" && std::string_view(static_cast<char*>(args[0]))=="VLActorShadowGroup")
                 return static_cast<Array*>(p)->groups;
             if(n=="GetComponentsInChildren" || n=="go") return p;
-            if(n=="get_parent") return static_cast<Array*>(p)->parent;
-            if(n=="get_activeSelf") return &static_cast<Array*>(p)->self;
-            if(n=="SetActive") {static_cast<Array*>(p)->self=*static_cast<bool*>(args[0]); return nullptr;}
+            assert(n!="SetActive");
             auto& r=*static_cast<Renderer*>(p);
             if(n=="enabled" || n=="get_enabled") return &r.enabled;
-            if(n=="get_activeInHierarchy") return (p==rootA || p==rootB) ? &static_cast<Array*>(p)->self : &r.active;
+            if(n=="get_activeInHierarchy") return &r.active;
             if(n=="get_forceRenderingOff") return &r.forced;
             if(n=="get_shadowCastingMode") return &r.mode;
             if(n=="set_shadowCastingMode") r.mode=*static_cast<int*>(args[0]);
@@ -55,7 +79,7 @@ struct HiddenActorShadowTest {
             Array first{{},{&a},1}, spare{{},{&b[0],&b[1],&b[2],&b[3]},4};
             Renderer group{0}, disabled{0,false}, mainGroup{0};
             Array extra{{},{&group,&disabled},2}, main{{},{&mainGroup},1};
-            rootA=&first; rootB=&spare; spare.groups=&extra; first.groups=&main;
+            spare.groups=&extra; first.groups=&main;
             perf.actors={{-7,L"",nullptr,&first},{9,L"",nullptr,&spare}};
             perf.actors[0].controller=&first;
             perf.actors[1].controller=&spare;
@@ -66,8 +90,6 @@ struct HiddenActorShadowTest {
             assert(a.mode==1);
             perf.TickActorVisibility(il,true);
             assert(a.mode==1 && !a.forced && a.enabled);
-            assert(first.self && !spare.self && perf.SleepingActorCount()==1);
-            assert(perf.SleepingRoot(il,9,&spare) && !perf.SleepingRoot(il,9,&first));
             for(auto& r:b) assert(!r.mode && !r.enabled && r.forced==force);
             assert(!perf.HiddenActorAO(il,&first) && perf.HiddenActorAO(il,&spare));
             assert(!perf.HiddenActorAO(il,&group) && !perf.HiddenActorAO(il,nullptr));
@@ -78,26 +100,21 @@ struct HiddenActorShadowTest {
             perf.nextActorVisibilityScan=0;
             perf.TickActorVisibility(il,true);
             assert(!b[1].mode && !b[1].enabled && !group.enabled && perf.HiddenActorRendererCount()==4);
+            auto next=perf.bound;
+            next[0]=9;
+            assert(perf.PrepareActorVisibility(il,next));
+            assert(group.enabled && !perf.HiddenActorAO(il,&spare) && b[1].enabled && !b[1].forced);
+            perf.TickActorVisibility(il,true,&next);
+            assert(perf.bound[0]==-7 && b[1].enabled);
             perf.bound[0]=9;
             perf.TickActorVisibility(il,true);
-            assert(!first.self && spare.self);
             for(int i=0;i<4;++i) assert(b[i].mode==(i+1)%4 && b[i].enabled && !b[i].forced);
             assert(perf.HiddenActorAO(il,&first) && !perf.HiddenActorAO(il,&spare));
             assert(!a.mode && !mainGroup.enabled && group.enabled && !disabled.enabled);
             perf.TickActorVisibility(il,false);
             assert(!perf.HiddenActorAO(il,&first) && !perf.HiddenActorAO(il,&spare));
             assert(!a.mode && !a.forced && a.enabled && !handles && mainGroup.enabled);
-            assert(first.self && spare.self && !perf.SleepingActorCount());
             perf.bound[0]=-7;
-            spare.self=false;
-            perf.TickActorVisibility(il,true);
-            perf.TickActorVisibility(il,false);
-            assert(!spare.self && !handles);
-            spare.self=true; first.parent=&spare;
-            perf.TickActorVisibility(il,true);
-            assert(spare.self && !perf.SleepingActorCount());
-            perf.TickActorVisibility(il,false);
-            first.parent=nullptr;
             perf.TickActorVisibility(il,true);
             perf.bindingValid=false;
             perf.TickActorVisibility(il,true);

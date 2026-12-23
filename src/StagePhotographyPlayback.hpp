@@ -241,6 +241,11 @@ class StagePhotographyPlayback {
             return identity.handle && evaluate && il.InvokeSetter(evaluate, Raw(), args);
         }
 
+        bool SetMode(int mode) const {
+            void* args[]{&mode};
+            return Raw() && il.InvokeSetter(il.classGetMethod(klass,"SetTimeUpdateMode",1),Raw(),args)
+                && UpdateMode()==mode;
+        }
         bool Resume(int updateMode) const {
             auto* raw = Raw();
             if (!identity.handle || !raw) return false;
@@ -354,6 +359,45 @@ class StagePhotographyPlayback {
     }
 
 public:
+    // Never disable CampusActorController: OnDisable may dispose the photography graph.
+    // Only take ownership of a running automatic clock, not a stopped/manual player.
+    struct HiddenClock {
+        int id{};
+        void* player{};
+        GraphIdentity identity{};
+        int original{-1}, manual{-1};
+
+        template<class G> bool Hold(G& graph, int mode) {
+            const int current=graph.UpdateMode();
+            if (!graph.identity.handle || mode<0 || current<0 || current==mode || !graph.Playing()) return false;
+            identity=graph.identity;
+            original=current;
+            manual=mode;
+            return graph.SetMode(mode);
+        }
+        template<class G> bool Restore(G& graph) const {
+            if (identity!=graph.identity) return true; // never write to a replacement graph
+            const int current=graph.UpdateMode();
+            return current>=0 && (current!=manual || graph.SetMode(original));
+        }
+        bool Capture(UnityIl2CppBridge& il, int actor, void* source) {
+            if (!source) return false;
+            Graph graph(il,source);
+            if (!graph.identity.handle || !(player=il.gcNew(source,false))) return false;
+            id=actor;
+            if (Hold(graph, StageActorRuntime::ManualMode(il))) return true;
+            il.gcFree(player);
+            player=nullptr;
+            return false;
+        }
+        bool Release(UnityIl2CppBridge& il) {
+            Graph graph(il,il.gcTarget(player));
+            if (!Restore(graph)) return false;
+            il.gcFree(player);
+            player=nullptr;
+            return true;
+        }
+    };
     static bool IsPlaying(UnityIl2CppBridge& il, void* player) {
         return Graph(il, player).Playing();
     }
