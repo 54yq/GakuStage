@@ -1,4 +1,5 @@
 #include "../src/LocalifyLyrics.hpp"
+#include "../src/SubtitleDisplay.hpp"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -22,8 +23,17 @@ int main(int argc, char** argv) {
         for (const auto& [id, entry] : cues.objectMembers) {
             auto dict = c.Select(entry.arrayItems.at(0).stringValue);
             size_t row = 0;
-            for (auto& line : entry.arrayItems.at(1).arrayItems)
-                std::cout << id << '\t' << row++ << '\t' << dict[Trim(line.stringValue)] << '\n';
+            for (auto& line : entry.arrayItems.at(1).arrayItems) {
+                auto& translated = dict[Trim(line.stringValue)];
+                for (const auto& raw : {line.stringValue, translated}) {
+                    auto text = GakuStage::SubtitleDisplayText(raw);
+                    assert(text.find_first_of("\r\n") == std::string::npos);
+                    assert(text.find("<br>") == std::string::npos);
+                    assert(text.find("<size=") == std::string::npos);
+                    assert(text.find("</size>") == std::string::npos);
+                }
+                std::cout << id << '\t' << row++ << '\t' << translated << '\n';
+            }
         }
         return 0;
     }

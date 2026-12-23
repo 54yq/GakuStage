@@ -80,7 +80,11 @@ class MovieOverlayRenderer {
         if(s.characterSpacing)layout.as<IDWriteTextLayout1>()->SetCharacterSpacing(0,s.characterSpacing*s.size/100.f,0,{0,line.size()});
         if(s.lineSpacing)layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
             std::max(1.f,s.size*(1.2f+s.lineSpacing/100.f)),s.size);
-        // Measure after shaping, alignment and wrapping. Font ascenders and extra leading
+        winrt::check_hresult(layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
+        DWRITE_TEXT_METRICS metrics{};
+        winrt::check_hresult(layout->GetMetrics(&metrics));
+        const float fit=metrics.width>width ? width/metrics.width : 1.f;
+        // Measure after shaping and alignment. Font ascenders and extra leading
         // can otherwise push the original line down into the translated line.
         DWRITE_OVERHANG_METRICS ink{};
         winrt::check_hresult(layout->GetOverhangMetrics(&ink));
@@ -88,7 +92,11 @@ class MovieOverlayRenderer {
         const float anchorY=size.height/scale*(1-box.anchorY);
         const float inkTop=-ink.top,inkBottom=height+ink.bottom;
         const float y=anchorY-(s.topAligned ? height*.5f+inkTop : (inkTop+inkBottom)*.5f);
-        target->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale));
+        // Scale around the alignment anchor so short cues and custom positions stay put.
+        const float pivotX=x+((s.alignment&1)?0.f:(s.alignment&4)?width:width*.5f);
+        const float pivotY=s.topAligned ? anchorY-height*.5f : anchorY;
+        target->SetTransform(D2D1::Matrix3x2F::Scale(fit,fit,{pivotX,pivotY}) *
+                             D2D1::Matrix3x2F::Scale(scale,scale));
         Ptr<ID2D1SolidColorBrush> brush;
         winrt::check_hresult(target->CreateSolidColorBrush(D2D1::ColorF(0u),brush.put()));
         auto paint=[&](float dx,float dy){

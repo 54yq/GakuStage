@@ -12,6 +12,7 @@ class StageSubtitleOverlay {
     void *setMaterialDirty{}, *setVerticesDirty{};
     void *setCharacterSpacing{}, *setLineSpacing{};
     void *setFontSize{}, *setAlignment{}, *setColor{}, *setOutline{}, *setOutlineWidth{}, *setFontStyle{};
+    void *setWrapping{}, *setAutoSize{}, *setMinSize{}, *setMaxSize{};
 
     void ApplyStyle(UnityIl2CppBridge& il, void* label, const SubtitleLineStyle& style) {
         auto* rect = il.gcTarget(labelRect);
@@ -28,6 +29,13 @@ class StageSubtitleOverlay {
         set(setSize, rect, size);
         set(setPosition, rect, zero);
         set(setFontSize, label, style.size);
+        // Let TMP measure with the active font, fallback glyphs and character spacing.
+        if (setAutoSize && setMinSize && setMaxSize && setWrapping) {
+            set(setWrapping, label, false);
+            set(setMinSize, label, 1.f);
+            set(setMaxSize, label, style.size);
+            set(setAutoSize, label, true);
+        }
         set(setCharacterSpacing, label, style.characterSpacing);
         set(setLineSpacing, label, style.lineSpacing);
         set(setAlignment, label, style.alignment);
@@ -155,6 +163,10 @@ class StageSubtitleOverlay {
         setPosition = il.classGetMethod(rectangle, "set_anchoredPosition", 1);
         auto* setFont = il.classGetMethod(textClass, "set_font", 1);
         setFontSize = il.classGetMethod(textClass, "set_fontSize", 1);
+        setWrapping = il.classGetMethod(textClass, "set_enableWordWrapping", 1);
+        setAutoSize = il.classGetMethod(textClass, "set_enableAutoSizing", 1);
+        setMinSize = il.classGetMethod(textClass, "set_fontSizeMin", 1);
+        setMaxSize = il.classGetMethod(textClass, "set_fontSizeMax", 1);
         setCharacterSpacing = il.classGetMethod(textClass, "set_characterSpacing", 1);
         setLineSpacing = il.classGetMethod(textClass, "set_lineSpacing", 1);
         setAlignment = il.classGetMethod(textClass, "set_alignment", 1);

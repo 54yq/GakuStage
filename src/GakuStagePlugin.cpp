@@ -21,6 +21,7 @@
 #include "StageGpuRetirement.hpp"
 #include "StagePaths.hpp"
 #include "LocalifyLyrics.hpp"
+#include "SubtitleDisplay.hpp"
 #include "StageFrameCap.hpp"
 #include "StageAntialiasing.hpp"
 #include "ExternalPackages.hpp"
@@ -491,12 +492,6 @@ static std::string SubtitleTranslation(const StageRuntimeState& st, const std::s
         return it->second;
     const auto translated = st.subtitleTranslations.find(key);
     return translated != st.subtitleTranslations.end() ? translated->second : std::string{};
-}
-
-static std::string SubtitleLineBreaks(std::string text) {
-    for (size_t pos = 0; (pos = text.find("<br>", pos)) != std::string::npos; ++pos)
-        text.replace(pos, 4, "\n");
-    return text;
 }
 
 // Keep startup non-blocking. The isolated helper owns the consent dialog.
@@ -3205,8 +3200,8 @@ static void StageTick(void*, float deltaTime) {
         if(settings.bars)layer.aspect=st.roarPerformance.PresetNativeWideAspect();
         if(settings.lyrics){
             const auto original=SubtitleAt(st,true);
-            layer.original=SubtitleLineBreaks(original);
-            if(st.subtitleChineseEnabled)layer.chinese=SubtitleLineBreaks(SubtitleTranslation(st,original));
+            layer.original=SubtitleDisplayText(original);
+            if(st.subtitleChineseEnabled)layer.chinese=SubtitleDisplayText(SubtitleTranslation(st,original));
             layer.jp=st.subtitleOriginalStyle;
             layer.zh=st.subtitleChineseStyle;
             layer.font=std::filesystem::path(st.assetsDir)/L"gkamsZHFontMIX.otf";
@@ -4398,7 +4393,7 @@ static void StageTick(void*, float deltaTime) {
             const auto original = overlay ? SubtitleAt(st) : std::string{};
             const auto chinese = overlay && st.subtitleChineseEnabled ? SubtitleTranslation(st, original) : std::string{};
             st.roarPerformance.TickSubtitleOverlay(st.il2cpp, input.ownerScene, overlay,
-                SubtitleLineBreaks(original), SubtitleLineBreaks(chinese),
+                SubtitleDisplayText(original), SubtitleDisplayText(chinese),
                 st.subtitleOriginalStyle, st.subtitleChineseStyle,
                 std::filesystem::path(st.assetsDir) / L"gkamsZHFontMIX.otf");
             st.roarPerformance.TickStageShadows(st.il2cpp, input.photography && !st.preservePhotography);
