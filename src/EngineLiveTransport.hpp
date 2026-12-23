@@ -10,6 +10,15 @@ inline double CatchUpLiveVisual(double predicted,double audio,double duration) {
     return std::isfinite(audio) && audio<=duration && audio-predicted>.040 ? audio : predicted;
 }
 
+// A controlled director can hold its last sample while its parent keeps
+// playing. Only accept the held endpoint, not an arbitrary stalled child.
+inline bool LiveChildDrifted(double target, double child, double duration) {
+    if (!std::isfinite(child) || child < 0.) return false;
+    if (std::abs(child - target) <= .25) return false;
+    return !(std::isfinite(duration) && duration > 0. && target >= duration &&
+             std::abs(child - duration) <= .001);
+}
+
 // Tick can precede Unity animation. Accept either edge of the current
 // frame and require two consecutive outliers on the same side.
 struct LiveMasterDrift {

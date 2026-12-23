@@ -74,6 +74,25 @@ int main() {
     for(double sample:{0.,9.,10.025,151.,double(NAN)})
         assert(CatchUpLiveVisual(10.,sample,150.)==10.);
     puts("Native audio: both free camera stalls caught, jitter and stale samples ignored");
+    using GakuStage::LiveChildDrifted;
+    for (int hz : {30, 60, 120}) {
+        for (double end : {67.833333333, 12.5, 81.}) {
+            for (int n = -hz; n < 8 * hz; ++n) {
+                const double target = end + double(n) / hz;
+                assert(!LiveChildDrifted(target, target < end ? target : end, end));
+                assert(!LiveChildDrifted(target, target, 100.));
+            }
+        }
+    }
+    assert(!LiveChildDrifted(73.949669, 67.833333, 67.833333333));
+    assert(LiveChildDrifted(73.95, 67.833333, 89.466667)); // real stall
+    assert(LiveChildDrifted(73.95, 67.8, 67.833333));      // stopped early
+    assert(LiveChildDrifted(65., 67.833333, 67.833333));   // backward seek
+    assert(LiveChildDrifted(74., 67.833333, 0.));
+    assert(LiveChildDrifted(74., 67.833333, NAN));
+    assert(!LiveChildDrifted(74., -1., 67.833333));
+    assert(!LiveChildDrifted(74., 73.75, 89.));
+    assert(LiveChildDrifted(74., 73.749, 89.));
     GakuStage::LiveMasterDrift drift;
     // all008: master remained ahead after the mixer advanced the visual target.
     assert(!drift.Observe(11.968,12.068001,12.290957,true));

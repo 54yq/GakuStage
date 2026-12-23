@@ -17,6 +17,7 @@ public:
     static constexpr unsigned allTracks = (1u << names.size()) - 1u;
 private:
     std::array<void*, names.size()> handles{};
+    std::array<double, names.size()> childDurations{};
     std::vector<void*> audienceDirectors;
     bool engineLive{};
     unsigned masterAudience{};
@@ -283,7 +284,7 @@ private:
             for (size_t i : {0u, 1u, 4u}) {
                 if (drifted || !(selected & (1u << i))) continue;
                 const auto childTime = LightingDirectorTime(il, i);
-                drifted = childTime >= 0. && std::abs(childTime - time) > .25;
+                drifted = LiveChildDrifted(time, childTime, childDurations[i]);
             }
             // The unscaled master can keep a sub-250ms offset after audio catch-up.
             if (masterDrift.Observe(last, time, graphTime, engineLive && !seeking && !drifted &&
@@ -359,6 +360,7 @@ public:
         audienceTransport.clear();
         audienceSampled = audienceFailed = 0;
         duration = 0;
+        childDurations = {};
         activeTracks = availableTracks = failedTracks = 0;
         last = -1;
     }
@@ -659,6 +661,7 @@ public:
                 continue;
             }
             availableTracks |= 1u << index;
+            childDurations[index] = end;
             duration = std::max(duration, end);
         }
         for (auto it = audienceDirectors.begin(); it != audienceDirectors.end();) {
