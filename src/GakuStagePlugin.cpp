@@ -19,6 +19,7 @@
 #include "NativeExamContract.hpp"
 #include "StageGpuRetirement.hpp"
 #include "StagePaths.hpp"
+#include "LocalifyLyrics.hpp"
 #include "StageFrameCap.hpp"
 #include "StageAntialiasing.hpp"
 #include "ExternalPackages.hpp"
@@ -159,7 +160,9 @@ struct StageRuntimeState {
     bool keepSubtitleOverlay = false;
     bool subtitleChineseEnabled = true;
     SubtitleLineStyle subtitleOriginalStyle, subtitleChineseStyle;
-    std::unordered_map<std::string, std::string> subtitleTranslations;
+    LocalifyLyrics::Dictionary subtitleTranslations;
+    LocalifyLyrics::Catalog localifyLyrics;
+    LocalifyLyrics::Dictionary activeLyrics;
     std::string subtitleStyleJson = "{}";
     GakuMotion::jsonlite::Value performanceProfile;
     std::string performanceAudio;
@@ -482,7 +485,10 @@ static std::string SubtitleTranslation(const StageRuntimeState& st, const std::s
     const auto begin = original.find_first_not_of(" \t\r\n");
     if (begin == std::string::npos) return {};
     const auto end = original.find_last_not_of(" \t\r\n");
-    const auto translated = st.subtitleTranslations.find(original.substr(begin, end - begin + 1));
+    const auto key = original.substr(begin, end - begin + 1);
+    if (auto it = st.activeLyrics.find(LocalifyLyrics::Trim(key)); it != st.activeLyrics.end() && !it->second.empty())
+        return it->second;
+    const auto translated = st.subtitleTranslations.find(key);
     return translated != st.subtitleTranslations.end() ? translated->second : std::string{};
 }
 
@@ -915,6 +921,11 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     st.performanceDuration = performanceDuration;
     st.performanceAudio = std::move(audio);
     st.performanceProfile = std::move(performanceProfile);
+    st.activeLyrics.clear();
+    if (!externalProfile && st.performanceProfile.Find("subtitleCues")) {
+        st.localifyLyrics.Load(std::filesystem::path(st.pluginsDir).parent_path() / L"PluginData/gakumas.localify");
+        st.activeLyrics = st.localifyLyrics.Select(st.performanceProfile.StringPath("timeline", ""));
+    }
     st.performanceAudioVersion = variant;
     st.automaticVocal = variant.empty();
     st.hifActor = {};
@@ -2335,6 +2346,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"subtitlesEnabled":)" + (st.subtitlesEnabled ? "true" : "false") +
             R"(,"subtitleOverlayEnabled":)" + (st.subtitleOverlayEnabled ? "true" : "false") +
             R"(,"currentSubtitle":)" + ExternalPackages::JsonString(currentSubtitle) +
+            R"(,"currentSubtitleZh":)" + ExternalPackages::JsonString(SubtitleTranslation(st, currentSubtitle)) +
             R"(,"backgroundPlaneDistance":)" + std::to_string(st.roarPerformance.BackgroundPlaneDistance()) +
             R"(,"nativeSceneSkyStatus":)" + ExternalPackages::JsonString(st.stageSky.SkyStatus()) +
             R"(,"nativeSceneSkySource":)" + ExternalPackages::JsonString(st.stageSky.SkySource()) +

@@ -25,3 +25,7 @@ Python、压缩库、FFmpeg 和 vgmstream 按实际随包版本使用各工具�
 ## 2026-12-21 · 2.0.9 考试音源与首次绑定
 
 本地准备脚本 tools/prepare_exam_music.py 调用 [vgmstream 团队的 CLI](https://github.com/vgmstream/vgmstream/releases/tag/r2117) r2117，读取本机 AWB 流。使用原工具，未修改或复制其源码。CLI 与本地解码音频均不随本次代码分发。原版权与许可见工具目录 COPYING。
+
+## 可选的本地歌词数据
+
+chinosk6 与 GakumasTranslationData 贡献者，https://github.com/chinosk6/GakumasTranslationData/releases/tag/v2.3.78 。以 GakumasTranslationData.zip 中 local-files/genericTrans/genericTrans/lyrics/srt_*.json 验证兼容性。src/LocalifyLyrics.hpp 独立实现格式读取，通过本机 Localify 的 resource-index.json 选择用户已安装的资源。未引入仓库代码，未取得新增歌词包的再分发授权，下载包与对比明细不随 Stage 发布。

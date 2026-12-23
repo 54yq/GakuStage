@@ -69,7 +69,7 @@ function formatTime(value, seconds) {
 }
 
 function plainLyric(text) {
-  return text.replace(/<\/?size(?:=[^>]*)?>/gi, '').trim()
+  return text.replace(/<br>/gi, ' ').replace(/<\/?size(?:=[^>]*)?>/gi, '').trim()
 }
 
 export function vocalCoverCharacter(version, singer) {
@@ -1589,7 +1589,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (lyrics && lyricsJp && lyricsZh) {
       const rawJp = (next.currentSubtitle || '').trim()
       const jp = plainLyric(rawJp)
-      const zh = rawJp ? plainLyric(lyricsDict[rawJp] || lyricsDict[jp] || '') : ''
+      const zh = rawJp ? plainLyric(next.currentSubtitleZh || lyricsDict[rawJp] || lyricsDict[jp] || '') : ''
       updateLyrics(jp, zh, mounted && next.subtitlesReady && next.subtitlesEnabled, sameStage)
     }
 
