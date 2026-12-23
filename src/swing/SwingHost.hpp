@@ -176,7 +176,7 @@ struct Session {
             req.targetHz=p.mode==1?p.hz:60;
             if(p.interpolate)req.policyFlags|=GAKU_SWING_POLICY_FLAG_INTERPOLATE;
             if(p.warm)req.policyFlags|=GAKU_SWING_POLICY_FLAG_WARM_ON_SEEK;
-            req.warmSteps=3;
+            req.warmSteps=p.mode==2?0:3;
             req.seekGeneration=p.seek;
             req.slots=slots;
             req.slotCount=count;
@@ -218,6 +218,14 @@ struct Session {
         if(provider){
             if(solver||legacy||!classic.targets.empty()){Close();localify=dll!=nullptr;}
             if(!(snap.providerCapabilityMask&GAKU_SWING_POLICY_CAP_SLOT_SCOPING))return Fail();
+            // Policy v1 cannot express a ceiling. Never substitute fixed catch-up.
+            if(p.mode==3){
+                auto native=p;
+                native.mode=2;native.warm=native.interpolate=0;
+                const bool ok=Public(native,stats);
+                mismatch=true;
+                return ok;
+            }
             return Public(p,stats);
         }
         if(lease){Close();localify=dll!=nullptr;}
@@ -228,7 +236,14 @@ struct Session {
             if(fn){
                 legacy=fn;
                 route="legacy";
-                if(!legacy(&p,&stats))return Fail();
+                if(!legacy(&p,&stats)){
+                    if(p.mode!=3)return Fail();
+                    auto native=p;
+                    native.mode=2;native.warm=native.interpolate=0;
+                    if(!legacy(&native,&stats))return Fail();
+                    mismatch=true;
+                    return true;
+                }
                 mismatch=!stats.available||(p.mode!=2&&p.interpolate&&!stats.smooth);
                 return true;
             }

@@ -78,7 +78,16 @@ for(const width of [880,385,320]){
  await toggle('wind',2)
  await page.locator('#swing-percent').press('Home')
  await toggle('wind',0)
- await toggle('physics',0)
+ await toggle('physics',3)
+ assert(await page.locator('#swing-warm').isDisabled())
+ assert(await page.locator('#swing-interpolate').isEnabled())
+ assert.equal(await page.locator('#swing-target').textContent(),'≤60 Hz')
+ await toggle('physics',2)
+ assert(await page.locator('#swing-fixed').isHidden())
+ for(const id of ['warm','interpolate']){
+  assert(await page.locator('#swing-'+id).isDisabled())
+  assert(!await page.locator('#swing-'+id).isChecked())
+ }
  const tray=await page.locator('#cap-tray').boundingBox()
  assert(tray.x>=0 && tray.x+tray.width<=width && tray.y>=0,JSON.stringify(tray))
  await page.keyboard.press('Escape')

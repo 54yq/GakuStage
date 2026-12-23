@@ -32,16 +32,18 @@ struct SwingConfigMonitor {
 };
 inline SwingConfigMonitor swingConfig;
 struct StagePhysics {
-    int mode{},hz=60,wind{},percent=100;
+    int mode=2,hz=60,wind{},percent=100;
     bool interpolate=true,warm=true;
     bool Read(const GakuMotion::jsonlite::Value& v){
         mode=v.IntPath("physics",mode);
+        // The old default (0) was fixed 60 Hz. Only explicit fixed mode opts in.
+        if(mode==0)mode=2;
         hz=v.IntPath("hz",hz);
         wind=v.IntPath("wind",wind);
         percent=v.IntPath("percent",percent);
         interpolate=v.BoolPath("interpolate",interpolate);
         warm=v.BoolPath("warm",warm);
-        return mode>=0&&mode<=2&&hz>=15&&hz<=240&&wind>=0&&wind<=2&&percent>=0&&percent<=200;
+        return mode>=1&&mode<=3&&hz>=15&&hz<=240&&wind>=0&&wind<=2&&percent>=0&&percent<=200;
     }
     std::string Fields()const{
         return R"(,"physics":)"+std::to_string(mode)+R"(,"hz":)"+std::to_string(hz)+

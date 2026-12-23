@@ -162,7 +162,7 @@ public:
     }
     template<class IL> int Tick(IL& il,bool mounted,uint64_t now,bool unavailable=false,bool offline=false){
         if(!offline)capture.Restore();
-        fallback=mounted&&unavailable&&physics.mode!=2&&(selected==0||rates[selected]>60);
+        fallback=mounted&&unavailable&&physics.mode==1&&(selected==0||rates[selected]>60);
         const int mode=mounted?(offline?7:fallback?1:selected):0;
         if(mode!=applied || now>=nextCheck){
             nextCheck=now+500;

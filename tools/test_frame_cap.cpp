@@ -102,6 +102,23 @@ int main(int argc,char** argv){
     assert(probe.rate==144 && probe.vs==1);
  }
  c.Load(dir);
+ assert(c.physics.mode==2&&c.physics.Gain()==1.f);
+ {
+    auto cfg=GakuStage::StageConfigDirectory(dir)/"FrameRate.json";
+    std::filesystem::create_directories(cfg.parent_path());
+    std::ofstream(cfg)<<R"({"mode":"144","physics":0,"wind":2,"percent":85,"hz":90})";
+    d.Load(dir);
+    assert(d.physics.mode==2&&d.physics.percent==85&&d.physics.hz==90);
+    Mock screen;
+    d.Tick(screen,true,1,true);
+    assert(screen.rate==144);
+    GakuMotion::jsonlite::Value ceiling;std::string err;
+    assert(GakuMotion::jsonlite::ParseText(R"({"physics":3})",ceiling,err));
+    assert(!d.Save("120",&ceiling));d.Load(dir);
+    d.Tick(screen,true,2,true);
+    assert(screen.rate==120&&d.physics.mode==3&&d.physics.percent==85);
+    d.Tick(screen,false,3);assert(screen.rate==144);
+ }
  c.Tick(m,false,1); assert(m.rate==144 && m.vs==1);
  assert(c.Tick(m,true,1)==0 && m.rate==144);
  GakuMotion::jsonlite::Value settings;

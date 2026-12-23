@@ -48,7 +48,7 @@ inline bool Update(const StageSwingPolicy* p,StageSwingStats* s){
     using namespace StageControl;
     std::lock_guard lock(mutex);
     if(p){
-        if(p->size!=sizeof(*p)||p->mode>2||p->hz<15||p->hz>240)return false;
+        if(p->size!=sizeof(*p)||p->mode>3||p->hz<15||p->hz>240)return false;
         for(auto& slot:p->slots)if(slot.bytes>sizeof(slot.binding))return false;
         for(unsigned i=0;i<3;++i)
             if(policy.slots[i].list!=p->slots[i].list)++generations[i];

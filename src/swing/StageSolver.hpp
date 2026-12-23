@@ -168,7 +168,8 @@ namespace GakuStage::Swing {
             return invoke(context);
         }
         const float interval=controlled ? 1.f/float(stage.hz) : kStep;
-        const unsigned schedule=controlled?(stage.hz*2u+unsigned(stage.smooth)):0u;
+        const bool capped=controlled && stage.mode==3;
+        const unsigned schedule=controlled?(stage.hz*2u+unsigned(stage.smooth)+(capped?512u:0u)):0u;
         const bool jumped=controlled && stage.seek!=state.lastSeek;
         if(schedule!=state.schedule||jumped){
             state.valid=false;
@@ -184,7 +185,7 @@ namespace GakuStage::Swing {
         // 这一帧完全按原逻辑执行，然后以结果重新建立状态。
         const bool deltaUsable = std::isfinite(deltaTime) && deltaTime >= 0.0f && deltaTime < 1.0f;
         if (!state.valid || !deltaUsable || state.signature != signature || !regions.Equals(state.committed)) {
-            if(jumped && stage.warm && deltaUsable && deltaTime>0 && deltaTime<0.05f){
+            if(!capped && jumped && stage.warm && deltaUsable && deltaTime>0 && deltaTime<0.05f){
                 float savedTime=TimeField(skeleton);
                 for(int n=0;n<3;++n){invoke(context);TimeField(skeleton)=savedTime;}
                 if(!stage.index)StageControl::warmSteps+=3;
@@ -207,9 +208,10 @@ namespace GakuStage::Swing {
         }
 
         // 四舍五入决定步数：60 fps 下帧间隔略有抖动也能稳定每帧一步
-        state.accumulator += deltaTime;
+        // Ceiling mode discards slow-frame debt without changing the wind clock.
+        state.accumulator += capped && deltaTime>=interval ? interval : deltaTime;
         int steps = static_cast<int>(std::floor(state.accumulator / interval + 0.5f));
-        const int stepLimit=controlled && stage.hz>120?8:kMaxStepsPerFrame;
+        const int stepLimit=capped?1:(controlled && stage.hz>120?8:kMaxStepsPerFrame);
         if (steps > stepLimit) {
             steps = stepLimit;
             state.accumulator = 0.0f;

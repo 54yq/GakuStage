@@ -1164,10 +1164,10 @@ function renderCap(state){
  const mode=state?.mode ?? 'game'
  const rt=lastStatus?.swingRuntime, wind=lastStatus?.actorRuntime?.wind
  renderSwingOwner(rt,lastStatus?.gameRunId)
- const physical=state?.physics??0
+ const physical=state?.physics??2
  const frequency=physical===1?state.hz:60
  const sampling=physical!==2&&rt?.service&&rt.ready&&rt.bound&&rt.responding&&lastStatus.playing&&rt.rate>0
- $('#swing-target').textContent=physical===2?'原生':frequency+' Hz'
+ $('#swing-target').textContent=physical===2?'原生':physical===3?'≤60 Hz':frequency+' Hz'
  $('#swing-actual').textContent=sampling?rt.rate+' Hz':physical!==2&&rt?.bound&&lastStatus.playing?'等待采样':'—'
  $('#swing-interval').textContent=sampling?(1000/rt.rate).toFixed(2)+' ms':'—'
  $('#cap-effective').textContent=state?.fallback?'等待物理响应 · 暂限 60 FPS':
@@ -1176,13 +1176,15 @@ function renderCap(state){
  $('#swing-fixed').hidden=physical!==1
  $('#swing-gain').hidden=state?.wind!==2
  for(const el of capTray.querySelectorAll('[data-setting]')){
-  el.setAttribute('aria-pressed',String(Number(el.dataset.value)===(state?.[el.dataset.setting]??0)))
+  const selected=el.dataset.setting==='physics'?physical:(state?.[el.dataset.setting]??0)
+  el.setAttribute('aria-pressed',String(Number(el.dataset.value)===selected))
   el.disabled=capSaving||(["fsr","ssaa"].includes(el.dataset.setting)&&state?.[el.dataset.setting]==null)
  }
  for(const key of ['warm','interpolate']){
   const el=$('#swing-'+key)
-  el.disabled=physical===2||capSaving
-  el.checked=state?.[key]??true
+  const enabled=physical!==2&&(key!=='warm'||physical===1)
+  el.disabled=!enabled||capSaving
+  el.checked=enabled&&(state?.[key]??true)
  }
  for(const key of ['percent','hz']){
   const el=$('#swing-'+key)
@@ -1195,6 +1197,7 @@ function renderCap(state){
   option.disabled=capSaving||!state
  }
  capStatus.textContent=capError || (!state?'等待插件连接':
+  physical===3&&rt?.mismatch?'物理服务未完整支持上限模式，请检查版本及插值状态。':
   physical!==2&&rt?.bound&&rt.ready&&rt.responding&&state.interpolate&&rt.smooth===false?'姿态插值暂不可用':'')
  capStatus.hidden=!capStatus.textContent
 }

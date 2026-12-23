@@ -103,7 +103,11 @@ struct LiveWind {
     template<class Actors,class Cast> void SyncJobs(IL& il,const Actors& actors,const Cast& cast,bool seek){
         if(!physics.opened)return;
         auto& p=physics.policy;
-        p.mode=settings.mode;p.hz=settings.hz;p.interpolate=settings.interpolate;p.warm=settings.warm;
+        // Keep claiming native slots so Localify bypasses its global solver.
+        // Binding repair and wind submission must stay active in either mode.
+        p.mode=settings.mode;p.hz=settings.hz;
+        p.interpolate=p.mode!=2 && settings.interpolate;
+        p.warm=p.mode==1 && settings.warm;
         if(seek)++p.seek;
         auto& r=layout.reflect;
         for(size_t i=0;i<linkedActors.size();++i){

@@ -70,9 +70,9 @@ static void Run(){
     powerX=.75f;
     active=true;
     w.settings.wind=2;w.settings.percent=200;
-    assert(w.SampleFrame(il)&&w.frame[0]==1.5f&&w.frame[3]==1);
+    assert(w.SampleFrame(il,0.0)&&w.frame[0]==1.5f&&w.frame[3]==1);
     w.settings.wind=1;
-    assert(w.SampleFrame(il)&&w.frame==W::Sample{});
+    assert(w.SampleFrame(il,0.0)&&w.frame==W::Sample{});
     w.settings={};
     w.actorWind.follow={true,false,true};
     play({31,22,7},.6f);
