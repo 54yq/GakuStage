@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <chrono>
 #include "PerformanceHandoff.hpp"
 #include <shellapi.h>
 
@@ -2300,6 +2301,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"hiddenUnboundShadowGroups":)" + std::to_string(st.roarPerformance.HiddenActorShadowGroups()) +
             R"(,"hiddenUnboundCasterLeaks":)" + std::to_string(st.roarPerformance.HiddenCasterLeaks()) +
             R"(,"pausedPhotoAudioSources":)" + std::to_string(st.photographyAudio.Count()) +
+            R"(,"sleepingUnboundActors":)" + std::to_string(st.roarPerformance.SleepingActorCount()) +
             R"(,"hiddenUnboundActorRenderers":)" + std::to_string(st.roarPerformance.HiddenActorRendererCount()) +
             R"(,"stageActorRenderers":)" + std::to_string(st.roarPerformance.CasterRenderers()) +
             R"(,"stageActorCasters":)" + std::to_string(st.roarPerformance.CasterEnabledCount()) +
@@ -3177,6 +3179,9 @@ struct MovieRenderHook {
 static MovieRenderHook movieRenderHook;
 
 static void StageTick(void*, float deltaTime) {
+    using TickClock = std::chrono::steady_clock;
+    const auto tickEntered = TickClock::now();
+    double visibilityMs = 0;
     MovieRenderHook::Scope guard;
     auto& st = State();
     std::unique_lock<std::mutex> lock(st.mutex);
@@ -4204,8 +4209,10 @@ static void StageTick(void*, float deltaTime) {
                     SwitchStageVocal(st, "vocal-" + character);
             }
             st.motionActorVisibility = st.hideUnboundActors && st.motionOwnsActorPose;
+            const auto visibilityStart = TickClock::now();
             st.roarPerformance.TickActorVisibility(st.il2cpp,
                 input.photography && st.hideUnboundActors && !st.motionActorVisibility);
+            visibilityMs = std::chrono::duration<double,std::milli>(TickClock::now()-visibilityStart).count();
             const bool actorLightPoseChanged = st.roarPerformance.SyncActorLightAnchors(
                 st.il2cpp, input.photography && (tracks & 1u));
             if(!sampleWind) st.roarPerformance.ReleaseFocusBeforeTimeline(st.il2cpp);
@@ -4499,6 +4506,41 @@ static void StageTick(void*, float deltaTime) {
     const bool separateExam=st.examAudio.Ready() && input.photography;
     st.examAudio.Scene(il,separateExam && st.muteSceneBgm);
     st.sceneBgm.Tick(il,st.muteSceneBgm,log,separateExam);
+    // Wall time includes lock wait and pacing. Report it separately from frame time.
+    if (log && log->write && input.photography && st.roarPerformance.ActorsActive()) {
+        static unsigned samples{};
+        static double total{}, peak{}, masks{}, maskPeak{};
+        // Sample the Unity thread only at window boundaries. Off-CPU time
+        // includes preemption, presentation waits and frame pacing.
+        const auto cpuTime = []() -> unsigned long long {
+            FILETIME created{}, exited{}, kernel{}, user{};
+            if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return 0;
+            const auto ticks=[](FILETIME t) { return (static_cast<unsigned long long>(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
+            return ticks(kernel)+ticks(user);
+        };
+        static auto cpuStart = cpuTime();
+        static auto previous = tickEntered, start = tickEntered;
+        const auto end = TickClock::now();
+        if (tickEntered - previous > std::chrono::seconds(1)) {
+            samples=0; total=peak=masks=maskPeak=0; start=tickEntered; cpuStart=cpuTime();
+        }
+        previous=tickEntered;
+        const double ms=std::chrono::duration<double,std::milli>(end-tickEntered).count();
+        total+=ms; peak=(std::max)(peak,ms); masks+=visibilityMs; maskPeak=(std::max)(maskPeak,visibilityMs);
+        ++samples;
+        if (end-start >= std::chrono::seconds(3)) {
+            const auto cpuEnd=cpuTime();
+            const double wall=std::chrono::duration<double,std::milli>(end-start).count()/samples;
+            const double cpu=cpuStart && cpuEnd>=cpuStart ? (cpuEnd-cpuStart)/10000.0/samples : -1.0;
+            cpuStart=cpuEnd;
+            char line[320]{};
+            std::snprintf(line,sizeof(line),
+                "[GakuStage] tick samples=%u intervalMs=%.3f threadCpuMs=%.3f offCpuMs=%.3f avgMs=%.3f peakMs=%.3f visibilityMs=%.3f visibilityPeakMs=%.3f sleeping=%zu motion=%d",
+                samples,wall,cpu,cpu<0?-1.0:(std::max)(0.0,wall-cpu),total/samples,peak,masks/samples,maskPeak,st.roarPerformance.SleepingActorCount(),int(st.motionActorVisibility));
+            log->write(log->context,GAKU_LOG_INFO,line);
+            samples=0; total=peak=masks=maskPeak=0; start=end;
+        }
+    }
     st.ownsPhotographyBackground.store(status > 0 || st.runner.mountedSceneHandle || st.runner.opHandle ||
         st.roarRunner.mountedSceneHandle || st.roarRunner.opHandle);
     if (st.sourceKind != GAKU_STAGE_SOURCE_NONE || st.mountStatus == GAKU_STAGE_STATUS_LOADING) {

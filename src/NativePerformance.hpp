@@ -117,6 +117,13 @@ class NativePerformance {
     struct HiddenShadowGroup { int actor; void *handle, *setter; };
     std::vector<HiddenShadowGroup> hiddenShadowGroups;
     size_t hiddenCasterLeaks{};
+    struct SleepingActor { int id; void *root, *get, *set; };
+    std::vector<SleepingActor> sleepingActors;
+    bool SleepingRoot(UnityIl2CppBridge& il, int id, void* root) const {
+        return root && std::any_of(sleepingActors.begin(), sleepingActors.end(), [&](const auto& s) {
+            return s.id == id && il.gcTarget(s.root) == root;
+        });
+    }
     std::vector<void*> actorOcclusionOverrides;
     std::array<int, nativeActorSlots> actorOcclusionCast{};
     ULONGLONG nextActorOcclusionScan{};
@@ -4669,6 +4676,7 @@ public:
 
     size_t HiddenActorShadowGroups() const { return hiddenShadowGroups.size(); }
     size_t HiddenCasterLeaks() const { return hiddenCasterLeaks; }
+    size_t SleepingActorCount() const { return sleepingActors.size(); }
     size_t HiddenActorRendererCount() const { return hiddenActorRenderers.size(); }
 
     void TickActorVisibility(UnityIl2CppBridge& il, bool enabled) {
@@ -4682,6 +4690,22 @@ public:
         if (hideUnbound && cast != auditCast) casterAudit.Restore(il);
         const auto restore = [&](bool keepUnbound) {
             if (!keepUnbound) hiddenCasterLeaks = 0;
+            // Wake the original instance before restoring renderer and shadow states.
+            std::erase_if(sleepingActors, [&](const SleepingActor& s) {
+                auto* root = il.gcTarget(s.root);
+                auto* go = root ? il.Invoke(il.mComponentGetGo, root) : nullptr;
+                if (go && keepUnbound && !isBound(s.id) &&
+                    std::any_of(actors.begin(), actors.end(), [&](const Actor& a) {
+                        return a.id == s.id && a.root && il.gcTarget(a.root) == root;
+                    })) return false;
+                if (go && !il.ReadBool(s.get, go)) {
+                    bool on = true;
+                    void* args[]{&on};
+                    if (!il.InvokeSetter(s.set, go, args) || !il.ReadBool(s.get, go)) return false;
+                }
+                il.gcFree(s.root);
+                return true;
+            });
             std::erase_if(hiddenShadowGroups, [&](const HiddenShadowGroup& entry) {
                 auto* group = il.gcTarget(entry.handle);
                 if (group && keepUnbound && !isBound(entry.actor) &&
@@ -4799,9 +4823,15 @@ public:
                 il.InvokeSetter(entry.setter, renderer, args);
             }
         }
-        // Prefer the renderer mask so the actor hierarchy and animation remain active.
+        auto* self = il.classGetMethod(object, "get_activeSelf", 0);
+        auto* setActive = il.classGetMethod(object, "SetActive", 1);
+        auto* transform = il.FindClass("UnityEngine", "Transform");
+        auto* parent = transform ? il.classGetMethod(transform, "get_parent", 0) : nullptr;
         for (const auto& actor : actors) {
             if (isBound(actor.id)) continue;
+            auto* actorRoot = actor.root ? il.gcTarget(actor.root) : nullptr;
+            auto* go = actorRoot ? il.Invoke(il.mComponentGetGo, actorRoot) : nullptr;
+            if (go && self && SleepingRoot(il, actor.id, actorRoot) && !il.ReadBool(self, go)) continue;
             if (groupType && groupGet && groupSet && actor.root) {
                 bool inactive = true;
                 void* args[]{groupType, &inactive};
@@ -4842,6 +4872,35 @@ public:
                 } else il.gcFree(handle);
             }
             il.gcFree(pin);
+            if (!go || !self || !setActive || !parent || !actor.controller ||
+                !il.ReadBool(self, go) || !il.ReadBool(active, go) ||
+                !std::any_of(hiddenActorRenderers.begin(), hiddenActorRenderers.end(),
+                    [&](const auto& r) { return r.actor == actor.id; })) continue;
+            // Never deactivate a common ancestor or an unidentified hierarchy.
+            const bool shared = std::any_of(actors.begin(), actors.end(), [&](const Actor& other) {
+                if (other.id == actor.id) return false;
+                auto* node = other.root ? il.gcTarget(other.root) : nullptr;
+                if (!node) return true;
+                for (int depth=0; node && depth<128; ++depth) {
+                    if (node == actorRoot) return true;
+                    node = il.Invoke(parent, node);
+                }
+                return node != nullptr;
+            });
+            if (shared) continue;
+            if (!SleepingRoot(il, actor.id, actorRoot)) {
+                auto* handle = il.gcNew(actorRoot, false);
+                if (!handle) continue;
+                sleepingActors.push_back({actor.id, handle, self, setActive});
+            }
+            il.InvokeSetter(setActive, go, disable);
+            if (il.ReadValue<bool>(self, go, true)) {
+                std::erase_if(sleepingActors, [&](const auto& s) {
+                    if (s.id != actor.id || il.gcTarget(s.root) != actorRoot) return false;
+                    il.gcFree(s.root);
+                    return true;
+                });
+            }
         }
     }
 
@@ -6364,6 +6423,7 @@ public:
 
     void RefreshActors(UnityIl2CppBridge& il, const StagePhotographyInput& input) {
         if (!input.photography || !input.ownerScene) {
+            TickActorVisibility(il, false);
             CancelPhotographyPreparation(il);
             ConfigureActors(il, {});
             for (auto& lease : placementLeases) ReleasePlacement(il, lease);
@@ -6446,12 +6506,15 @@ public:
         auto* gazeField = photographyGazeClass ? fieldOf(photographyGazeClass, "isEnableLookAt") : nullptr;
         auto* gazeType = gazeField ? fieldType(gazeField) : nullptr;
         photographyGazeEnabledField = gazeType && typeCode(gazeType) == 0x02 && readField && writeField ? gazeField : nullptr;
+        const bool includeSleeping = !sleepingActors.empty();
+        auto* activeInHierarchy = includeSleeping && goClass ? il.classGetMethod(goClass, "get_activeInHierarchy", 0) : nullptr;
         Visit(il, klass, input.ownerScene, [&](void* animation, void* go) {
             void* player = nullptr;
             read(animation, field, &player);
             if (!player || !assignable(playerClass, getClass(player))) return;
             const int id = il.ReadValue<int>(instanceId, animation);
             if (!id || std::any_of(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == id; })) return;
+            const bool inactive = includeSleeping && (!activeInHierarchy || !il.ReadBool(activeInHierarchy, go));
             auto label = Name(il, go);
             void* root = nullptr;
             void* controller = nullptr;
@@ -6467,6 +6530,7 @@ public:
                 if (!current.empty() && (current.find(L"GakuActors[") != std::wstring::npos ||
                     (label.find(L"GakuActors[") == std::wstring::npos && current.starts_with(L"chr_")))) label = current;
             }
+            if (inactive && !SleepingRoot(il, id, root)) return;
             if (auto* handle = il.gcNew(player, false)) {
                 auto* descriptor = controller && getDescriptor ? il.Invoke(getDescriptor, controller) : nullptr;
                 auto* descriptorClass = descriptor ? getClass(descriptor) : nullptr;
@@ -6541,7 +6605,7 @@ public:
                 actors.push_back({id, std::move(label), handle, root ? il.gcNew(root, false) : nullptr, headHandle,
                                   controller ? il.gcNew(controller, false) : nullptr, il.gcNew(animation, false), actorsAdded, eyeBoneMask, eyes, rightHand, leftHand, humanScale, seatPelvis, std::move(character), movementRoot});
             }
-        });
+        }, includeSleeping);
         std::sort(actors.begin(), actors.end(), [](const Actor& a, const Actor& b) { return a.id < b.id; });
     }
 
