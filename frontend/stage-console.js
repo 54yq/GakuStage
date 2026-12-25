@@ -300,8 +300,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     element.textContent = message
   }
 
-  // Only coalesce adjacent unsent offsets, preserving reset and transport order.
-  let queuedPlacement = null
+  // Merge adjacent unsent edits only. Other commands preserve their order.
+  let queuedEdit = null
   let restartVocal = null
   function command(method, params) {
     if (changing || !snapshot?.activeStageId) return
@@ -309,14 +309,18 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const offset = method === 'stage.performance.set' && (
       (params.target === 'placement' && ['x','y','z','yaw'].some(key => key in params)) ||
       (params.target?.startsWith('camera') && 'value' in params))
-    if (offset && queuedPlacement?.stageId === stageId && queuedPlacement.params.slot === params.slot && queuedPlacement.params.target === params.target) {
-      Object.assign(queuedPlacement.params, params)
+    const volume = (method === 'stage.console.settings' && params.key === 'volume') ||
+      (method === 'stage.external.transport' && params.operation === 'effects' && 'gain' in params)
+    const edit = offset || volume
+    if (edit && queuedEdit?.stageId === stageId && queuedEdit.method === method &&
+        queuedEdit.params.slot === params.slot && queuedEdit.params.target === params.target) {
+      Object.assign(queuedEdit.params, params)
       return
     }
-    queuedPlacement = offset ? {stageId, params} : null
+    queuedEdit = edit ? {stageId, method, params} : null
     ++operating
     commands = commands.then(async () => {
-      if (queuedPlacement?.params === params) queuedPlacement = null
+      if (queuedEdit?.params === params) queuedEdit = null
       if (changing || snapshot.activeStageId !== stageId) return
       feedback('')
       try {
@@ -1033,13 +1037,15 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
   stageVolume.step = '1'
   stageVolume.value = '100'
   stageVolume.disabled = true
-  stageVolume.addEventListener('change', () => snapshot?.sourceKind===2
-    ? transport('effects',{gain:stageVolume.valueAsNumber})
-    : settings('volume', stageVolume.valueAsNumber / 100))
   const volLabel = document.createElement('span')
   volLabel.className = 'mono'
   volLabel.textContent = '100%'
-  stageVolume.addEventListener('input', () => { volLabel.textContent = `${stageVolume.value}%` })
+  stageVolume.addEventListener('input', () => {
+    const gain = stageVolume.valueAsNumber
+    volLabel.textContent = `${gain}%`
+    if (snapshot?.sourceKind === 2) transport('effects', {gain})
+    else settings('volume', gain / 100)
+  })
   const speaker=document.createElement('button')
   speaker.className='icon'
   speaker.onclick=()=>stageMute.click()

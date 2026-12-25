@@ -12,7 +12,7 @@ await page.addInitScript(snapshot=>{
  let receiver
  window.calls=[]
  const base={cues:[{prop:1,place:1,first:939,last:1305,left:false,hideAfter:false,anchor:0,movement:0,bone:-1,blendFrames:10,arcHeight:0.5,ex:0,ey:0,ez:0,erx:0,ery:0,erz:0,attachments:[2],throwing:false,x:0,y:0,z:0,rx:0,ry:0,rz:0}],visibility:[{first:1353,last:1700},{first:1000,last:1730},{first:3368,last:3451}]}
- Object.assign(snapshot,{sourceKind:2,activeStageId:'meni-shuki-rush-scene.bundle',meni:true,meniFollow:false,meniPlacement:[0,0,0,0],time:35,duration:167.033,externalProfile:'',external:{motions:['a','b'],motionSeconds:[165,167],camera:'c',cameraSeconds:167,audio:'d',audioSeconds:166,actors:2,bound:2,first:1,second:1,props:1,ambient:100,size:1,rig:[{id:-23,label:'花海咲季',slot:0},{id:42,label:'月村手毬',slot:1}]}})
+ Object.assign(snapshot,{audioReady:true,sourceKind:2,activeStageId:'meni-shuki-rush-scene.bundle',meni:true,meniFollow:false,meniPlacement:[0,0,0,0],time:35,duration:167.033,externalProfile:'',external:{audioReady:true,motions:['a','b'],motionSeconds:[165,167],camera:'c',cameraSeconds:167,audio:'d',audioSeconds:166,actors:2,bound:2,first:1,second:1,props:1,ambient:100,size:1,rig:[{id:-23,label:'花海咲季',slot:0},{id:42,label:'月村手毬',slot:1}]}})
  window.setStage=(id,props,duration,profile=false)=>{
   Object.assign(snapshot,{sourceKind:profile?1:2,activeStageId:id,externalProfile:profile?id:'',nativeTimeline:profile,meni:false,time:duration?205:0,duration})
   Object.assign(snapshot.external,{frameLimit:Math.max(1,duration*30),propNames:props,lightCount:2,motions:[],actors:3,camera:'',audio:'',bound:0})
@@ -34,6 +34,38 @@ await page.addInitScript(snapshot=>{
 await page.goto('http://localhost/index.html')
 await page.waitForTimeout(500)
 await page.locator('[data-page=console]').click()
+async function testVolume(external){
+ const slider=page.locator('#stage-volume')
+ assert(await slider.isEnabled())
+ await slider.evaluate(el=>{
+  el.focus()
+  window.calls.length=0
+  for(const value of [80,43,0]){
+   el.value=value
+   el.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+ })
+ const sent=()=>page.evaluate(()=>calls.flatMap(({method,params:p})=>{
+  if(method==='stage.console.settings' && p.key==='volume')return [p.value]
+  if(method==='stage.external.transport' && p.operation==='effects' && 'gain' in p)return [p.gain]
+  return []
+ }))
+ assert.deepEqual(await sent(),[0])
+ await slider.press('ArrowRight')
+ assert.deepEqual(await sent(),[0,external?1:0.01])
+ await slider.scrollIntoViewIfNeeded()
+ await slider.hover()
+ const rect=await slider.boundingBox()
+ const y=rect.y+rect.height/2
+ await page.mouse.move(rect.x+rect.width*0.75,y)
+ await page.mouse.down()
+ await page.mouse.move(rect.x+rect.width*0.35,y)
+ const dragging=await sent()
+ await page.mouse.up()
+ assert(dragging.length>=4 && dragging.at(-2)>dragging.at(-1),JSON.stringify({rect,dragging}))
+ assert.deepEqual(await sent(),dragging)
+}
+await testVolume(true)
 const box=page.locator('#ext-cues')
 if(!await box.locator('.extSheet').isVisible())await box.locator('.acc-header').click()
 const click=name=>box.getByRole('button',{name,exact:true}).click()
@@ -155,6 +187,7 @@ await click('读取')
 await page.waitForFunction(()=>calls.some(c=>c.params.stageId==='demo/Scenes/main.bundle'&&c.params.cues?.[0]?.prop===2))
 await mount('native/Scenes/main.bundle',[],300,true)
 await light.getByLabel('角色跟随舞台调光').waitFor()
+await testVolume(false)
 await click('从当前帧隐藏人物')
 await click('定位首帧')
 await page.waitForFunction(()=>calls.some(c=>c.method==='stage.native.transport'&&c.params.pause))
