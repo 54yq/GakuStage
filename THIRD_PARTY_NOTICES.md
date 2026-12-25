@@ -29,3 +29,7 @@ Python、压缩库、FFmpeg 和 vgmstream 按实际随包版本使用各工具�
 ## 可选的本地歌词数据
 
 chinosk6 与 GakumasTranslationData 贡献者，https://github.com/chinosk6/GakumasTranslationData/releases/tag/v2.3.78 。以 GakumasTranslationData.zip 中 local-files/genericTrans/genericTrans/lyrics/srt_*.json 验证兼容性。src/LocalifyLyrics.hpp 独立实现格式读取，通过本机 Localify 的 resource-index.json 选择用户已安装的资源。未引入仓库代码，未取得新增歌词包的再分发授权，下载包与对比明细不随 Stage 发布。
+
+### 离线口型开发工具
+
+tools/vocal_mouth.py 独立实现，调用本机解包环境的 [NumPy 2.0.2](https://github.com/numpy/numpy/tree/v2.0.2)（NumPy Developers，BSD-3-Clause，数组与频谱计算）和 [UnityPy 1.25.4](https://github.com/K0lb3/UnityPy)（K0lb3，MIT，读取本地 Unity 包）公开 Python 接口。未移植或修改上游源码，开发依赖和游戏音频不随插件分发。
