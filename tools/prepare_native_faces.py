@@ -92,7 +92,7 @@ def face_weights(face, clip):
 
 
 def verify_stage_clock(timeline, track):
-    env = UnityPy.load(str(timeline))
+    env = UnityPy.load(timeline if isinstance(timeline, bytes) else str(timeline))
     director, = (obj.read() for obj in env.objects if obj.type.name == "PlayableDirector"
                  and obj.read().m_GameObject.read().m_Name == "Actor")
     asset = director.m_PlayableAsset.deref()
