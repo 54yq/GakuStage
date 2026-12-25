@@ -2,14 +2,14 @@
 <h1 align="center">GakuStage</h1>
 <p align="center">《学园偶像大师》摄影模式的 3D Live 舞台插件 · Windows x64 · GakuLoader</p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.1.0"><img alt="GakuStage v2.1.0" src="https://img.shields.io/badge/GakuStage-v2.1.0-5277d7"></a>
+  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.1.1"><img alt="GakuStage v2.1.1" src="https://img.shields.io/badge/GakuStage-v2.1.1-5277d7"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2476b9">
   <img alt="Native Live" src="https://img.shields.io/badge/Live-Native-7662bd">
   <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img alt="4K 120 FPS" src="https://img.shields.io/badge/4K-120%20FPS-ce568c"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/download/v2.1.0/GakuStage-v2.1.0-minimal.zip"><b>下载 2.1.0 精简包 · 263 MiB</b></a> ·
-  <a href="#下载与安装">安装与升级</a> · <a href="docs/安装实例.md">安装实例</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#考试舞台与结局舞台">考试与结局</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.1.0">更新说明</a>
+  <a href="https://github.com/54yq/GakuStage/releases/download/v2.1.1/GakuStage-v2.1.1-minimal.zip"><b>下载 2.1.1 精简包 · 263 MiB</b></a> ·
+  <a href="#下载与安装">安装与升级</a> · <a href="docs/安装实例.md">安装实例</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#考试舞台与结局舞台">考试与结局</a> · <a href="#拍摄与输出">拍摄教程</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.1.1">更新说明</a>
 </p>
 
 GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原曲的运镜、站位和舞台效果，只换一位演唱者；也可以停在喜欢的动作上，绕到舞台侧面重新构图，拍一张照片，或把整首演出导出成带双语歌词的 MV。
@@ -23,7 +23,14 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 </table>
 <p align="center"><sub>点击封面前往哔哩哔哩。实际可选清晰度与帧率以播放器显示为准。</sub></p>
 
-## 2.1.0 更新了什么
+## 2.1.1 更新了什么
+
+- **演出物理**　Live 默认使用游戏原生物理。新增 60 Hz 上限模式，遇到长帧时不补算落下的物理步数。
+- **双语歌词**　优先读取本机 Localify 当前启用的汉化资源，按曲目区分同一句歌词的不同译法。舞台预览和离线输出会自动缩放过宽的歌词，去掉游戏内的字号和换行标记。
+- **摄影人物**　识别 GakuActors 外部人物名称，统一人物计数。未参与演出的人物暂停动画，换绑前恢复。
+- **连续播放**　灯光和独立舞台轨道停在末帧时不再反复校时。切镜后归还临时纹理，并修正虚拟演员材质的回收方式。
+
+### 2.1.0 新增的舞台
 
 **想拍角色的待机动作，选「考试舞台」。想完整播放一首结局曲，选「结局舞台」。** 从 2.0.5 升级后，原来在结局版本里找场地的操作改到了舞台库。两种演出各自保留播放和循环逻辑。
 
@@ -70,7 +77,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 
 ## 下载与安装
 
-**[下载 GakuStage 2.1.0 精简包](https://github.com/54yq/GakuStage/releases/download/v2.1.0/GakuStage-v2.1.0-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.1.0/GakuStage-CleanLegacy.exe)
+**[下载 GakuStage 2.1.1 精简包](https://github.com/54yq/GakuStage/releases/download/v2.1.1/GakuStage-v2.1.1-minimal.zip)** · [旧目录清理工具](https://github.com/54yq/GakuStage/releases/download/v2.1.1/GakuStage-CleanLegacy.exe)
 
 ### 第一次安装
 
@@ -79,7 +86,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
 | 下载内容 | 放置位置 | 完成后检查 |
 | --- | --- | --- |
 | [GakuLoader Windows x64](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest) | 游戏根目录 | `version.dll`、`WebView2Loader.dll` 与 `gakumas.exe` 同级 |
-| 上方的 `GakuStage-v2.1.0-minimal.zip` | 游戏根目录下的 `GakuLoader\plugins\`，没有就新建 | `GakuStage.dll` 与整个 `GakuStage` 文件夹同级 |
+| 上方的 `GakuStage-v2.1.1-minimal.zip` | 游戏根目录下的 `GakuLoader\plugins\`，没有就新建 | `GakuStage.dll` 与整个 `GakuStage` 文件夹同级 |
 
 请下载 Release 的 **Assets** 中带有 `minimal.zip` 的文件。GitHub 自动生成的 `Source code` 只供开发使用。解压后保留全部文件，目录应如下所示（仅列出部分内容）。
 
@@ -99,7 +106,7 @@ GakuStage 让你在摄影模式里重新排演一场 Live。你可以保留原�
             └── NativeAudio.json
 ```
 
-从 DMM 启动游戏，按 **F1** 打开 GakuLoader，确认能看到 **GakuStage 2.1.0**。进入摄影模式后打开 **舞台库 → 内置舞台**，选一首歌，点击 **载入舞台**。首次准备需要联网补齐缺失资源。精简包已带原声解码、视频编码及资源准备工具，无需另装 Python 或 FFmpeg。播放内置 Live 无需先安装或升级 GakuMotion。
+从 DMM 启动游戏，按 **F1** 打开 GakuLoader，确认能看到 **GakuStage 2.1.1**。进入摄影模式后打开 **舞台库 → 内置舞台**，选一首歌，点击 **载入舞台**。首次准备需要联网补齐缺失资源。精简包已带原声解码、视频编码及资源准备工具，无需另装 Python 或 FFmpeg。播放内置 Live 无需先安装或升级 GakuMotion。
 
 [按实际路径一步步安装、试播和排错](docs/安装实例.md) · [第一次播放 Live](#第一次播放-live)
 
