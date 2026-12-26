@@ -1997,14 +1997,14 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             (!tracks->director && tracks->duration<=0)) failure="演出轨道缺失、格式无效或超出支持范围。";
         else if(!MountResolvedExternalBundle(id.c_str(),resolved,true,isMeni,std::move(tracks),true))
             failure="无法载入外部演出。";
-    } else if(method=="stage.external.materials"){
+    } else if(method=="stage.external.materials" || method=="stage.external.materialStatus"){
         auto& st=State();
         std::lock_guard lock(st.mutex);
         auto& layers=st.show.reflections;
         if(!params || st.sourceKind!=GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE ||
            st.mountStatus!=GAKU_STAGE_STATUS_LOADED || params->StringPath("stageId","")!=st.activeStageId)
             failure="舞台已切换，请重新打开材质面板。";
-        else if((params->Find("index") || params->Find("reset")) && !layers.Edit(*params))
+        else if(method=="stage.external.materials" && (params->Find("index") || params->Find("reset")) && !layers.Edit(*params))
             failure="材质目标或反光来源已失效。";
         if(!failure)result=layers.Json();
     } else if(method=="stage.external.lighting"){
@@ -2095,6 +2095,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 show.shadowLength=std::clamp(params->IntPath("shadowLength",show.shadowLength),0,250);
                 show.shadowAngle=std::clamp(params->IntPath("shadowAngle",show.shadowAngle),-180,180);
                 show.shadowDensity=std::clamp(params->IntPath("shadowDensity",show.shadowDensity),0,150);
+                show.shadowHeight=std::clamp(params->IntPath("shadowHeight",show.shadowHeight),-100,100);
                 show.beamStrength=std::clamp(params->IntPath("beamStrength",show.beamStrength),0,200);
                 show.lighting.ambient=std::clamp(params->IntPath("ambient",show.lighting.ambient),0,200);
                 show.gain=std::clamp(params->IntPath("gain",show.gain),0,100);
@@ -3066,6 +3067,8 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
     }) registry.registerTool(registry.context, &tool);
     for (const auto& tool : {
         Tool{"stage.external_cues","stage.external.cues","Read the external stage prop and visibility timeline.",empty},
+        Tool{"stage.external_materials","stage.external.materialStatus","Read external stage material slots, receivers and applied layers.",
+            R"({"type":"object","properties":{"stageId":{"type":"string"}},"required":["stageId"],"additionalProperties":false})"},
         Tool{"stage.external_play","stage.external.playPackage","Play the complete installed show selected by stage.json.",package},
         Tool{"stage.external_transport","stage.external.transport","Control playback of an external show.",
             R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek","follow","effects"]},"suppressCostumeShadow":{"type":"boolean"},"shadows":{"type":"boolean"},"size":{"type":"number","minimum":0.1,"maximum":3},"value":{"type":"boolean"},"seconds":{"type":"number","minimum":0}},"required":["operation"],"additionalProperties":false})"},
@@ -3624,8 +3627,17 @@ static void StageTick(void*, float deltaTime) {
         if (mount.state.useMeniGeometry && !mount.runtime.Bind(il, scene, mount.input)) return false;
         mount.state.stageLightingReady = mount.state.stageLighting.Bind(il, scene, mount.state.useMeniGeometry, mount.log, PhotographyLighting::Scope::Imported, 0,
             mount.state.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE || !mount.state.externalProfileId.empty());
-        if(mount.state.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && mount.input.photography)
+        if(mount.state.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && mount.input.photography){
             mount.state.show.reflections.Bind(il,scene,mount.state.useMeniGeometry);
+            if(mount.log && mount.log->write){
+                const auto& materials=mount.state.show.reflections;
+                const auto msg="[GakuStage] External materials scene="+std::to_string(scene)+
+                    " slots="+std::to_string(materials.targets.size())+" skipped="+std::to_string(materials.skipped)+
+                    " floors="+std::to_string(std::count_if(materials.targets.begin(),materials.targets.end(),
+                        [](const auto& t){return t.nativeFloor;}))+" lamps="+std::to_string(materials.timeline!=nullptr);
+                mount.log->write(mount.log->context,GAKU_LOG_INFO,msg.c_str());
+            }
+        }
         mount.state.stageLighting.Apply(il, mount.state.preservePhotography);
         auto& state = mount.state;
         if(state.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && mount.input.photography){
@@ -3801,15 +3813,17 @@ static void StageTick(void*, float deltaTime) {
     }
     if(status==GAKU_STAGE_STATUS_LOADED && st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && !st.runner.wantUnmount){
         const bool freeCamera=st.presetCameraSuspended;
-        st.show.reflections.Tick(st.il2cpp);
+        const auto& light=st.show.lighting;
+        const int grade=light.GradeStrength()?light.color:-1;
+        st.stageLighting.ApplyGrade(st.il2cpp,grade,light.GradeStrength());
+        st.show.reflections.Tick(st.il2cpp,grade,light.GradeStrength());
         st.show.Tick(st.il2cpp,st.timeSeconds,st.meniPlaying,st.meniFollow,st.motionOwnsActorPose,freeCamera,
             st.meniPlacement,st.meniGeometry.Anchor(),st.show.lighting.color,st.show.lighting.GradeStrength(),st.contactShadowsEnabled,st.shadowSize);
         if(!st.show.issue.empty()) st.meniPlaying=false;
         st.movie.Observe(st.timeSeconds,st.meniPlaying);
         if(st.useMeniGeometry) st.stageLighting.OverlayVisible(st.il2cpp,st.show.ground);
     }
-    if(status==GAKU_STAGE_STATUS_LOADED && !st.runner.wantUnmount &&
-       (st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE || !st.externalProfileId.empty())){
+    if(status==GAKU_STAGE_STATUS_LOADED && !st.runner.wantUnmount && !st.externalProfileId.empty()){
         const auto& light=st.show.lighting;
         st.stageLighting.ApplyGrade(st.il2cpp,light.GradeStrength()?light.color:-1,light.GradeStrength());
     }

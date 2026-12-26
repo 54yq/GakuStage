@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include "../include/GkJsonLite.hpp"
 #include <filesystem>
 #include <fstream>
@@ -91,7 +92,70 @@ public:
         if((GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) || !std::filesystem::is_regular_file(root,ec)) return {};
         return root;
     }
+private:
+    static constexpr auto exampleFile = "meni-shuki-rush-scene.bundle";
+    static constexpr auto exampleScene = "Scenes/meni-shuki-rush-scene.bundle";
+
+    bool HasExampleScene() const {
+        // Match ResolveBundleFullPath. A stale prefab alone is not a scene.
+        auto scene=Asset(exampleFile,exampleScene);
+        if(!scene.empty()) return Supported(scene,true);
+        const auto plugins=directory.parent_path().parent_path();
+        for(const auto& root:{plugins/L"GakuStage/Assets",plugins/L"GakuStage.Assets",
+                              directory,previousDirectory,legacyDirectory}) {
+            if(!Directory(root)) continue;
+            const auto file=root/exampleFile;
+            std::error_code ec;
+            if(std::filesystem::is_regular_file(file,ec)) return Supported(file,true);
+        }
+        return false;
+    }
+
+    // File inventory only. Opening the actual scene, clips and director stays with the player.
+    const char* CheckTracks(const std::string& id,const GakuMotion::jsonlite::Value& perf,
+                            std::string& missing) const {
+        auto available=[&](const std::string& path) {
+            auto file=Asset(id,path);
+            std::error_code ec;
+            if(!file.empty() && std::filesystem::file_size(file,ec)>0 && !ec) return true;
+            missing=path;
+            return false;
+        };
+        const auto profile=perf.StringPath("nativeProfile","");
+        if(!profile.empty()) {
+            if(!profile.starts_with("Timelines/") || !profile.ends_with(".performance.json")) return "invalid";
+            if(!available(profile)) return "missingTracks";
+            GakuMotion::jsonlite::Value data;
+            std::string error;
+            if(!GakuMotion::jsonlite::ParseFile(Utf8(Asset(id,profile)),data,error) ||
+               data.IntPath("version",0)!=1) return "invalid";
+            auto timeline=data.StringPath("timeline",""), audio=data.StringPath("audio","");
+            auto duration=data.FloatPath("durationSeconds",0);
+            if(!timeline.ends_with(".bundle") || (!audio.empty() && !audio.ends_with(".wav")) ||
+               !(duration>0 && duration<=3600)) return "invalid";
+            return available("Timelines/"+timeline) && (audio.empty() || available("Audio/"+audio))
+                ? "ready" : "missingTracks";
+        }
+        auto duration=perf.FloatPath("durationSeconds",0);
+        if(!std::isfinite(duration) || duration<0 || duration>86400) return "invalid";
+        bool playable=perf.BoolPath("embeddedTimeline",false) || duration>0;
+        auto check=[&](const std::string& key,const char* folder,const char* suffix) -> const char* {
+            const auto path=perf.StringPath(key,"");
+            if(path.empty()) return nullptr;
+            if(!path.starts_with(folder) || !path.ends_with(suffix)) return "invalid";
+            playable=true;
+            return available(path)?nullptr:"missingTracks";
+        };
+        for(int i=0;i<10;++i)
+            if(auto issue=check("motion"+std::to_string(i),"Motions/",".gkclip")) return issue;
+        if(auto issue=check("camera","Cameras/",".gkcamera")) return issue;
+        if(auto issue=check("audio","Audio/",".wav")) return issue;
+        return playable?"ready":"scene";
+    }
+
+public:
     std::string Snapshot() const {
+        const bool meniScene=HasExampleScene();
         std::set<std::string> files;
         for (const auto& root : {directory, previousDirectory, legacyDirectory}) {
             std::error_code error;
@@ -109,10 +173,24 @@ public:
             GakuMotion::jsonlite::Value cfg;
             std::string error;
             auto manifest=Asset(id,"stage.json");
-            if(!manifest.empty()) GakuMotion::jsonlite::ParseFile(Utf8(manifest),cfg,error);
+            const bool parsed=!manifest.empty() && GakuMotion::jsonlite::ParseFile(Utf8(manifest),cfg,error);
             const auto scene=cfg.StringPath("scene","");
-            const bool playable=cfg.IntPath("version",0)==1 && cfg.Find("performance") && cfg.Find("performance")->IsObject();
+            const auto* perf=cfg.Find("performance");
+            const bool playable=cfg.IntPath("version",0)==1 && perf && perf->IsObject();
+            std::string missing;
+            const char* availability="scene";
+            if(!manifest.empty()) {
+                if(!parsed || cfg.IntPath("version",0)!=1 || !scene.starts_with("Scenes/") ||
+                   !SafePart(scene.substr(7))) availability="invalid";
+                else if((id=="meni-shuki-rush" && scene==exampleScene) ? !meniScene : Resolve(id+"/"+scene).empty()) {
+                    availability="missingScene";
+                    missing=scene;
+                } else if(playable) availability=CheckTracks(id,*perf,missing);
+                else if(perf) availability="invalid";
+            }
             library+="{\"id\":"+JsonString(id)+",\"name\":"+JsonString(cfg.StringPath("name",id))+
+                ",\"scene\":"+JsonString(scene)+",\"availability\":"+JsonString(availability)+
+                ",\"missing\":"+JsonString(missing)+
                 ",\"performance\":"+JsonString(playable?scene:"")+",\"files\":[";
             bool first=true;
             std::error_code err;
@@ -133,7 +211,8 @@ public:
         std::string response;
         {
             std::lock_guard lock(selectionMutex);
-            response = "{\"library\":"+library+"],\"selection\":" + JsonString(selection) + ",\"packages\":[";
+            response = "{\"library\":"+library+"],\"meniScene\":" + (meniScene?"true":"false") +
+                ",\"selection\":" + JsonString(selection) + ",\"packages\":[";
         }
         bool first = true;
         for (const auto& file : files) {
@@ -251,7 +330,9 @@ public:
         if (!_wcsicmp(source.filename().c_str(), L"meni-shuki-rush.bundle"))
             return "{\"state\":\"failed\",\"message\":\"这是旧版 Meni 预制体包，请使用列表中的 Meni 舞台。\"}";
         if (!_wcsicmp(source.filename().c_str(), L"meni-shuki-rush-scene.bundle"))
-            return "{\"state\":\"failed\",\"message\":\"Meni 场景已在外部舞台列表中。\"}";
+            return HasExampleScene()
+                ? R"({"state":"failed","message":"Meni 场景已在外部舞台列表中。"})"
+                : R"({"state":"failed","message":"请选择 Meni 演出包的 stage.json，或将独立场景复制到外部舞台根目录后刷新。"})";
         if (!Supported(source)) return "{\"state\":\"failed\",\"message\":\"请选择有效的 UnityFS 舞台包。\"}";
         auto id=Utf8(source.stem());
         if(!SafePart(id) || !_wcsicmp(source.stem().c_str(), L"meni-shuki-rush")) return R"({"state":"failed","message":"请更换场景文件名。"})";

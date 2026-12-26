@@ -29,3 +29,9 @@
 .extScale .extRuler{touch-action:none;cursor:ew-resize}.extScale .extRuler:disabled{cursor:default}
 .lightStrip{height:22px;position:relative;border-radius:var(--r)}.lightStrip i{position:absolute;height:100%;width:2px;background:var(--fg);box-shadow:0 0 0 1px var(--stage-bg)}
 .extDuration{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.externalBox .extDuration input[type=number]{width:105px}
+#external-materials .track-detail{grid-template-columns:minmax(0,1fr)}
+#external-materials label:has(input[type=color]){display:flex;align-items:center;gap:8px}
+#external-materials input[type=color]{width:46px}
+#external-materials .chips{flex-wrap:wrap}
+#external-materials .chips button{flex:0 0 auto}
+#external-materials input[type=search]{width:100%}

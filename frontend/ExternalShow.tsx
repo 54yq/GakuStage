@@ -16,7 +16,7 @@ export type ShowStatus = {
   autoLayout?:number; hidden:number; propCount:number
   forces?: { active:number; packageWind:number; linked:number; managers:number; shared:number; verified:number; disabled:number; sources:number }
   manualCast?:number;lipOffsetMs:number;lipStrength:number;beamStrength:number
-  shadowAngle:number;shadowLength:number;shadowDensity:number;suppressCostumeShadow:number
+  shadowAngle:number;shadowLength:number;shadowDensity:number;shadowHeight:number;suppressCostumeShadow:number
   rig?: {id:number;label:string;slot:number;mouthMatched:number;mouthApplied:number;mouthPeak:number;mouthFailures:number;chains:number; adjusted:number; grounded:number; taken?:number
     graph?:{verified?:number}; physicsDriver?:string}[]
 }
@@ -334,6 +334,77 @@ function PropsEditor({onError,follow,time,show,stageId,meni,profile,duration}:Pl
     </>}
   </fieldset>
 }
+const projectionDefaults={shadows:true,size:1,shadowAngle:0,shadowLength:100,shadowDensity:100,shadowHeight:0}
+type Projection=typeof projectionDefaults
+function ProjectionControls({show,stageId,meni,effect}:{
+  show:ShowStatus;stageId:string;meni:boolean;effect:(values:object)=>Promise<boolean>
+}){
+  const key='gakustage.projection.v1.'+stageId
+  const snapshot=():Projection=>({
+    shadows:!!show.shadows,size:show.size??1,shadowAngle:show.shadowAngle??0,shadowLength:show.shadowLength??100,
+    shadowDensity:show.shadowDensity??100,shadowHeight:meni?0:show.shadowHeight??0
+  })
+  const [value,display]=useState(snapshot)
+  const [note,message]=useState('')
+  const edits=React.useRef(0)
+  const current=React.useRef(snapshot)
+  current.current=snapshot
+  React.useEffect(()=>{
+    if(!edits.current)display(snapshot())
+  },[show.shadows,show.size,show.shadowAngle,show.shadowLength,show.shadowDensity,show.shadowHeight])
+  async function update(delta:Partial<Projection>,notice=''){
+    message('')
+    display(v=>({...v,...delta}))
+    ++edits.current
+    const applied=await effect(delta)
+    if(!--edits.current){
+      if(applied)message(notice)
+      else display(current.current())
+    }
+  }
+  function save(){
+    try{localStorage.setItem(key,JSON.stringify(value));message('已保存本舞台的投影设置')}
+    catch{message('无法保存投影设置')}
+  }
+  function restore(){
+    try{
+      const data=JSON.parse(localStorage.getItem(key)||'null')
+      if(!data){message('这个舞台还没有保存的投影设置');return}
+      const {shadows,size,shadowAngle,shadowLength,shadowDensity,shadowHeight}=data
+      if(typeof shadows!=='boolean'||!Number.isFinite(size)||size<.1||size>3||
+         ![shadowAngle,shadowLength,shadowDensity,shadowHeight].every(Number.isInteger)||
+         Math.abs(shadowAngle)>180||shadowLength<0||shadowLength>250||shadowDensity<0||shadowDensity>150||Math.abs(shadowHeight)>100)
+        throw Error()
+      void update({shadows,size,shadowAngle,shadowLength,shadowDensity,shadowHeight:meni?0:shadowHeight},'已读取投影设置')
+    }catch{message('投影设置无效，已保留当前值')}
+  }
+  function range(field:Exclude<keyof Projection,'shadows'>,label:string,lo:number,hi:number,unit='%'){
+    const scale=field==='size'?100:1
+    const number=Math.round(value[field]*scale)
+    return <label>{label} {number}{unit}
+      <input aria-label={label} type="range" min={lo} max={hi} value={number}
+        onChange={e=>void update({[field]:e.target.valueAsNumber/scale})}/></label>
+  }
+  return <>
+    <label><input type="checkbox" checked={value.shadows} onChange={e=>void update({shadows:e.target.checked})}/> 人物地面投影</label>
+    {!meni&&<small>在「材质转移」中将水平部件设为地面，即可接收人物投影。</small>}
+    {value.shadows&&<>
+      <div className="ext-roles">
+        {range('size','投影范围',10,300)}{range('shadowDensity','投影浓度',0,150)}
+        {range('shadowAngle','投影方向',-180,180,'°')}{range('shadowLength','投影长度',0,250)}
+        {!meni&&range('shadowHeight','地面相对高度',-100,100,' cm')}
+      </div>
+      <small>投影采样点 {show.contacts??0}{!meni&&' · 高度以人物站立面为零点，只校准投影。'}</small>
+    </>}
+    <div className="btn-row">
+      <button className="btn btn-outline btn-sm" onClick={save}>保存投影</button>
+      <button className="btn btn-outline btn-sm" onClick={restore}>读取投影</button>
+      <button className="btn btn-outline btn-sm" onClick={()=>void update(projectionDefaults,'已恢复默认投影')}>重置投影</button>
+    </div>
+    {note&&<small role="status">{note}</small>}
+  </>
+}
+
 export function ExternalShow({show, pack, meni, follow, onError,time,duration,profile,stageId}:Playback & {pack?:Package}) {
   const durationKey='gakustage.duration.v1.'+stageId
   const [seconds,setSeconds]=useState(()=>{
@@ -398,9 +469,9 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     } finally {setBusy(false)}
   }
   const effect=(values:object)=>send('stage.external.transport',{stageId,operation:'effects',...values})
-  const toggle=(field:'suppressCostumeShadow'|'ground'|'props'|'shadows'|'first'|'second',label:string)=>
+  const toggle=(field:'suppressCostumeShadow'|'ground'|'props'|'first'|'second',label:string)=>
     <label><input type="checkbox" checked={!!show[field]} onChange={e=>void effect({[field]:e.target.checked})}/> {label}</label>
-  function tuning(key:'lipOffsetMs'|'lipStrength'|'beamStrength'|'shadowAngle'|'shadowLength'|'shadowDensity',label:string,min:number,max:number,unit='%',fallback=100){
+  function tuning(key:'lipOffsetMs'|'lipStrength'|'beamStrength',label:string,min:number,max:number,unit='%',fallback=100){
     const value=show[key]??fallback
     return <label>{label} {value}{unit}
       <input aria-label={label} type="range" min={min} max={max} defaultValue={value}
@@ -421,14 +492,6 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     setBusy(true)
     try{await send('stage.external.transport',{stageId,operation:'cast',...fields})}
     finally{setBusy(false)}
-  }
-  function slider(key:'gain'|'size',title:string,max:number) {
-    const scale=key==='size'?100:1
-    return <label>{title} {Math.round(show[key]*scale)}%
-      <input key={key} type="range" min={key==='size'?10:0} max={max} defaultValue={Math.round(show[key]*scale)}
-        onChange={e=>{
-          void effect({[key]:e.target.valueAsNumber/scale})
-        }}/></label>
   }
   return <>
     {!profile&&<>
@@ -512,17 +575,15 @@ export function ExternalShow({show, pack, meni, follow, onError,time,duration,pr
     {createPortal(<ExternalMaterials key={stageId} stageId={stageId}/>,document.getElementById('external-materials')!)}
     </>}
     {createPortal(<section className="sub-box externalBox">
-      <h3>{meni?'灯光与接触阴影':'角色灯光'}</h3>
+      <h3>{profile?'角色灯光':'灯光与接触阴影'}</h3>
       {!meni&&!show.lightCount&&<small>当前场景未发现可写的角色光照参数，可先编辑并保存灯光。</small>}
       <ExternalLighting time={time} stageId={stageId} meni={meni} limit={limit} seek={follow?undefined:f=>seekFrame(f,onError,profile,stageId)}>
       {meni&&tuning('beamStrength','舞台灯色映射',0,200,'%',65)}
       </ExternalLighting>
       <span className="muted">已写入 {show.lit} 个角色灯光参数</span>
-    {meni && <>
-      <div className="btn-row">{toggle('shadows','人物地面投影')}{slider('size','范围',300)}{toggle('ground','地面暗纹')}</div>
-      <div className="btn-row">{toggle('suppressCostumeShadow','隐藏原服装阴影')}</div>
-      {!!show.shadows&&<div className="btn-row">{tuning('shadowAngle','投影方向',-180,180,'°',0)}{tuning('shadowLength','投影长度',0,250)}{tuning('shadowDensity','投影浓度',0,150)}</div>}
-      <p className="muted">投影采样点 {show.contacts}</p>
+    {!profile && <>
+      <ProjectionControls show={show} stageId={stageId} meni={meni} effect={effect}/>
+      {meni&&<div className="btn-row">{toggle('ground','地面暗纹')}{toggle('suppressCostumeShadow','隐藏原服装阴影')}</div>}
     </>}
     </section>,document.getElementById('external-effects')!)}
     {(meni||duration>0) && createPortal(<>

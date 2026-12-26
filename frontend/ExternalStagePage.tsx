@@ -3,34 +3,81 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { requestStage } from './app.js'
 
+const fileStatus = {
+  ready: '演出文件齐全',
+  scene: '仅有场景',
+  missingScene: '缺少主场景',
+  missingTracks: '缺少演出轨道',
+  invalid: '清单无效',
+  unchecked: '文件未核对',
+}
+type PackageEntry = Package & { scene?: string; availability?: keyof typeof fileStatus; missing?: string }
 interface ExternalStagePreset {
   id: string
   name: string
-  subtitle: string
   source: 'builtin' | 'imported'
   fileName: string
+  availability: keyof typeof fileStatus
+  missing?: string
+  canMount: boolean
+  playable: boolean
 }
 
-const STAGE_PRESETS: ReadonlyArray<ExternalStagePreset> = [
-  {
-    id: 'meni-shuki-rush',
-    name: 'Meni Shuki Rush',
-    subtitle: '示例演出 · 独立时间轴',
-    source: 'builtin',
-    fileName: 'meni-shuki-rush-scene.bundle',
-  },
-]
+const exampleId = 'meni-shuki-rush'
+const exampleFile = 'meni-shuki-rush-scene.bundle'
+const exampleScene = 'Scenes/' + exampleFile
+
+function catalogPresets(library: PackageEntry[], packages: string[], meniScene?: boolean) {
+  const entries = new Map<string, PackageEntry>()
+  const mountable = new Set(packages)
+  const files = new Set(mountable)
+  let example: PackageEntry | undefined
+  for (const pack of library) {
+    const scene = pack.scene || pack.performance || ''
+    if (pack.id === exampleId && (!scene || scene === exampleScene)) {
+      example = pack
+      continue
+    }
+    if (!scene && pack.availability !== 'invalid') continue
+    const key = pack.id + '/' + scene
+    entries.set(key, pack)
+    // Missing scenes are absent from the list of mountable bundles.
+    if (pack.availability === 'missingScene' || pack.availability === 'invalid') files.add(key)
+  }
+  const presets: ExternalStagePreset[] = [{
+    id: exampleId, name: 'Meni Shuki Rush', source: 'builtin', fileName: exampleFile,
+    availability: meniScene === false ? 'missingScene' : example?.availability ?? (meniScene ? 'scene' : 'unchecked'),
+    canMount: meniScene !== false && example?.availability !== 'missingScene',
+    playable: meniScene !== false && example?.performance === exampleScene && (!example.availability || example.availability === 'ready'),
+    missing: meniScene === false ? exampleScene : example?.missing,
+  }]
+  for (const fileName of files) {
+    const pack = entries.get(fileName)
+    const canMount = mountable.has(fileName) && pack?.availability !== 'missingScene'
+    presets.push({
+      id: fileName, fileName, source: 'imported',
+      name: pack?.name || fileName.replace(/\.(bundle|unity3d)$/i, ''),
+      availability: pack?.availability ?? (pack?.performance ? 'unchecked' : 'scene'),
+      missing: pack?.missing,
+      canMount,
+      playable: canMount && !!pack?.performance && (!pack.availability || pack.availability === 'ready'),
+    })
+  }
+  return presets
+}
 
 export function ExternalStagePage({
   library,
   packages,
+  meniScene,
   command,
   status,
   activeStageId,
   switching,
 }: {
-  library: Package[]
+  library: PackageEntry[]
   packages: string[] | null
+  meniScene?: boolean
   command: (action: string, fields?: { value?: string | boolean }) => Promise<boolean>
   status: number
   activeStageId: string
@@ -41,16 +88,7 @@ export function ExternalStagePage({
   const [filter, setFilter] = React.useState<'ALL' | 'builtin' | 'imported'>('ALL')
   const [search, setSearch] = React.useState('')
 
-  const presets: ExternalStagePreset[] = [
-    ...STAGE_PRESETS,
-    ...(packages ?? []).map((fileName): ExternalStagePreset => ({
-      id: fileName,
-      name: library.find(p=>fileName===p.id+'/'+p.performance)?.name || fileName.replace(/\.(bundle|unity3d)$/i, ''),
-      subtitle: library.some(p=>fileName===p.id+'/'+p.performance)?'整套演出':'独立场景',
-      source: 'imported',
-      fileName,
-    })),
-  ]
+  const presets = React.useMemo(() => catalogPresets(library, packages ?? [], meniScene), [library, packages, meniScene])
 
   const loaded = status === 1
   const loading = status === 2
@@ -179,7 +217,7 @@ export function ExternalStagePage({
       <div className="panel-card">
         <div className="externalIntro">
           {statusBadge}
-          <p className="muted">解包后选择 stage.json 导入整套演出，也可以只导入 Unity 场景。</p>
+          <p className="muted">选择 stage.json 导入整套演出，也可以只导入 Unity 场景。文件状态按清单检查，实际兼容性以载入结果为准。</p>
         </div>
         {importNotice && <p className="notice" style={{ marginBottom: 12 }}>{importNotice}</p>}
         {failed && (
@@ -195,19 +233,21 @@ export function ExternalStagePage({
             const isMounted = isSelected && loaded
             const isMounting = isSelected && loading
             const isBuiltin = preset.source === 'builtin'
-            const playable = library.some(p=>isBuiltin ? p.id==='meni-shuki-rush' && p.performance==='Scenes/'+preset.fileName :
-              p.performance && preset.fileName===p.id+'/'+p.performance)
+            const { playable, canMount, availability, missing } = preset
             return (
               <article key={preset.id} className={`externalTile${isMounted ? ' active' : ''}`}>
                 <div className={isBuiltin?'externalArt example':'externalArt'}>
                   <svg width="68" height="68" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
                     <path d="M4 24 32 10 60 24 32 38Z M4 33 32 47 60 33 M4 42 32 56 60 42"/>
                   </svg>
-                  <span className="badge">{isBuiltin ? '示例' : '已导入'} · {isMounted?'已接入':isMounting?'接入中':'已就绪'}</span>
+                  <span className="badge">{isBuiltin ? '示例' : '已导入'} · {isMounted?'已接入':isMounting?'接入中':fileStatus[availability]}</span>
                 </div>
                 <div className="externalInfo">
                   <h3 className="stageTitle" title={preset.name}>{preset.name}</h3>
-                  <div className="meta">{preset.subtitle}</div>
+                  <div className="meta" style={{overflowWrap:'anywhere'}}>
+                    {missing ? '请补齐 ' + missing : availability === 'invalid' ? '请检查演出清单 stage.json' :
+                      playable ? (isBuiltin ? '示例演出 · 独立时间轴' : '整套演出') : '独立场景'}
+                  </div>
                   <code className="asset">{preset.fileName}</code>
                 </div>
                 <div className="externalActions">
@@ -217,7 +257,7 @@ export function ExternalStagePage({
                     type="button"
                     aria-busy={pending==='mount'+preset.id}
                     className={`btn ${isMounted ? 'btn-danger' : 'btn-outline'}${pending==='mount'+preset.id?' mountBusy':''}`}
-                    disabled={!packages || switching || loading}
+                    disabled={!packages || switching || loading || (!isMounted && !canMount)}
                     onClick={() => handleMountClick(preset)}
                   >
                     {pending==='mount'+preset.id?'载入中':isMounted ? '卸载舞台' : '仅载入场景'}

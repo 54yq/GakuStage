@@ -1,8 +1,9 @@
-"""Build a standalone D3D11 additive overlay on Windows.
+"""Build the standalone D3D11 tint and reflection overlays on Windows.
 Usage: python tools/build_external_gloss.py SCENE.bundle PREFAB.bundle OUTPUT_DIR
 Requires UnityPy and lz4. No game files or original assets are written.
 """
 import ctypes as c
+from copy import copy, deepcopy
 import hashlib
 import struct
 import sys
@@ -11,6 +12,7 @@ import UnityPy
 import lz4.block
 
 SOURCE = '1f58cc6ee0bc7fd5847a19d950b2c936484aa2bc12bdc4b53aba9b41de37036d'
+PREFAB = '17eafab1d4fc36cd04509dc70ff79d08904051308fa0d081dd3128aa0dbfa11c'
 dll=c.WinDLL('d3dcompiler_47.dll')
 ptr=c.c_void_p
 def read(p):
@@ -71,8 +73,23 @@ def shader_data(sh):
     assert struct.unpack_from('<I',raw,offset+28)[0]==n+38 and len(raw)==i+n+10
     return raw,i,n
 
+def verify_layout(form):
+    props={p['m_Name']:p['m_Type'] for p in form['m_PropInfo']['m_Props']}
+    assert props['_StageAwningPalette']==props['_StageGround']==props['_StageSkip']==2
+    p=form['m_SubShaders'][0]['m_Passes'][0]
+    names=dict(p['m_NameIndices'])
+    params=p['progFragment']['m_CommonParameters']
+    globals_cb=next(b for b in params['m_ConstantBuffers'] if b['m_NameIndex']==names['$Globals'])
+    offsets={item['m_NameIndex']:item['m_Index'] for item in globals_cb['m_VectorParams']}
+    for name,offset in [('_StageAmbientRow',32),('_GakuExternalStageLightFrame',36),('_Cutoff',64),
+                        ('_StageSkip',68),('_StageGrade',80),('_StageGround',100),('_StageAwningPalette',104),
+                        ('_GakuExternalStageContacts',112),('_GakuExternalStageContactCount',1072),
+                        ('_GakuExternalStageContactSize',1076)]:
+        assert offsets[names[name]]==offset
+
 def build(bundle,prefab,out):
     assert hashlib.sha256(bundle.read_bytes()).hexdigest()==SOURCE
+    assert hashlib.sha256(prefab.read_bytes()).hexdigest()==PREFAB
     out.mkdir(parents=True,exist_ok=True)
     env=UnityPy.load(str(bundle))
     shader=get(env,'Shader','GakuMotion/ExternalStageStatic')
@@ -89,54 +106,89 @@ def build(bundle,prefab,out):
     sh['compressedBlob']=list(blob)
     sh['compressedLengths']=[[len(blob)]]
     sh['decompressedLengths']=[[len(raw)]]
-    form=sh['m_ParsedForm']
-    form['m_Name']='GakuStage/ReflectionLayer'
-    sub=form['m_SubShaders'][0]
+    verify_layout(sh['m_ParsedForm'])
+    sub=sh['m_ParsedForm']['m_SubShaders'][0]
     add=get(env,'Shader','GakuMotion/ExternalStageAdditive').read_typetree()['m_ParsedForm']['m_SubShaders'][0]
     sub['m_Tags']=add['m_Tags']
     state=sub['m_Passes'][0]['m_State']
     for k in ['rtBlend0','zWrite','m_Tags']:
         state[k]=add['m_Passes'][0]['m_State'][k]
-    state['gpuProgramID']=582147
     state['zTest']['val']=3.0 # Equal: only shade pixels covered by the original opaque pass
-    digest=hashlib.sha256(code).digest()
-    sh['m_AssetGUID']={f'data[{j}]':v for j,v in enumerate(struct.unpack('<4I',digest[:16]))}
+    blend=state['rtBlend0']
+    blend['srcBlendAlpha']['val']=0.
+    blend['destBlendAlpha']['val']=1.
+    blend['colMask']['val']=14. # RGB, preserve the destination alpha
     carrier=UnityPy.load(str(prefab))
-    selected={}
-    for o in carrier.objects:
-        selected.setdefault(o.type.name,o)
-    meta,mat,ps=[selected[k] for k in ('AssetBundle','Material','Shader')]
+    objects=list(carrier.objects)
+    meta=next(o for o in objects if o.type.name=='AssetBundle')
+    materials=[o for o in objects if o.type.name=='Material']
+    shader=next(o for o in objects if o.type.name=='Shader')
     cab=meta.assets_file
     assert cab.unity_version=='6000.0.77f1' and not cab.script_types
-    cab.objects={o.path_id:o for o in (meta,mat,ps)}
+    # The carrier has a single Shader object. Reuse a discarded mesh ID for
+    # the second copy with a different blend state and a separate asset GUID.
+    tint=copy(shader)
+    tint.path_id=next(o.path_id for o in objects if o.type.name=='Mesh')
+    cab.objects={meta.path_id:meta}
     cab.externals=[]
-    ps.save_typetree(sh)
     material=get(env,'Material','material_00').read_typetree()
-    material['m_Name']='ReflectionLayer'
-    material['m_Shader']['m_PathID']=ps.path_id
+    material['m_CustomRenderQueue']=-1
     props=material['m_SavedProperties']
     for _,v in props['m_TexEnvs']:v['m_Texture']['m_PathID']=0
-    props['m_Floats']=[('_StageGround',.35)]
     props['m_Colors']=[]
-    mat.save_typetree(material)
     info=meta.read_typetree()
+    info['m_PreloadTable']=[]
+    info['m_Container']=[]
+    # UnityEngine.Rendering.BlendMode: DstColor Zero, then One OneMinusSrcAlpha.
+    layers=[('reflection',shader,'Transparent-99',1.,10.),('tint',tint,'Transparent-100',2.,0.)]
+    digest=hashlib.sha256(code).digest()
     info['m_Name']=info['m_AssetBundleName']='gakustage-reflection-'+digest.hex()[:12]
-    info['m_PreloadTable']=[{'m_FileID':0,'m_PathID':x.path_id} for x in (ps,mat)]
-    info['m_Container']=[('reflection.mat',dict(preloadIndex=0,preloadSize=2,asset=info['m_PreloadTable'][1]))]
+    for index,(name,ps,queue,src,dst) in enumerate(layers):
+        mat=materials[index]
+        for obj in (ps,mat):
+            cab.objects[obj.path_id]=obj
+            info['m_PreloadTable'].append({'m_FileID':0,'m_PathID':obj.path_id})
+        info['m_Container'].append((name+'.mat',dict(preloadIndex=2*index,preloadSize=2,asset=info['m_PreloadTable'][-1])))
+        layer=deepcopy(sh)
+        form=layer['m_ParsedForm']
+        form['m_Name']='GakuStage/'+name.title()+'Layer'
+        guid=hashlib.sha256(digest+name.encode('ascii')).digest()
+        layer['m_AssetGUID']={f'data[{j}]':v for j,v in enumerate(struct.unpack('<4I',guid[:16]))}
+        sub=form['m_SubShaders'][0]
+        state=sub['m_Passes'][0]['m_State']
+        state['gpuProgramID']=582147+index
+        for owner in (sub,state):
+            tags=owner['m_Tags']['tags']
+            owner['m_Tags']['tags']=[(k,queue if k=='QUEUE' else v) for k,v in tags]
+        state['rtBlend0']['srcBlend']['val']=src
+        state['rtBlend0']['destBlend']['val']=dst
+        ps.save_typetree(layer)
+        material['m_Name']=name.title()+'Layer'
+        material['m_Shader']['m_PathID']=ps.path_id
+        props['m_Floats']=[('_StageGround',.35),('_StageAwningPalette',0.),('_StageSkip',-2. if name=='tint' else 0.)]
+        mat.save_typetree(material)
     meta.save_typetree(info)
     cab.name='CAB-'+digest.hex()[:32]
     carrier.file.files={cab.name:cab}
     data=carrier.file.save(packer='lz4')
     check=UnityPy.load(data)
-    assert len(list(check.objects))==3
-    target=check.container['reflection.mat'].read()
-    verify=target.m_Shader.read_typetree()
-    assert verify['m_ParsedForm']['m_Name']==form['m_Name']
-    assert shader_data(verify)[0]==raw
+    assert len(list(check.objects))==5
+    for name,_,queue,src,dst in layers:
+        target=check.container[name+'.mat'].read()
+        assert target.m_CustomRenderQueue==-1
+        verify=target.m_Shader.read_typetree()
+        assert verify['m_ParsedForm']['m_Name']=='GakuStage/'+name.title()+'Layer'
+        verify_layout(verify['m_ParsedForm'])
+        sub=verify['m_ParsedForm']['m_SubShaders'][0]
+        state=sub['m_Passes'][0]['m_State']
+        assert all(dict(t['m_Tags']['tags'])['QUEUE']==queue for t in (sub,state))
+        assert state['zTest']['val']==3 and state['zWrite']['val']==0
+        assert [state['rtBlend0'][k]['val'] for k in ('srcBlend','destBlend','srcBlendAlpha','destBlendAlpha','colMask')]==[src,dst,0,1,14]
+        assert shader_data(verify)[0]==raw
     (out/'reflection.bundle').write_bytes(data)
     lines=[', '.join(str(b) for b in data[i:i+24])+',\n' for i in range(0,len(data),24)]
-    (out/'ExternalReflection.inl').write_text('// Generated by tools/build_external_gloss.py\n'+''.join(lines))
-    print('Verified independent reflection layer:',len(data),'bytes')
+    (out/'ExternalReflection.inl').write_bytes(('// Generated by tools/build_external_gloss.py\n'+''.join(lines)).encode('ascii'))
+    print('Verified tint and reflection layers:',len(data),'bytes')
 
 if __name__=='__main__':
     build(*map(Path,sys.argv[1:]))

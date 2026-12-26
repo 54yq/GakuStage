@@ -36,6 +36,10 @@ GakuStage 与 [GakuMotion](https://github.com/crested-ezios/GakuMotion) 共用�
 
 chinosk6 与 GakumasTranslationData 贡献者，https://github.com/chinosk6/GakumasTranslationData/releases/tag/v2.3.78 。以 GakumasTranslationData.zip 中 local-files/genericTrans/genericTrans/lyrics/srt_*.json 验证兼容性。src/LocalifyLyrics.hpp 独立实现格式读取，通过本机 Localify 的 resource-index.json 选择用户已安装的资源。未引入仓库代码，未取得新增歌词包的再分发授权，下载包与对比明细不随 Stage 发布。
 
+### 2026-12-26 外部材质开发工具
+
+`tools/build_external_gloss.py` 延续原有离线流程，使用 K0lb3 的 [UnityPy 1.25.4](https://github.com/K0lb3/UnityPy)（MIT）和 python-lz4 贡献者的 [lz4 4.4.5](https://github.com/python-lz4/python-lz4)（BSD）公开接口读写序列化对象和压缩块。开发用 Python 包未随插件分发。脚本以本机旧版 Meni 场景及预制体为输入，版本由脚本中的两个 SHA-256 固定，复用既有 ExternalStageStatic 顶点程序与 Unity 材质结构。`tools/ExternalFloor.hlsl` 由 Stage 实现像素计算，生成的 `src/ExternalReflection.inl` 仅含双层辅助资源，不含舞台网格、贴图、音频或动作。原舞台包与制作素材需自行提供，发布规则继续排除 ExternalStage。未引入第三方灯光或资源管理插件。
+
 ### 离线口型开发工具
 
 tools/vocal_mouth.py 独立实现，调用本机解包环境的 [NumPy 2.0.2](https://github.com/numpy/numpy/tree/v2.0.2)（NumPy Developers，BSD-3-Clause，数组与频谱计算）和 [UnityPy 1.25.4](https://github.com/K0lb3/UnityPy)（K0lb3，MIT，读取本地 Unity 包）公开 Python 接口。未移植或修改上游源码，开发依赖和游戏音频不随插件分发。

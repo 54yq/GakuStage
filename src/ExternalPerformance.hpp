@@ -246,7 +246,7 @@ struct Show {
     }
     StageHeadHold faceApi;
     StageFaceOwnership faceOwnership;
-    void *getSceneEnabled{}, *setSceneEnabled{}, *getEffector{}, *photoLook{}, *lookActor{}, *photoEffector{};
+    void *getSceneEnabled{}, *setSceneEnabled{}, *getEffector{}, *photoLook{}, *lookActor{}, *photoEffector{}, *activeInHierarchy{};
     void HoldSceneInputs(IL& il, Actor& a) {
         if (!Alive(il,a.controller)) return;
         auto* actor = il.gcTarget(a.controller);
@@ -354,6 +354,7 @@ struct Show {
         auto* children=il.FindMethodWithParams(go,"GetComponentsInChildren",2,"System.Type","Boolean");
         auto* bone=il.FindMethodWithParams(anim,"GetBoneTransform",1,"HumanBodyBones");
         auto* active=il.classGetMethod(go,"get_activeInHierarchy",0);
+        activeInHierarchy=active;
         setAnimatorRoot=il.classGetMethod(anim,"set_rootPosition",1);
         getApplyRoot=il.classGetMethod(anim,"get_applyRootMotion",0);
         setApplyRoot=il.classGetMethod(anim,"set_applyRootMotion",1);
@@ -703,7 +704,7 @@ struct Show {
             }
         },background);
     }
-    int beamStrength=65,shadowAngle{},shadowLength=100,shadowDensity=100,gloss=100;
+    int beamStrength=65,shadowAngle{},shadowLength=100,shadowDensity=100,shadowHeight{};
     static std::array<float,3> BeamAt(float frame){
         struct Key{int frame;std::array<int,3> rgb;};
         static constexpr Key keys[]={
@@ -731,7 +732,7 @@ struct Show {
         const auto beam=meni?BeamAt(frame):std::array<float,3>{};
         if(meni){
             Global(il,"_GSFloorHeight",origin.y);
-            Global(il,"_GSFloorGloss",gloss*.01f);
+            Global(il,"_GSFloorGloss",1.f);
             Global(il,"_GSFloorShade",.7f);
             for(int i=0;i<3;i++)Global(il,i==0?"_GSRed":i==1?"_GSGreen":"_GSBlue",beam[i]);
         }
@@ -762,47 +763,66 @@ struct Show {
         void* args[]{il.stringNew(name),&value}; void* exc=nullptr;
         il.runtimeInvoke(setFloat,nullptr,args,&exc);
     }
+    static float FootWeight(float y){
+        return .65f*(1.f-std::clamp((y-.065f)/.18f,0.f,1.f));
+    }
+    static std::array<float,4> Project(Vector3 v,Vector3 cast,float plane,float weight){
+        float y=std::clamp(v.y-plane,0.f,3.f);
+        return {v.x+y*cast.x,plane,v.z+y*cast.z,weight};
+    }
     void Shadows(IL& il,bool enabled,float size){
-        if(!enabled || !vectors || !setVectors){
+        if(!enabled || shadowDensity==0 || !vectors || !setVectors || !setFloat){
             if(contacts) Global(il,"_GakuExternalStageContactCount",0);
             contacts=0;return;
         }
         auto* array=il.gcTarget(vectors);
         auto* data=reinterpret_cast<std::array<float,4>*>(static_cast<char*>(array)+32);
         int count=0;
-        const int visible=int(std::count_if(actors.begin(),actors.end(),[](auto& a){return !a.invisible;}));
-        const int budget=60/std::max(visible,1);
-        for(auto& a:actors) if(!a.invisible && Alive(il,a.bones[0].handle)){
-            const auto stop=std::min(count+budget,60);
-            if(count>=60) break;
-            auto pos=[&](int id){return il.ReadValue<Vector3>(getPos,il.gcTarget(a.bones[id].handle));};
+        const float plane=origin.y+(meni?0.f:shadowHeight*.01f);
+        const auto cast=(basis*Quaternion::FromEulerDegreesXYZ(0,float(shadowAngle),0)).Rotate({.0043f*shadowLength,0,-.0039f*shadowLength});
+        std::array<Actor*,60> visible{};
+        int remaining=0;
+        for(auto& a:actors){
+            if(a.invisible || !Alive(il,a.bones[0].handle))continue;
+            auto* go=il.Invoke(il.mComponentGetGo,il.gcTarget(a.bones[0].handle));
+            if(!go || !il.ReadBool(activeInHierarchy,go))continue;
+            if(!a.renderers.empty() && std::none_of(a.renderers.begin(),a.renderers.end(),[&](void* h){
+                return il.ReadBool(il.mRendererGetEnabled,il.gcTarget(h));
+            }))continue;
+            visible[remaining++]=&a;
+            if(remaining==60)break;
+        }
+        for(int k=0;remaining>0;++k,--remaining){
+            auto& a=*visible[k];
+            const int stop=count+(60-count)/remaining;
+            auto pos=[&](int id){
+                auto* h=a.bones[id].handle;
+                Vector3 invalid{NAN,NAN,NAN};
+                return h?il.ReadValue<Vector3>(getPos,il.gcTarget(h),invalid):invalid;
+            };
             auto p=pos(0);
+            if(!CameraFinite(p))continue;
             float lowest=INFINITY;
             const int soft=count++;
             for(int ankle:{5,6}) {
-                if(!a.bones[ankle].handle) continue;
-                auto heel=pos(ankle),toe=a.bones[ankle+14].handle?pos(ankle+14):heel;
+                auto heel=pos(ankle),toe=pos(ankle+14);
+                if(!CameraFinite(heel))continue;
+                if(!CameraFinite(toe))toe=heel;
                 auto foot=Vector3::Lerp(heel,toe,.55f);
-                float y=std::min(heel.y,toe.y)-origin.y;
+                float y=std::min(heel.y,toe.y)-plane;
                 lowest=std::min(lowest,y);
-                float fade=std::clamp(1.f-(y-.065f)/.18f,0.f,1.f);
-                if(fade>0 && count<stop) data[count++]={foot.x,origin.y,foot.z,fade*.65f};
+                float weight=FootWeight(y);
+                if(weight>0 && count<stop) data[count++]={foot.x,plane,foot.z,weight};
             }
             a.foot=std::isfinite(lowest)?lowest:0.f;
-            // The Meni receiver supports 60 ellipses. Lay the skeleton down
-            // along a common stage-local light direction, reserving both feet.
-            auto cast=(basis*Quaternion::FromEulerDegreesXYZ(0,float(shadowAngle),0)).Rotate({.0043f*shadowLength,0,-.0039f*shadowLength});
-            float fade=std::clamp(1.f-(a.foot-.08f)/1.1f,.05f,1.f);
-            auto project=[&](Vector3 v,float weight){
-                float y=std::clamp(v.y-origin.y,0.f,3.f);
-                return std::array<float,4>{v.x+y*cast.x,origin.y,v.z+y*cast.z,weight*fade};
-            };
-            data[soft]=project(p,-.39f);
+            float fade=std::clamp(1.f-(a.foot-.08f)/1.1f,0.f,1.f);
+            data[soft]=Project(p,cast,plane,-.39f*fade);
             for(int id:{8,10,3,4,15,16,1,2,13,14,17,18,7,9,11,12,54}){
                 if(count>=stop) break;
-                if(!a.bones[id].handle) continue;
+                auto joint=pos(id);
+                if(!CameraFinite(joint))continue;
                 float w=(id==7 || id==8 || id==54)?-.37f:id==10?.36f:id<7?.44f:.29f;
-                data[count++]=project(pos(id),w);
+                data[count++]=Project(joint,cast,plane,w*fade);
             }
         }
         for(int i=0;i<count;i++) data[i][3]*=shadowDensity*.01f;
@@ -884,7 +904,7 @@ struct Show {
         previewing=false;
     }
     void Configure(bool isMeni,float duration){
-        beamStrength=65;shadowAngle=0;shadowLength=shadowDensity=gloss=100;
+        beamStrength=65;shadowAngle=shadowHeight=0;shadowLength=shadowDensity=100;
         manualCast=false;lipOffsetMs=0;lipStrength=100;
         example=isMeni;
         customDuration=0;
@@ -1125,7 +1145,8 @@ struct Show {
         if(meni){
             suppressCostumeShadow=true;
             costumeShadow.Bind(il,owner,bg);
-
+        }
+        if(meni || !reflections.targets.empty()){
             shader=il.FindClass("UnityEngine","Shader");
             auto* vector=il.FindClass("UnityEngine","Vector4");
             if(shader && vector && il.arrayNew) {
@@ -1247,8 +1268,8 @@ struct Show {
             Props(il,seconds*30.f,props && !follow);
             LightFrame(il,seconds*30.f,color,strength,lighting.FollowStrength(),lighting.fixed);
             costumeShadow.Apply(il,suppressCostumeShadow && tracks && !follow && bound && issue.empty());
-            Shadows(il,shadows,size);
         }
+        Shadows(il,shadows && (meni || reflections.needsShadows),size);
     }
     void ApplyGeneral(IL& il,float seconds){
         if(!scene || meni)return;
@@ -1309,6 +1330,7 @@ struct Show {
             R"(,"beamStrength":)"+num(beamStrength)+
             R"(,"shadowLength":)"+num(shadowLength)+
             R"(,"shadowAngle":)"+num(shadowAngle)+
+            R"(,"shadowHeight":)"+num(shadowHeight)+
             R"(,"shadowDensity":)"+num(shadowDensity)+
             R"(,"suppressCostumeShadow":)"+num(suppressCostumeShadow)+
             R"(,"lipStrength":)"+num(lipStrength)+R"(,"propNames":)"+names+R"(],"frameLimit":)"+num(frameLimit)+R"(,"lightCount":)"+num(lights.size())+R"(,"attachments":)"+available+R"(],"motionSeconds":)"+lengths+R"(],"cameraSeconds":)"+
@@ -1330,10 +1352,8 @@ struct Show {
         ReleasePose(il);
         Props(il,0,false);
         LightFrame(il,0,0,0,0);
-        if(meni){
-            costumeShadow.Clear(il);
-            Shadows(il,false,1);
-        }
+        if(meni)costumeShadow.Clear(il);
+        Shadows(il,false,1);
         for(auto& d:directors) Free(il,d.ref);
         directors.clear();directorDuration=0;
         for(auto& l:lights) Free(il,l.ref);

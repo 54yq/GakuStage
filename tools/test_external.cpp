@@ -77,6 +77,46 @@ int wmain(int argc,wchar_t** argv) {
     auto catalog=packages.Snapshot();
     Value doc; std::string err;
     assert(GakuMotion::jsonlite::ParseText(catalog.c_str(),doc,err));
+    assert(doc.BoolPath("meniScene",false) && doc.Find("library"));
+    bool foundMeni=false;
+    for(const auto& p:doc.Find("library")->arrayItems){
+        const auto id=p.StringPath("id","");
+        if(id=="meni-shuki-rush")foundMeni=true;
+        if(id=="meni-shuki-rush" || id=="sample-timeline" || id=="sample-profile" || id=="vmd-result"){
+            std::cout<<id<<" "<<p.StringPath("availability","")<<" "<<p.StringPath("missing","")<<"\n";
+            assert(p.StringPath("availability","")=="ready");
+        }
+    }
+    assert(foundMeni);
+    {
+        // Only create synthetic manifests in the test's private temporary directory.
+        auto dir=std::filesystem::temp_directory_path()/("stage-pkg-"+std::to_string(GetCurrentProcessId()));
+        assert(std::filesystem::create_directory(dir));
+        auto folder=dir/"GakuStage/ExternalStage/demo";
+        std::filesystem::create_directories(folder/"Scenes");
+        ExternalPackages library;
+        library.Init(dir.wstring(),{});
+        auto check=[&](const char* expected,const std::string& missing=""){
+            Value state;
+            assert(GakuMotion::jsonlite::ParseText(library.Snapshot().c_str(),state,err));
+            assert(state.StringPath("library.0.availability","")==expected);
+            assert(state.StringPath("library.0.missing","")==missing);
+            return state.BoolPath("meniScene",false);
+        };
+        std::ofstream(folder/"stage.json")<<"{";
+        assert(!check("invalid"));
+        std::ofstream(folder/"stage.json")<<R"({"version":1,"scene":"Scenes/a.bundle","performance":{"motion7":"Motions/solo.gkclip"}})";
+        check("missingScene","Scenes/a.bundle");
+        std::ofstream(folder/"Scenes/a.bundle",std::ios::binary).write("UnityFS",8);
+        check("missingTracks","Motions/solo.gkclip");
+        std::ofstream(folder/"stage.json")<<R"({"version":1,"scene":"Scenes/a.bundle"})";
+        check("scene");
+        std::ofstream(folder.parent_path()/meni::bundle,std::ios::binary).write("UnityFS",8);
+        assert(check("scene"));
+        for(auto p:{folder.parent_path()/meni::bundle,folder/"stage.json",folder/"Scenes/a.bundle",
+                    folder/"Scenes",folder,folder.parent_path(),dir/"GakuStage",dir})
+            assert(std::filesystem::remove(p));
+    }
     Value manifest;
     assert(GakuMotion::jsonlite::ParseFile(external::MotionPathToUtf8(path),manifest,err));
     assert(ResolveBundleFullPath(meni::bundle)==external::MotionPathToUtf8(path.parent_path()/"Scenes"/meni::bundle));
@@ -167,6 +207,9 @@ int wmain(int argc,wchar_t** argv) {
         layers.targets.resize(3);
         layers.targets[0].floor=layers.targets[1].floor=true;
         layers.targets[0].name="ground";
+        call("stage.external.materials",R"({"stageId":"meni-shuki-rush-scene.bundle"})");
+        call("stage.external.materialStatus",R"({"stageId":"meni-shuki-rush-scene.bundle","index":0,"name":"ground","mode":1})");
+        assert(!layers.targets[0].value.mode);
         layers.targets[2].texture=&show;
         auto edit=[&](const char* data){return GakuMotion::jsonlite::ParseText(data,doc,err)&&layers.Edit(doc);};
         assert(!edit(R"({"index":0,"name":"wrong","mode":1})"));
@@ -176,6 +219,54 @@ int wmain(int argc,wchar_t** argv) {
         assert(layers.targets[1].value.gain==200 && layers.targets[2].value.mode==0);
         assert(GakuMotion::jsonlite::ParseText(layers.Json().c_str(),doc,err));
         assert(edit(R"({"reset":true})") && layers.targets[1].value.mode==0);
+        using Layers=external::ReflectionLayers;
+        auto& a=layers.targets[0];
+        auto& b=layers.targets[1];
+        a.nativeFloor=a.floor=true;
+        a.key="/0:0:ground";
+        b.name="ground";b.key="/1:0:ground";
+        assert(!edit(R"({"index":0,"name":"ground","key":"/1:0:ground","floor":1})"));
+        assert(!edit(R"({"index":0,"name":"ground","floor":0})"));
+        assert(edit(R"({"index":1,"name":"ground","floor":1,"base":255,"brightness":220,"receive":200})"));
+        assert(b.value.brightness==200 && b.value.base==255 && b.Receives() && b.NeedsPass());
+        assert(Layers::Receiver(a)==-1.f && Layers::Receiver(b)==.375f);
+        layers.timeline=&show;
+        assert(!edit(R"({"index":0,"name":"ground","mode":2,"floors":true})"));
+        assert(!a.value.mode && !b.value.mode);
+        assert(edit(R"({"index":0,"name":"ground","mode":2})"));
+        assert(edit(R"({"index":0,"name":"ground","rough":67,"floors":true})"));
+        assert(a.value.mode==2 && !b.value.mode && b.value.rough==67 && b.value.base==255);
+        assert(edit(R"({"index":1,"name":"ground","receive":0})") && !b.NeedsPass());
+        assert(edit(R"({"index":1,"name":"ground","floor":0})") && !b.floor);
+        b.overlay=false;
+        assert(!edit(R"({"index":1,"name":"ground","mode":1})"));
+        assert(!edit(R"({"index":1,"name":"ground","floor":1})"));
+        assert(edit(R"({"index":1,"name":"ground","brightness":50})"));
+        assert(edit(R"({"reset":true})") && a.floor && !b.floor && !a.NeedsPass() && !b.value.Tinted());
+        layers.timeline=nullptr;
+        auto tint=Layers::Multiply({.6f,.5f,.3f,.8f},0xff00ff,150);
+        assert(std::abs(tint[0]-.9f)<.0001f && tint[1]==0 && tint[3]==.8f);
+        assert(!Layers::Surface(1000,0) && !Layers::Surface(2980,0) && !Layers::Surface(2000,1) && Layers::Surface(2450,0));
+        int ids[4]{};
+        void *original=ids,*color=ids+1,*overlay=ids+2,*foreign=ids+3;
+        std::vector<void*> slots{original};
+        assert(Layers::Compose(slots,0,original,color,overlay,true,true,true));
+        assert(slots.size()==3 && slots[1]==color && slots[2]==overlay);
+        assert(Layers::Compose(slots,0,original,color,overlay,true,false,true));
+        assert(slots.size()==2 && slots[0]==original && slots[1]==overlay);
+        slots.push_back(foreign);
+        assert(Layers::Compose(slots,0,original,color,overlay,true,false,false));
+        assert(slots.size()==2 && slots[0]==original && slots[1]==foreign);
+        assert(Layers::Compose(slots,0,original,color,nullptr,false,true,false) && slots[0]==color);
+        assert(Layers::Compose(slots,0,original,color,nullptr,false,false,false) && slots[0]==original && slots[1]==foreign);
+        slots[0]=foreign;
+        assert(Layers::Compose(slots,0,original,color,nullptr,false,false,false) && slots[0]==foreign);
+        assert(!Layers::Compose(slots,0,original,color,nullptr,false,true,false));
+        auto p=external::Show::Project({1,2,3},{.5f,0,-.5f},.5f,-.39f);
+        assert(p[0]==1.75f && p[1]==.5f && p[2]==2.25f && p[3]==-.39f);
+        assert(external::Show::FootWeight(0)==.65f && external::Show::FootWeight(.3f)==0.f);
+        assert(external::Show::FootWeight(.14f)>0.f && external::Show::FootWeight(.14f)<.65f);
+        std::cout<<"Materials, slot ownership, projection and receiver isolation passed\n";
         layers.targets.clear();
     }
     auto light=show.lighting.Json();
@@ -229,6 +320,8 @@ int wmain(int argc,wchar_t** argv) {
         assert(State().show.tracks->bodies.size()==1 && !State().useMeniGeometry);
         assert(!show.example && show.cues.empty() && show.visibility.empty() && show.lighting.keys.size()==1);
         State().mountStatus=GAKU_STAGE_STATUS_LOADED;
+        call("stage.external.transport",R"({"operation":"effects","shadowHeight":-125,"shadowDensity":88})");
+        assert(show.shadowHeight==-100 && show.shadowDensity==88);
         call("stage.external.transport",R"({"operation":"duration","seconds":300})");
         assert(show.frameLimit==9000);
         assert(GakuMotion::jsonlite::ParseText(R"({"stageProps":[{"object":"Umbrella"}]})",doc,err));

@@ -92,6 +92,7 @@ function ExternalStage() {
   const [stage, setStage] = useState<StageStatus | null>(currentStageStatus)
   const [library,setLibrary] = useState<Package[]>([])
   const [packages, setPackages] = useState<string[] | null>(null)
+  const [meniScene, setMeniScene] = useState<boolean>()
   const [error, setError] = useState('')
   const [switching, setSwitching] = useState(false)
 
@@ -99,6 +100,7 @@ function ExternalStage() {
     const catalog = await requestStage('stage.packages.list')
     setLibrary(catalog.library || [])
     setPackageLabels(catalog.library || [])
+    setMeniScene(catalog.meniScene)
     setPackages(catalog.packages)
   }
 
@@ -160,7 +162,7 @@ function ExternalStage() {
           <ExternalShow stageId={stage.activeStageId} profile={!!stage.externalProfile} time={stage.time} duration={stage.duration} key={stage.sourceKind+':'+stage.activeStageId} show={stage.external} meni={stage.meni} follow={stage.meniFollow} onError={setError} pack={pack}/>
           {stage.meni && <MeniControls key={'meni:'+stage.activeStageId} stage={stage} onError={setError} />}
         </>, document.getElementById('external-console')!)}
-      <ExternalStagePage library={library} packages={packages} command={command}
+      <ExternalStagePage library={library} packages={packages} meniScene={meniScene} command={command}
         status={stage?.sourceKind === 2 || stage?.externalProfile ? stage.mountStatus : 0}
         activeStageId={stage?.activeStageId ?? ''} switching={switching || stage?.mountStatus === 2} />
     </div>
