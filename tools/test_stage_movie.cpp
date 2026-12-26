@@ -61,7 +61,31 @@ struct MovieTest {
         assert(status.abiVersion==1 && status.structSize==sizeof(status));
         assert(command("start",0,R"({"fps":61})")==GAKU_E_INVALID_ARGUMENT && *status.message && !capture.Busy());
         assert(command("start",0,"{")==GAKU_E_INVALID_ARGUMENT && !capture.Busy());
+        assert(command("rangeSupport")==GAKU_E_INVALID_ARGUMENT && !capture.Busy());
+        assert(command("startRange",0,"{}")==GAKU_E_INVALID_ARGUMENT && !capture.Busy());
+        auto range=[&](const char* args){return CaptureCommandV2("startRange",0,args,60,nullptr,&status);};
+        auto probe=[&]{return CaptureCommandV2("rangeSupport",0,nullptr,0,nullptr,&status);};
+        assert(probe()==GAKU_OK && !status.busy && !status.ticket);
+        assert(range(R"({"clean":true,"whole":true,"fps":60,"preRollFrames":3})")==GAKU_E_INVALID_ARGUMENT);
+        constexpr auto offline=R"({"clean":true,"whole":true,"fps":60,"audio":false,"offline":true)";
+        assert(range((std::string(offline)+"}").c_str())==GAKU_E_INVALID_ARGUMENT);
+        auto withPreRoll=[&](const char* n){return std::string(offline)+R"(,"preRollFrames":)"+n+"}";};
+        for(auto n:{"-1","1.5","null","true","\"3\"","4294967296"})
+            assert(range(withPreRoll(n).c_str())==GAKU_E_INVALID_ARGUMENT && *status.message && !capture.Busy());
+        for(auto n:{"0","4294967295"}){
+            assert(range(withPreRoll(n).c_str())==GAKU_OK && status.ticket && status.whole);
+            const auto id=status.ticket;
+            assert(capture.preRollFrames==std::stoull(n) && !capture.preRollAccepted && movie.pendingTrack.exactFrames==60);
+            assert(probe()==GAKU_OK && status.busy && !status.ticket && movie.requested);
+            assert(range(withPreRoll("1").c_str())==GAKU_E_CONFLICT && !status.ticket && movie.requested);
+            assert(CaptureCommandV2("stop",id,nullptr,0,nullptr,&status)==GAKU_OK && !capture.Busy());
+        }
+        assert(CaptureCommandV2("start",0,withPreRoll("9").c_str(),60,nullptr,&status)==GAKU_OK);
+        assert(!capture.preRollFrames && !capture.preRollAccepted && capture.Offline());
+        assert(CaptureCommandV2("stop",status.ticket,nullptr,0,nullptr,&status)==GAKU_OK && !capture.Busy());
         st.movie.requested=true;
+        assert(probe()==GAKU_OK && status.busy && !status.ticket && st.movie.requested);
+        assert(range(withPreRoll("1").c_str())==GAKU_E_CONFLICT && st.movie.requested);
         assert(command("photo")==GAKU_E_CONFLICT && status.busy && !status.ticket && *status.message);
         assert(command("start",0,"{}")==GAKU_E_CONFLICT && st.movie.requested);
         assert(command("stop")==GAKU_E_CONFLICT && st.movie.requested);
@@ -445,23 +469,42 @@ struct MovieTest {
             drain(id);
             assert(result.encoded && !*result.message && strstr(result.path,"Motion-realtime-") && !pins && !active);
         }
-        for(auto [rate,frames]:{std::pair{60u,60u},std::pair{120u,120u},std::pair{60u,37u}}){
+        struct Take{unsigned rate,frames,preRoll;};
+        for(auto [rate,frames,preRoll]:{Take{60,60,0},Take{120,120,0},Take{60,37,0},Take{60,60,9},Take{120,79,5}}){
             const bool partial=frames<rate;
-            movie.filePrefix=partial?L"Motion-partial":L"Motion-offline";
+            movie.filePrefix=preRoll?(partial?L"Motion-range-partial":L"Motion-range"):(partial?L"Motion-partial":L"Motion-offline");
             writeWave();
             StageMovie::OfflineTrack probe;
             probe.motionWave=wave;probe.exactFrames=rate+1;
             assert(!probe.LoadWave(rate));
             auto args=std::string(R"({"whole":true,"clean":true,"offline":true,"audio":true,"audioCodec":"alac","size":"source","fps":)")+
-                std::to_string(rate)+"}";
-            assert(CaptureCommandV2("start",0,args.c_str(),rate,waveName.c_str(),&result)==GAKU_OK);
+                std::to_string(rate)+R"(,"preRollFrames":)"+std::to_string(preRoll)+"}";
+            assert(CaptureCommandV2(preRoll?"startRange":"start",0,args.c_str(),rate,waveName.c_str(),&result)==GAKU_OK);
             const auto id=result.ticket;
             uint64_t unity=100;
             uint32_t action{};
             begin(unity,rate);
             assert(movie.session->track.exactFrames==rate && movie.session->track.motionWave.empty());
-            const auto label=partial?std::string("partial"):std::to_string(rate);
+            const std::string label=preRoll?(partial?"range-partial":"range"):(partial?std::string("partial"):std::to_string(rate));
             std::filesystem::rename(wave,dir/("input-"+label+".wav"));
+            if(preRoll){
+                // A visible magenta marker must be absent from the first encoded
+                // sample. Take longer than the worker's four-second watchdog.
+                const auto before=blits;
+                std::fill(img.begin(),img.end(),0xffff00ff);
+                ctx->UpdateSubresource(camera,0,nullptr,img.data(),640*4,0);
+                movie.syncSince=MovieTime()-100000001;
+                for(unsigned i=0;i<preRoll;++i){
+                    if(!partial)Sleep(500);
+                    const auto stamp=MovieTime();
+                    assert(render(i,++unity,camera,action)==GAKU_OK && action==GAKU_STAGE_CAPTURE_ACCEPTED);
+                    assert(movie.session && movie.session->gatedAt>=stamp && !movie.session->write && !movie.session->origin);
+                    assert(blits==before && step==1.f/rate);
+                    tick();
+                }
+                assert(CaptureCommandV2("status",id,nullptr,0,nullptr,&result)==GAKU_OK && result.ticket==id);
+                assert(!result.encoded && !result.elapsed && !result.repeats && !*result.path);
+            }
             for(unsigned i=0;i<frames;++i){
                 // LSB-first ordinal at x=40+64*b, y=180. Flash and audio
                 // pulse both start exactly at 0.5 s, regardless of wall time.
@@ -469,7 +512,7 @@ struct MovieTest {
                 for(unsigned y=140;y<220;++y)for(unsigned b=0;b<8;++b)
                     std::fill_n(&img[y*640+16+64*b],48,i&(1u<<b)?0xffffffff:0xff000000);
                 ctx->UpdateSubresource(camera,0,nullptr,img.data(),640*4,0);
-                assert(render(i,++unity,camera,action)==GAKU_OK);
+                assert(render(preRoll+i,++unity,camera,action)==GAKU_OK);
                 bool last=i+1==unsigned(rate);
                 assert(action==(last?GAKU_STAGE_CAPTURE_FINISHED:GAKU_STAGE_CAPTURE_ACCEPTED));
                 assert(step==(last?0.f:1.f/rate));
@@ -484,7 +527,7 @@ struct MovieTest {
             }
             drain(id);
             assert(!*result.message && result.encoded==frames && !result.repeats && result.elapsed==double(frames)/rate);
-            assert(!pins && !active && strstr(result.path,partial?"Motion-partial-":"Motion-offline-"));
+            assert(!pins && !active && strstr(result.path,preRoll?"Motion-range-":partial?"Motion-partial-":"Motion-offline-"));
         }
         for(bool skipUnity:{true,false}){
             assert(CaptureCommandV2("start",0,offline,60,nullptr,&result)==GAKU_OK);
@@ -496,8 +539,33 @@ struct MovieTest {
             drain(result.ticket);
             assert(*result.message && !result.encoded && !*result.path && !pins);
         }
-        assert(destroyed==7);
-        puts("Motion v2 clean PNG, realtime, offline 60/120 FPS exact, partial audio, preroll and discontinuity checks OK");
+        assert(destroyed==9);
+        constexpr auto range=R"({"whole":true,"clean":true,"offline":true,"fps":60,"audio":false,"preRollFrames":3})";
+        for(auto interruption:{"stop","pause","skip","unity","clock","missing","close"}){
+            const std::string_view cause=interruption;
+            const auto released=destroyed;
+            assert(CaptureCommandV2("startRange",0,range,60,nullptr,&result)==GAKU_OK);
+            const auto id=result.ticket;
+            uint64_t unity=10;
+            uint32_t action{};
+            begin(unity,60);
+            assert(render(0,++unity,camera,action)==GAKU_OK && action==GAKU_STAGE_CAPTURE_ACCEPTED);
+            tick();
+            if(cause=="stop")assert(CaptureCommandV2("stop",id,nullptr,0,nullptr,&result)==GAKU_OK);
+            else if(cause=="close")capture.Close(st.host);
+            else if(cause=="missing")tick();
+            else{
+                if(cause=="clock")step=1.f/25;
+                assert(CaptureUpdateV2(id,cause!="pause",cause=="skip"?2:1,unity+(cause=="unity"?2:1),camera,&action)==GAKU_E_CONFLICT);
+                assert(!action && !capture.clock.owned);
+            }
+            drain(id);
+            assert(!*result.path && !result.encoded && !result.elapsed && !pins && !active && destroyed==released+1);
+            if(cause!="stop" && cause!="close")assert(*result.message);
+            assert(step==(cause=="clock"?1.f/25:0.f));
+            step=0;
+        }
+        puts("Motion v2 clean PNG, realtime, offline 60/120 FPS exact, partial audio, range pre-roll and interruption checks OK");
     }
     static void Run(){
         auto dir=std::filesystem::path(_wgetenv(L"TEMP"))/std::to_wstring(MovieTime());

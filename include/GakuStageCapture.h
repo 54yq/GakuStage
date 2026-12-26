@@ -43,12 +43,17 @@ struct GakuStageCaptureServiceV2 {
     // clean/offline are booleans in optionsJson. Offline start only:
     // frameCount is the exact video length. Optional local 48 kHz stereo
     // PCM16 WAV is owned by Motion and available until the ticket retires.
+    // Optional extension: probe with "rangeSupport" (read only, GAKU_OK).
+    // "startRange" requires whole, clean and offline, plus preRollFrames
+    // (integer 0..UINT32_MAX). frameCount and WAV exclude the pre-roll.
     GakuStatus (*command)(const char* op, uint64_t ticket, const char* optionsJson,
                           uint64_t frameCount, const char* wavPath,
                           GakuStageCaptureStateV1* out);
     // Unity main thread. Borrow the completed camera RenderTexture for this
     // call only. UINT64_MAX means no offline frame offered. A frame is consumed
     // once on ACCEPTED or FINISHED. No advancement on preparation heartbeats.
+    // startRange uses one consecutive sequence from 0, including pre-roll.
+    // The first preRollFrames are acknowledged with ACCEPTED without encoding.
     GakuStatus (*update)(uint64_t ticket, uint32_t playing, uint64_t frameIndex,
                          uint64_t unityFrame, void* targetTexture, uint32_t* action);
 };

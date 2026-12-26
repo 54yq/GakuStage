@@ -3,6 +3,7 @@
 #include "StageFrameCap.hpp"
 #include "StagePhoto.hpp"
 #include "StageMovie.hpp"
+#include <cmath>
 
 namespace GakuStage {
 // Serialized by StageRuntimeState::mutex, including the Stage panel's admission
@@ -20,6 +21,7 @@ class MotionCapture {
     bool takingPhoto{};
     bool borrowed{}, tickSeen{};
     uint64_t admitted{}, previousUnityFrame{};
+    uint64_t preRollFrames{}, preRollAccepted{};
     StageFrameCap::CaptureClock clock;
     State current{GAKU_STAGE_CAPTURE_VERSION, sizeof(State)};
 
@@ -94,7 +96,7 @@ public:
                        const std::wstring& plugins,bool stageBusy,bool extended=false,
                        uint64_t frames=0,const char* wave=nullptr,bool stagePlaying=false) {
         Snapshot(ticket,stageBusy,out);
-        if(op=="status")return GAKU_OK;
+        if(op=="status" || (extended && op=="rangeSupport"))return GAKU_OK;
         if(op=="stop"){
             if(!ticket || current.ticket!=ticket || takingPhoto)
                 return Error(out,GAKU_E_CONFLICT,"录像票据已失效。");
@@ -102,7 +104,8 @@ public:
             Snapshot(ticket,stageBusy,out);
             return GAKU_OK;
         }
-        if(op!="start" && op!="photo")return Error(out,GAKU_E_INVALID_ARGUMENT,"拍摄操作无效。");
+        const bool range=extended && op=="startRange";
+        if(op!="start" && op!="photo" && !range)return Error(out,GAKU_E_INVALID_ARGUMENT,"拍摄操作无效。");
         if(ticket)return Error(out,GAKU_E_CONFLICT,"新拍摄不能沿用旧票据。");
         if(Busy() || stageBusy)return GAKU_E_CONFLICT;
         if(plugins.empty())return Error(out,GAKU_E_UNAVAILABLE,"拍摄目录尚未就绪。");
@@ -119,6 +122,15 @@ public:
         const bool whole=!picture && args.BoolPath("whole",false);
         const bool offline=extended && args.BoolPath("offline",false);
         const bool clean=extended && args.BoolPath("clean",false);
+        uint64_t preRoll{};
+        if(range){
+            if(!offline)return Error(out,GAKU_E_INVALID_ARGUMENT,"Motion 区间录制仅支持离线导出。");
+            const auto* count=args.Find("preRollFrames");
+            if(!count || !count->IsNumber() || !std::isfinite(count->numberValue) ||
+               count->numberValue<0 || count->numberValue>UINT32_MAX || std::trunc(count->numberValue)!=count->numberValue)
+                return Error(out,GAKU_E_INVALID_ARGUMENT,"Motion 预演帧数必须是有效的非负整数。");
+            preRoll=static_cast<uint64_t>(count->numberValue);
+        }
         float duration{};
         StageMovie::OfflineTrack track;
         if(offline){
@@ -154,6 +166,8 @@ public:
         if(failure)return Error(out,GAKU_E_INVALID_ARGUMENT,failure);
         takingPhoto=picture;
         borrowed=clean;
+        preRollFrames=preRoll;
+        preRollAccepted=0;
         if(offline)movie.pendingTrack=std::move(track);
         admitted=lastUpdate=GetTickCount64();
         tickSeen=false;
@@ -251,14 +265,25 @@ public:
             action=GAKU_STAGE_CAPTURE_PLAY;
             return GAKU_OK;
         }
-        if(!playing || !clock.owned || !movie.session || index!=movie.session->write.load() ||
+        if(!playing || !clock.owned || !movie.session || index!=preRollAccepted+movie.session->write.load() ||
            unityFrame!=previousUnityFrame+1)
             return FailFrame("Motion 的动作或 Unity 出画帧不连续，离线导出已停止。");
+        if(index<preRollFrames){
+            // Keep the encoder's no-input watchdog alive only for consecutive
+            // simulation frames. Don't open the movie gate or copy the texture.
+            movie.Finish(host);
+            if(!movie.CanStopFor(source)){clock.Restore();return GAKU_E_CONFLICT;}
+            movie.session->gatedAt=MovieTime();
+            previousUnityFrame=unityFrame;
+            ++preRollAccepted;
+            action=GAKU_STAGE_CAPTURE_ACCEPTED;
+            return GAKU_OK;
+        }
         movie.Observe(movie.OfflineTime(),true);
         submit(); // may wait for encoder capacity, never advance on a miss
         lastUpdate=GetTickCount64();
         auto* session=movie.session.get();
-        if(!session || session->write.load()!=index+1){
+        if(!session || session->write.load()!=index-preRollFrames+1){
             clock.Restore();
             return GAKU_E_CONFLICT;
         }
