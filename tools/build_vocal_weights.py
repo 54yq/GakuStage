@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import UnityPy
-from vocal_mouth import features, fit_duplicates, mouth_groups, prototypes
+from vocal_mouth import mouth_groups
 
 from audit_native_lives import local_source
 from prepare_native_bundles import INVENTORY, WORKSPACE
@@ -45,7 +45,7 @@ def weights(data, name, duration):
     return curves
 
 
-def build(game, song, output, reference=None, edition=None, singers=None):
+def build(game, song, output, edition=None):
     sys.path.insert(0, str(WORKSPACE / "Gakumas-Resource-Downloader"))
     from catalog import decode_manifest
     manifest = max((game / "octo/pdb/400").glob("[0-9]*/octocacheevai"),
@@ -81,17 +81,7 @@ def build(game, song, output, reference=None, edition=None, singers=None):
         raise ValueError("No matching vocal profiles")
     output.mkdir(parents=True, exist_ok=True)
     overrides = {}
-    fitted = {}
-    models = {}
-    audio_index = json.loads((source.assets.parent / "NativeAudio.json").read_bytes())
-
-    def listen(names, duration):
-        mapping = {v["resource"]: v for v in audio_index.values() if "resource" in v}
-        for name in names.values():
-            item = mapping[name]
-            if abs(item["start"] - item["clipIn"]) > 1e-5:
-                raise ValueError("Unsupported vocal offset: " + name)
-        return features(read, names, duration)
+    shared = {}
 
     for kind, profiles in groups.items():
         suffix = "" if kind == "true" else "-normal-001"
@@ -111,38 +101,18 @@ def build(game, song, output, reference=None, edition=None, singers=None):
             if [idx for idx, _ in curves] != channels:
                 raise ValueError(name)
             variants.append(dict(slot=0, character=singer, weights=curves))
-        before = list(variants)
-        collisions = mouth_groups(variants + [dict(character="common", weights=original)])
-        roster_ids = {v["character"] for v in variants}
-        selected = set(singers or roster_ids)
-        if not selected <= roster_ids:
-            raise ValueError("No source track for " + str(selected - roster_ids))
-        if any(len(group) > 1 and selected.intersection(group) for group in collisions):
-            if not reference:
-                raise ValueError(f"Shared mouth curves {collisions}. Supply an independent --reference stage.")
-            if not models:
-                ref = json.loads(source.unpack(reference + ".performance.json"))
-                roster = ref["actorFaceVariants"]
-                if (ref["stage"] == bases[0]["stage"] or ref["actorTracks"] != ["Actor_00"]
-                        or any(len(g) > 1 for g in mouth_groups(roster))):
-                    raise ValueError("Reference must have separate single-slot singer curves")
-                names = {r["character"]: audio_index.get(reference + "-vocal-" + r["character"], audio_index[reference])["resource"]
-                         for r in roster}
-                if any(not name.endswith("-" + who + "_true-001") for who, name in names.items()):
-                    raise ValueError("Singer does not match reference audio")
-                recordings = listen(names, ref["durationSeconds"])
-                models = {r["character"]: prototypes(recordings[r["character"]], r) for r in roster}
-            names = {s: p["vocalResource"] for _, p, s in profiles}
-            variants = json.loads(encode(variants))
-            fitted[kind] = fit_duplicates(variants, original, models, listen(names, duration), selected)
-            print("Audio-fitted only:", fitted[kind], flush=True)
+        # Repeated poses are evidence, not authorization to synthesize replacements.
+        roster = variants + [dict(character="common", weights=original)]
+        shared[kind] = [group for group in mouth_groups(roster) if len(group) > 1]
+        if shared[kind]:
+            print("Shared native mouth curves (unchanged):", shared[kind], flush=True)
         for key, profile, singer in profiles:
             if (source.assets / key).exists() or profile["stage"] != bases[0]["stage"]:
                 raise ValueError(key)
             if key.endswith(".performance.json"):
                 if (profile["actorTracks"] != ["Actor_00"] or profile["durationSeconds"] != duration
                         or profile["timeline"] != timeline + "-stage-performance.bundle"
-                        or profile.get("actorFaceVariants") not in (None, [], before, variants)):
+                        or profile.get("actorFaceVariants") not in (None, [], variants)):
                     raise ValueError(key)
                 profile["actorFaceVariants"] = variants
             profile["vocalFaceChoices"] = [singer]
@@ -160,7 +130,7 @@ def build(game, song, output, reference=None, edition=None, singers=None):
         if check.unpack(key) != (overrides[key] if key in overrides else source.unpack(key)):
             raise ValueError(key)
     (output / "audit.json").write_bytes(encode(dict(revision=catalog["revision"], sources=evidence,
-                                                    profiles=sorted(overrides), fitted=fitted, reference=reference)))
+                                                    profiles=sorted(overrides), shared_native_mouth=shared)))
     print("Verified", len(check.entries), "entries,", len(overrides), "updated")
 
 
@@ -169,9 +139,7 @@ if __name__ == "__main__":
     parser.add_argument("game", type=Path)
     parser.add_argument("song")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--reference", help="Installed stage ID with unique, authored singer tracks")
     parser.add_argument("--edition", choices=("true", "normal"))
-    parser.add_argument("--singer", action="append", help="Restrict duplicate fitting to the named singer(s)")
     args = parser.parse_args()
     UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.77f1"
-    build(args.game, args.song, args.output, args.reference, args.edition, args.singer)
+    build(args.game, args.song, args.output, args.edition)
