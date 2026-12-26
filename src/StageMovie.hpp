@@ -15,6 +15,8 @@
 namespace GakuStage {
 class StageMovie {
     friend struct MovieTest;
+    friend class MotionCapture;
+    const wchar_t* filePrefix=L"Stage";
     using Pipeline=VideoExporter::FfmpegPipeline;
     using Service=GakuScreenshotServiceV1;
     decltype(&StagePresent::Capture) capture=StagePresent::Capture;
@@ -698,8 +700,8 @@ class StageMovie {
         s.token=0x5649000000000000ULL | (uint64_t(MovieTime())&0x0000ffffffffffffULL);
         SYSTEMTIME t{}; GetLocalTime(&t);
         wchar_t name[128]{};
-        swprintf_s(name,L"Stage-%04u%02u%02u-%02u%02u%02u-%03u-%ufps",
-            t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,s.fps);
+        swprintf_s(name,L"%s-%04u%02u%02u-%02u%02u%02u-%03u-%ufps",
+            filePrefix,t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,s.fps);
         s.outputStem=folder/name;
         s.plugins=pluginRoot;
         if(settings.offline){s.liveId=stage;s.vocal=selectedVocal;s.track=std::exchange(pendingTrack,OfflineTrack{});}
@@ -836,6 +838,11 @@ public:
         if(session)Stop(*session,MovieTime());
     }
     bool Busy()const{return requested || bool(session);}
+    const char* Phase() const {
+        auto* s=session.get();
+        return !Busy()?"idle":!s?"preparing":(s->end || s->closing)?"finishing":
+            s->paused?"paused":s->origin?"recording":playSent && !playConfirmed?"starting":s->ready && settings.range?"waiting":"preparing";
+    }
     void Tick(const GakuHostApi& host,const std::string& current,bool loaded,
               UnityIl2CppBridge* il=nullptr,NativePerformance* perf=nullptr,GakuLogService* logger=nullptr) {
         armedClean=false;captureLog=logger;
@@ -969,8 +976,7 @@ public:
             ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
         }
         auto* s=session.get();
-        std::string phase=!Busy()?"idle":!s?"preparing":(s->end || s->closing)?"finishing":
-            s->paused?"paused":s->origin?"recording":playSent && !playConfirmed?"starting":s->ready && settings.range?"waiting":"preparing";
+        std::string phase=Phase();
         result="{\"phase\":\""+phase+"\",\"fps\":"+std::to_string(rate)+
             ",\"bars\":"+(settings.bars?"true":"false")+
             ",\"lyrics\":"+(settings.lyrics?"true":"false")+

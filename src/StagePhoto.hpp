@@ -9,12 +9,14 @@
 namespace GakuStage {
 class StagePhoto {
     friend struct PhotoTest;
+    friend class MotionCapture;
+    const wchar_t* filePrefix=L"Stage";
     friend class StageMovie;
     friend class MovieReadback;
     using Service=GakuScreenshotServiceV1;
     enum class Phase { Idle, Requested, Waiting, Ready, Saving, Saved, Failed };
     Phase phase{};
-    bool clean{}, saveDirect{};
+    bool clean{}, saveDirect{}, buildPreview{true};
     std::string stage, preview;
     std::filesystem::path folder, saved;
     const char* failure="";
@@ -166,6 +168,7 @@ class StagePhoto {
         return "无法写入剪贴板，请稍后重试。";
     }
     void MakePreview() {
+        if(saveDirect && !buildPreview){Save();return;}
         double scale=std::min({1.,640./w,420./h});
         pw=std::max(1u,unsigned(w*scale)); ph=std::max(1u,unsigned(h*scale));
         std::vector<uint8_t> thumb(pw*ph*4);
@@ -188,8 +191,8 @@ class StagePhoto {
     void Save() {
         SYSTEMTIME t{}; GetLocalTime(&t);
         wchar_t name[128]{};
-        swprintf_s(name,L"Stage-%04u%02u%02u-%02u%02u%02u-%03u-%s-%d.png",
-            t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,clean?L"clean":L"game",serial);
+        swprintf_s(name,L"%s-%04u%02u%02u-%02u%02u%02u-%03u-%s-%d.png",
+            filePrefix,t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,clean?L"clean":L"game",serial);
         saved=folder/name;
         worker=std::async(std::launch::async,[buf=std::move(pixels),path=saved,x=w,y=h]{
             return ScreenshotManager::WicWriter::WritePngRgba(path,x,y,buf.data(),false);

@@ -41,6 +41,7 @@
 #endif
 #include "StagePhoto.hpp"
 #include "StageMovie.hpp"
+#include "MotionCapture.hpp"
 #include "PhotographyLighting.hpp"
 #include "ExternalPerformance.hpp"
 #include "NativeStageEquipment.hpp"
@@ -151,6 +152,8 @@ struct StageRuntimeState {
     StageCaptureDirectory captureDirectory;
     StagePhoto photo;
     StageMovie movie;
+    MotionCapture motionCapture;
+    bool captureShutdown{};
     NativeStageEquipment stageEquipment;
     NativeStageSky stageSky;
     NativeStageProbes stageProbes;
@@ -423,6 +426,48 @@ struct StageRuntimeState {
 inline StageRuntimeState& State() {
     static StageRuntimeState instance;
     return instance;
+}
+
+static GakuStatus CaptureCommand(const char* op,uint64_t ticket,const char* options,
+                                 GakuStageCaptureStateV1* out) noexcept {
+    if(!out)return GAKU_E_INVALID_ARGUMENT;
+    if(out->structSize && out->structSize<sizeof(*out))return GAKU_E_SIZE;
+    *out={GAKU_STAGE_CAPTURE_VERSION,sizeof(*out)};
+    if(!op)return MotionCapture::Error(*out,GAKU_E_INVALID_ARGUMENT,"缺少拍摄操作。");
+    try{
+        auto& st=State();
+        std::unique_lock lock(st.mutex,std::try_to_lock);
+        // The panel may be racing one ordinary Stage tick. Bound the wait,
+        // and never wait for a callback on the game thread itself.
+        if(!lock && st.il2cpp.runtimeThread.load()!=GetCurrentThreadId())
+            for(int i=0;i<2;++i){Sleep(1);if(lock.try_lock())break;}
+        if(!lock)return MotionCapture::Error(*out,GAKU_E_UNAVAILABLE,"Stage 正在更新画面，请稍后重试。");
+        if(st.captureShutdown)return MotionCapture::Error(*out,GAKU_E_SHUTTING_DOWN,"Stage 拍摄服务已关闭。");
+        const std::string_view action(op);
+        const bool occupied=st.movie.Busy() || st.photo.Busy() || st.exportingOffline || st.prerender.Blocks();
+        if(action=="openMovie" || action=="openPhoto"){
+            st.motionCapture.Command("status",ticket,nullptr,*out,st.pluginsDir,occupied);
+            const auto plugins=st.pluginsDir;
+            lock.unlock();
+            std::string result;
+            if(auto* issue=StageCaptureDirectory{}.Request(plugins,action=="openMovie","open",result))
+                return MotionCapture::Error(*out,GAKU_E_UNAVAILABLE,issue);
+            return GAKU_OK;
+        }
+        return st.motionCapture.Command(action,ticket,options,*out,st.pluginsDir,occupied);
+    }catch(...){return MotionCapture::Error(*out,GAKU_E_INTERNAL,"无法执行拍摄操作，请检查保存目录与可用资源。");}
+}
+
+static GakuStatus CaptureUpdate(uint64_t ticket,uint32_t playing,uint32_t* requestPlay) noexcept {
+    if(!requestPlay)return GAKU_E_INVALID_ARGUMENT;
+    *requestPlay=0;
+    try{
+        auto& st=State();
+        std::unique_lock lock(st.mutex,std::try_to_lock);
+        if(!lock)return GAKU_E_UNAVAILABLE;
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
+        return st.motionCapture.Update(ticket,playing!=0,*requestPlay);
+    }catch(...){return GAKU_E_INTERNAL;}
 }
 
 static std::string SubtitleAt(const StageRuntimeState& st, bool exportLyrics=false) {
@@ -1299,13 +1344,15 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     if(method=="stage.movie.status"){
         auto& st=State();
         std::lock_guard lock(st.mutex);
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
         Value query{};
         failure=st.movie.Command(&query,st.pluginsDir,st.activeStageId,false,false,result);
     }else if(method=="stage.captureDirectory" && params){
         auto& st=State();
         std::lock_guard lock(st.mutex);
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
         const auto op=params->StringPath("op","");
-        if(op=="choose" && (st.movie.Busy() || st.photo.Busy()))failure="请等待拍摄结束后再设置目录。";
+        if(op=="choose" && (st.movie.Busy() || st.photo.Busy() || st.motionCapture.Busy()))failure="请等待拍摄结束后再设置目录。";
         else failure=st.captureDirectory.Request(st.pluginsDir,params->BoolPath("movie",false),op,result);
     } else if (method == "stage.movie") {
         if(params && params->StringPath("op","")=="start" && (!responseJson || responseCapacity<512)){
@@ -1314,9 +1361,12 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         }
         auto& st=State();
         std::lock_guard lock(st.mutex);
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
         const bool stopPlayback=params && params->StringPath("op","")=="stop" &&
             st.mountStatus==GAKU_STAGE_STATUS_LOADED && st.movie.CanStopFor(st.activeStageId);
-        if(params && params->StringPath("op","")=="start" && st.prerender.Blocks())
+        if(params && st.motionCapture.Busy() && (params->StringPath("op","")=="start" || params->StringPath("op","")=="stop"))
+            failure="Motion 正在拍摄，请等待拍摄结束后再录像。";
+        else if(params && params->StringPath("op","")=="start" && st.prerender.Blocks())
             failure="预渲染尚未完成，暂时无法录制。";
         else if(params && params->StringPath("op","")=="start" && params->BoolPath("offline",false) &&
                 (!CanSyncNative(st) || st.roarPlaying || st.cachedAudioPending || st.initialAudioDownload ||
@@ -1338,7 +1388,10 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
         }
         auto& st=State();
         std::lock_guard lock(st.mutex);
-        if(st.movie.Busy() && params && params->StringPath("op","")=="take")failure="请先停止录像。";
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
+        if(st.motionCapture.Busy() && params && (params->StringPath("op","")=="take" || params->StringPath("op","")=="save"))
+            failure="Motion 正在拍摄，请等待拍摄结束后再保存照片。";
+        else if(st.movie.Busy() && params && params->StringPath("op","")=="take")failure="请先停止录像。";
         else failure=st.photo.Request(params,st.pluginsDir,st.activeStageId,st.mountStatus==GAKU_STAGE_STATUS_LOADED,result);
     } else if (method == "stage.camera.status" || method == "stage.camera.setEnabled") {
         failure = HandleCameraRequest(method, params, result);
@@ -3067,6 +3120,8 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
         }
     }
     if (host && host->registerService) {
+        const GakuStageCaptureServiceV1 capture{GAKU_STAGE_CAPTURE_VERSION,sizeof(GakuStageCaptureServiceV1),CaptureCommand,CaptureUpdate};
+        host->registerService(host->hostContext,GAKU_STAGE_CAPTURE_SERVICE,sizeof(capture),&capture);
         const PerformanceHandoff::Service handoff{1, sizeof(PerformanceHandoff::Service), ReleaseStagePerformance};
         host->registerService(host->hostContext, PerformanceHandoff::Stage, sizeof(handoff), &handoff);
         const ActorAOFilter filter{1,sizeof(ActorAOFilter),FilterHiddenActorAO};
@@ -3169,6 +3224,7 @@ struct MovieRenderHook {
     };
     GakuHookService hooks{};
     void* target{};
+    void* reserved{};
     bool attempted{};
     static void End(void* context,void* camera,void* method){
         if(original)original(context,camera,method);
@@ -3176,13 +3232,17 @@ struct MovieRenderHook {
         Scope guard;
         auto& st=State();
         std::unique_lock lock(st.mutex,std::try_to_lock);
-        if(lock) st.movie.AfterRender(st.il2cpp,st.roarPerformance,camera);
+        if(lock && !st.captureShutdown) st.movie.AfterRender(st.il2cpp,st.roarPerformance,camera);
     }
     void Update(StageRuntimeState& st){
         if(!st.movie.WantsRender()){
-            thread.store(0);attempted=false;return;
+            Close();return;
         }
-        if(!target && !attempted && st.il2cpp.ready){
+        if(!target && !attempted && reserved){
+            attempted=true;
+            if(ReacquireCaptureHook(hooks,reserved,reinterpret_cast<void*>(&End),
+                                   reinterpret_cast<void*>(original)))target=reserved;
+        }else if(!target && !attempted && st.il2cpp.ready){
             attempted=true;
             auto& il=st.il2cpp;
             for(auto name:{"RenderPipelineManager","RenderPipeline"}){
@@ -3193,7 +3253,7 @@ struct MovieRenderHook {
                 if(!addr || !host.queryService || host.queryService(host.hostContext,GAKU_SERVICE_HOOKS,
                     1,sizeof(hooks),&hooks)!=GAKU_OK || !hooks.acquire || !hooks.release)continue;
                 if(hooks.acquire(hooks.context,addr,reinterpret_cast<void*>(&End),
-                    reinterpret_cast<void**>(&original))==GAKU_OK){target=addr;break;}
+                    reinterpret_cast<void**>(&original))==GAKU_OK){target=reserved=addr;break;}
             }
         }
         st.movie.SetRenderHook(target!=nullptr);
@@ -3201,8 +3261,8 @@ struct MovieRenderHook {
     }
     void Close(){
         thread.store(0);
-        if(target)hooks.release(hooks.context,target);
-        target=nullptr;attempted=false;
+        if(target && hooks.release(hooks.context,target)==GAKU_OK)target=nullptr;
+        attempted=false;
     }
 };
 static MovieRenderHook movieRenderHook;
@@ -3214,6 +3274,7 @@ static void StageTick(void*, float deltaTime) {
     MovieRenderHook::Scope guard;
     auto& st = State();
     std::unique_lock<std::mutex> lock(st.mutex);
+    if(st.captureShutdown)return;
     st.il2cpp.runtimeThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     auto now = GetTickCount64();
     if(st.il2cpp.ready){
@@ -3225,7 +3286,7 @@ static void StageTick(void*, float deltaTime) {
             st.roarPerformance.NeedsSwingFallback(),st.exportingOffline);
         if(cap)lock.unlock();
         StageFrameCap::Pace(cap);
-        if(cap){lock.lock();now=GetTickCount64();}
+        if(cap){lock.lock();if(st.captureShutdown)return;now=GetTickCount64();}
     }
     movieRenderHook.Update(st);
     st.movie.SetOverlayReader([](const MovieSettings& settings){
@@ -3300,6 +3361,10 @@ static void StageTick(void*, float deltaTime) {
         else st.movie.CancelPlayRequest();
     }
     st.photo.Tick(st.host,st.il2cpp,st.roarPerformance,st.activeStageId,st.mountStatus==GAKU_STAGE_STATUS_LOADED);
+    if(st.motionCapture.Busy()){
+        st.motionCapture.Tick(st.host,st.il2cpp,st.roarPerformance,st.hasLogService?&st.logService:nullptr);
+    }
+    if(!st.movie.Busy() && !st.motionCapture.Busy() && !st.photo.Busy())StagePresent::Instance().ReleaseIdle();
     EngineLiveTransport::ClockScope liveClock(st.exportingOffline);
     ++st.stageTicks;
     const bool measureRender = st.roarPerformance.CameraActive() && st.roarPerformance.CanCountStageRenderFrames();
@@ -4601,6 +4666,12 @@ static void StageTick(void*, float deltaTime) {
 }
 
 static void StageShutdown(void*) {
+    {
+        auto& st=State();
+        std::lock_guard lock(st.mutex);
+        st.captureShutdown=true;
+    }
+    State().motionCapture.Close(State().host);
     standaloneActorAO.Close();
     State().captureDirectory.Close();
     movieRenderHook.Close();

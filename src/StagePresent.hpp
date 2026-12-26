@@ -7,6 +7,16 @@
 #include <mutex>
 
 namespace GakuStage {
+// Loader retains the reservation and original trampoline for this exact
+// owner/detour pair. Do not republish a pointer still used by in-flight calls.
+inline bool ReacquireCaptureHook(const GakuHookService& hooks,void* address,void* detour,void* original){
+    void* renewed{};
+    if(hooks.acquire(hooks.context,address,detour,&renewed)!=GAKU_OK)return false;
+    if(renewed==original)return true;
+    hooks.release(hooks.context,address);
+    return false;
+}
+
 // Private capture endpoint. Only the loader arbitrates ownership of Present.
 // No external plugin registry lookup, shared tokens or borrowed service lifetime.
 class StagePresent {
@@ -15,6 +25,7 @@ class StagePresent {
     inline static Present original{};
     GakuHookService hooks{};
     void* target{};
+    void* reserved{};
     std::mutex lock;
     std::atomic<bool> listening{};
     HWND window{};
@@ -49,6 +60,12 @@ class StagePresent {
         if(target)return true;
         if(!host.queryService || host.queryService(host.hostContext,GAKU_SERVICE_HOOKS,1,sizeof(hooks),&hooks)!=GAKU_OK ||
            !hooks.acquire || !hooks.release)return false;
+        if(reserved){
+            if(!ReacquireCaptureHook(hooks,reserved,reinterpret_cast<void*>(&Dispatch),
+                                     reinterpret_cast<void*>(original)))return false;
+            target=reserved;
+            return true;
+        }
         // Resolve the DXGI entry point without touching the game's device or window.
         HWND dummy=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,8,8,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         if(!dummy)return false;
@@ -63,7 +80,7 @@ class StagePresent {
         chain=nullptr;device=nullptr;DestroyWindow(dummy);
         if(!address || hooks.acquire(hooks.context,address,reinterpret_cast<void*>(&Dispatch),
                 reinterpret_cast<void**>(&original))!=GAKU_OK || !original)return false;
-        target=address;
+        target=reserved=address;
         return true;
     }
     static void Convert(uint8_t* dst,const uint8_t* src,size_t count,bool bgra){
@@ -171,6 +188,13 @@ public:
             if(s.owner==p){s.listening=false;s.callback=nullptr;s.owner=nullptr;}
         };
         listening=true;return true;
+    }
+    // Called by the game thread after both clients have drained. Loader keeps
+    // the original trampoline reserved, so never transfer it across DLLs.
+    void ReleaseIdle(){
+        if(!target)return;
+        {std::lock_guard guard(lock);if(owner || token || listening)return;}
+        if(hooks.release(hooks.context,target)==GAKU_OK)target=nullptr;
     }
     void Close(){
         {std::lock_guard guard(lock);Clear();owner=nullptr;callback=nullptr;}

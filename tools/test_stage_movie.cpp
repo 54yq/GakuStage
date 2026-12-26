@@ -2,6 +2,12 @@
 #include <cassert>
 
 namespace GakuStage {
+struct PhotoTest {
+    static void UseCapture(StagePhoto& photo,decltype(&StagePresent::Capture) callback){photo.capture=callback;}
+    static bool Released(const StagePhoto& photo){
+        return photo.phase==StagePhoto::Phase::Idle && photo.pixels.empty() && photo.preview.empty();
+    }
+};
 struct MovieTest {
     using Session=StageMovie::Session;
     using PresentFn=HRESULT (STDMETHODCALLTYPE*)(IDXGISwapChain*,UINT,UINT);
@@ -33,6 +39,200 @@ struct MovieTest {
             assert(ticket && n==(longRun?1920*1080:640*360)*4);memset(dst,arms%255,n);*t=ticket;ticket=0;
             info->width=longRun?1920:640;info->height=longRun?1080:360;info->rowPitch=info->width*4;return GAKU_OK;};
         return true;
+    }
+    static void CheckMotionCapture(const std::filesystem::path& plugins){
+        auto& st=State();
+        st.pluginsDir=plugins.wstring();
+        assert(st.mountStatus==GAKU_STAGE_STATUS_IDLE);
+        auto& capture=st.motionCapture;
+        auto& movie=capture.movie;
+        GakuStageCaptureStateV1 status{};
+        auto command=[&](const char* op,uint64_t id=0,const char* args=nullptr){
+            return CaptureCommand(op,id,args,&status);
+        };
+        auto panel=[](const char* request){
+            char response[4096]{};
+            uint32_t bytes{};
+            assert(WebPanel_HandleMessage(nullptr,request,sizeof(response),response,&bytes)==GAKU_OK);
+            return std::string(response);
+        };
+        auto tick=[&]{capture.Tick(st.host,st.il2cpp,st.roarPerformance,nullptr);};
+        assert(command("status")==GAKU_OK && !status.busy && !status.ticket);
+        assert(status.abiVersion==1 && status.structSize==sizeof(status));
+        assert(command("start",0,R"({"fps":61})")==GAKU_E_INVALID_ARGUMENT && *status.message && !capture.Busy());
+        assert(command("start",0,"{")==GAKU_E_INVALID_ARGUMENT && !capture.Busy());
+        st.movie.requested=true;
+        assert(command("photo")==GAKU_E_CONFLICT && status.busy && !status.ticket && *status.message);
+        assert(command("start",0,"{}")==GAKU_E_CONFLICT && st.movie.requested);
+        assert(command("stop")==GAKU_E_CONFLICT && st.movie.requested);
+        st.movie.requested=false;
+
+        constexpr auto whole=R"({"whole":true,"fps":60,"audio":true,"clean":true,"offline":true,"range":true,"legacyPresent":true,"syncPlay":false})";
+        assert(command("start",0,whole)==GAKU_OK && status.busy && status.ticket && status.whole);
+        const auto id=status.ticket;
+        assert(movie.settings.window && !movie.settings.clean && !movie.settings.range && !movie.settings.offline);
+        assert(movie.withAudio && movie.syncPlay && movie.rate==60);
+        assert(command("status")==GAKU_OK && !status.ticket && status.busy && !strcmp(status.phase,"busy"));
+        assert(command("photo")==GAKU_E_CONFLICT && !status.ticket);
+        for(auto request:{
+            R"({"id":3,"method":"stage.movie","params":{"op":"start"}})",
+            R"({"id":3,"method":"stage.movie","params":{"op":"stop"}})",
+            R"({"id":3,"method":"stage.photo","params":{"op":"take"}})"})
+            assert(panel(request).find("Motion 正在拍摄")!=std::string::npos);
+        assert(!st.movie.Busy() && !st.photo.Busy());
+        uint32_t play=9;
+        assert(CaptureUpdate(id+1,0,&play)==GAKU_E_CONFLICT && !play);
+        assert(command("stop",id+1)==GAKU_E_CONFLICT && !status.ticket);
+        assert(CaptureUpdate(id,0,&play)==GAKU_OK && !play);
+        movie.requested=false;
+        movie.session=std::make_unique<Session>();
+        auto& session=*movie.session;
+        std::promise<std::string> finish;
+        session.job=finish.get_future();session.fps=60;session.ready=true;
+        assert(CaptureUpdate(id,0,&play)==GAKU_OK && play);
+        assert(CaptureUpdate(id,0,&play)==GAKU_OK && !play && !session.origin);
+        assert(command("status",id)==GAKU_OK && !strcmp(status.phase,"starting") && status.ticket==id);
+        assert(CaptureUpdate(id,1,&play)==GAKU_OK && !play && session.origin);
+        session.encoded=60;session.duplicates=2;
+        assert(command("status",id)==GAKU_OK && !strcmp(status.phase,"recording") && status.encoded==60);
+        assert(!st.roarPlaying && !st.meniPlaying);
+        assert(command("stop",id)==GAKU_OK && status.busy && !strcmp(status.phase,"finishing"));
+        assert(command("start",0,"{}")==GAKU_E_CONFLICT);
+        assert(CaptureUpdate(id,1,&play)==GAKU_E_CONFLICT);
+        assert(panel(R"({"id":4,"method":"stage.photo","params":{"op":"take"}})").find("Motion 正在拍摄")!=std::string::npos);
+        session.file=plugins.parent_path()/L"录像"/L"模拟结果.mp4";
+        std::ofstream(session.file).put(0);
+        finish.set_value("");tick();
+        assert(command("status",id)==GAKU_OK && !status.busy && !status.ticket && status.encoded==60 && status.repeats==2);
+        assert(strstr(status.path,"模拟结果.mp4") && !*status.message);
+        assert(command("stop",id)==GAKU_E_CONFLICT);
+        assert(command("start",0,R"({"syncPlay":true})")==GAKU_OK && !movie.syncPlay && status.ticket!=id);
+        auto manual=status.ticket;
+        assert(command("stop",id)==GAKU_E_CONFLICT && !status.ticket && movie.requested);
+        assert(command("stop",manual)==GAKU_OK && !status.busy);
+        assert(command("start",0,"{}")==GAKU_OK);
+        capture.lastUpdate=GetTickCount64()-MotionCapture::timeoutMs-1;
+        tick();
+        assert(command("status")==GAKU_OK && !status.busy && strstr(status.message,"超时"));
+
+        // An ordinary Stage preview excludes Motion, and remains an independent
+        // preview after its release. Feed a synthetic frame to the PNG writer.
+        std::string result,error;
+        Value take;
+        assert(GakuMotion::jsonlite::ParseText(R"({"op":"take"})",take,error));
+        assert(!st.photo.Request(&take,st.pluginsDir,"stage",true,result));
+        assert(command("start",0,"{}")==GAKU_E_CONFLICT);
+        st.photo.Close(st.host);
+        PhotoTest::UseCapture(capture.photo,Capture);
+        assert(command("photo")==GAKU_OK && status.busy && status.ticket && !strcmp(status.phase,"photo"));
+        const auto shot=status.ticket;
+        assert(command("stop",shot)==GAKU_E_CONFLICT && command("start",0,"{}")==GAKU_E_CONFLICT);
+        for(int i=0;i<2000 && capture.Busy();++i){tick();Sleep(1);}
+        assert(command("status",shot)==GAKU_OK && !status.busy && !*status.message && strstr(status.photoPath,"Motion-"));
+        assert(std::filesystem::file_size(std::filesystem::u8path(status.photoPath))>8 && PhotoTest::Released(capture.photo));
+        PhotoTest::UseCapture(capture.photo,StagePresent::Capture);
+        assert(arms==1 && !ticket);arms=0;
+        assert(command("start",0,"{}")==GAKU_OK);
+        capture.Close(st.host);
+        assert(!capture.Busy() && !movie.Busy());
+        st.captureShutdown=true;
+        assert(command("start",0,"{}")==GAKU_E_SHUTTING_DOWN && *status.message);
+        st.captureShutdown=false;
+        st.pluginsDir.clear();
+        puts("Motion capture: admission, isolation, play handshake, stale tickets, drain, timeout, PNG and shutdown OK");
+    }
+    static void CheckMotionWindow(const std::filesystem::path& plugins,const GakuHostApi& host,
+                                  HWND window,IDXGISwapChain* chain,ID3D11Device* dev,ID3D11DeviceContext* ctx){
+        // Only the hidden, synthetic window belonging to this test process.
+        assert(camera_input::FindOwnUnityWindow()==window && !IsWindowVisible(window));
+        auto& st=State();
+        st.pluginsDir=plugins.wstring();
+        auto& capture=st.motionCapture;
+        auto& hook=StagePresent::Instance();
+        hook.ReleaseIdle();
+        assert(!present);
+        auto draw=[&](unsigned color){
+            winrt::com_ptr<ID3D11Texture2D> frame;
+            assert(SUCCEEDED(chain->GetBuffer(0,IID_PPV_ARGS(frame.put()))));
+            winrt::com_ptr<ID3D11RenderTargetView> view;
+            assert(SUCCEEDED(dev->CreateRenderTargetView(frame.get(),nullptr,view.put())));
+            float rgba[]{0,0,0,1};rgba[color]=1;
+            ctx->ClearRenderTargetView(view.get(),rgba);
+            assert(present);present(chain,0,0);
+        };
+        GakuStageCaptureStateV1 result{};
+        const bool audio=_wgetenv(L"STAGE_MOTION_AUDIO_TEST")!=nullptr;
+        Microsoft::WRL::ComPtr<IXAudio2> xa;
+        IXAudio2MasteringVoice* master{};
+        IXAudio2SourceVoice* voice{};
+        BYTE zeros[48000]{};
+        if(audio){
+            // The test process exclusively supplies silence to its own loopback.
+            assert(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)));
+            WAVEFORMATEX fmt{WAVE_FORMAT_PCM,2,48000,192000,4,16,0};
+            assert(SUCCEEDED(XAudio2Create(&xa)) && SUCCEEDED(xa->CreateMasteringVoice(&master)) &&
+                   SUCCEEDED(xa->CreateSourceVoice(&voice,&fmt)));
+            XAUDIO2_BUFFER packet{};
+            packet.pAudioData=zeros;packet.AudioBytes=sizeof(zeros);packet.LoopCount=XAUDIO2_LOOP_INFINITE;
+            assert(SUCCEEDED(voice->SubmitSourceBuffer(&packet)) && SUCCEEDED(voice->Start()));
+        }
+        const auto args=audio?R"({"whole":true,"fps":30,"audio":true,"encoder":"h264_nvenc","size":"source"})":
+            R"({"whole":true,"fps":30,"audio":false,"encoder":"h264_nvenc","size":"source"})";
+        assert(CaptureCommand("start",0,args,&result)==GAKU_OK);
+        const auto id=result.ticket;
+        const auto deadline=MovieTime()+300000000;
+        int64_t begin{};
+        bool stopped{};
+        while(capture.Busy() && MovieTime()<deadline){
+            MSG msg{};
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+            capture.Tick(host,st.il2cpp,st.roarPerformance,nullptr);
+            if(!capture.Busy())break;
+            if(!stopped){
+                uint32_t play{};
+                assert(CaptureUpdate(id,begin?1:0,&play)==GAKU_OK);
+                if(play){
+                    assert(!begin);
+                    begin=MovieTime();
+                    assert(CaptureUpdate(id,1,&play)==GAKU_OK && !play);
+                    hook.ReleaseIdle(); // Still attached. This must be a no-op.
+                    assert(present);
+                }
+                const auto elapsed=begin?MovieTime()-begin:0;
+                if(elapsed>=20000000){
+                    assert(CaptureCommand("stop",id,nullptr,&result)==GAKU_OK && result.busy);
+                    stopped=true;
+                }else draw(elapsed<10000000?0:1);
+            }
+            Sleep(5);
+        }
+        assert(CaptureCommand("status",id,nullptr,&result)==GAKU_OK);
+        printf("Motion window movie: %s, frames=%llu, repeats=%llu, file=%s\n",
+               result.message,result.encoded,result.repeats,result.path);
+        assert(stopped && !result.busy && !result.ticket && !*result.message && result.encoded>=60);
+        assert(capture.movie.lastGpuStatus=="present_nvenc" && std::filesystem::file_size(capture.movie.lastFile)>0);
+        if(audio){voice->DestroyVoice();master->DestroyVoice();xa.Reset();CoUninitialize();}
+        hook.ReleaseIdle();
+        assert(!present && SUCCEEDED(chain->ResizeBuffers(0,0,0,DXGI_FORMAT_UNKNOWN,0)));
+        assert(CaptureCommand("photo",0,nullptr,&result)==GAKU_OK);
+        const auto shot=result.ticket;
+        capture.Tick(host,st.il2cpp,st.roarPerformance,nullptr);
+        hook.ReleaseIdle(); // A pending photo also pins the hook.
+        draw(2);
+        for(int i=0;i<3000 && capture.Busy();++i){
+            capture.Tick(host,st.il2cpp,st.roarPerformance,nullptr);
+            Sleep(1);
+        }
+        assert(CaptureCommand("status",shot,nullptr,&result)==GAKU_OK);
+        printf("Motion window photo: %s, file=%s\n",result.message,result.photoPath);
+        assert(!result.busy && !*result.message && *result.photoPath && *result.path);
+        hook.ReleaseIdle();
+        assert(!present);
+        GakuScreenshotServiceV1 snap{};
+        assert(StagePresent::Capture(host,snap) && present);
+        hook.Close();
+        assert(!present && SUCCEEDED(chain->ResizeBuffers(0,0,0,DXGI_FORMAT_UNKNOWN,0)));
+        puts("Stage - Motion movie - Motion photo - Stage hook release and re-acquisition OK");
     }
     static void Run(){
         auto dir=std::filesystem::path(_wgetenv(L"TEMP"))/std::to_wstring(MovieTime());
@@ -111,6 +311,8 @@ struct MovieTest {
             assert(StageCaptureDirectory::Save(plugins,false,photos));
             assert(StageCaptureDirectory::Save(plugins,true,movies));
             assert(StageCaptureDirectory::Get(plugins,true)==movies && StageCaptureDirectory::Get(plugins,false)==photos);
+            CheckMotionCapture(plugins);
+            if(_wgetenv(L"STAGE_MOTION_CAPTURE_TEST"))return;
             StageMovie sync;
             assert(GakuMotion::jsonlite::ParseText(R"({"op":"start","syncPlay":true})",a,err));
             assert(!sync.Command(&a,plugins.wstring(),"song",true,false,out,60,12));
@@ -348,6 +550,11 @@ struct MovieTest {
                 assert(!snap.consumePresentCapture(snap.context,&id,result.data(),result.size()*4,&info,nullptr,0));
                 assert(id==42 && info.rowPitch==7680 && result.front()==0xff0000ffu && result.back()==result.front());
                 puts("Standalone Present photo: BGRA to RGBA, alpha, busy and dimensions OK");
+            }
+            if(direct && _wgetenv(L"STAGE_MOTION_WINDOW_TEST")){
+                CheckMotionWindow(dir/L"plugins",host,wnd,chain.get(),device.get(),context.get());
+                DestroyWindow(wnd);
+                return;
             }
             const bool overlay=_wgetenv(L"STAGE_WINDOW_OVERLAY")!=nullptr;
             int64_t sent{};
