@@ -9,6 +9,7 @@
 #include <dxgi1_4.h>
 
 #include "../include/GakuPlugin.h"
+#include "NativeTimelineSource.hpp"
 #include <array>
 #include <algorithm>
 #include <atomic>
@@ -370,6 +371,7 @@ inline int RoomActivity(UnityIl2CppBridge& il, int scene) {
 // One page-file-backed timeline, never a path in Assets. The offline
 // worker writes it before publication. Unity gets its own pinned copy.
 struct StageTimelineMemory {
+    NativeTimelineSource original;
     HANDLE mapping{};
     const void* data{};
     std::wstring tag;
@@ -1042,6 +1044,8 @@ struct LiveBundleMountRunner {
     void* cachedMemoryHandle = nullptr;
     bool openingCachedBundle = false;
     bool openingTimelineMemory = false;
+    bool openingOriginal = false;
+    std::string originalKey;
     std::shared_ptr<const StageTimelineMemory> timelineMemory;
     std::vector<std::string> dependencies;
     std::vector<void*> dependencyHandles;
@@ -1499,9 +1503,11 @@ struct LiveBundleMountRunner {
     }
 
     static bool VerifyOctoFile(const std::filesystem::path& file, uintmax_t size,
-                               std::string_view expectedHash, bool masked) {
+                               std::string_view expectedHash, bool masked, bool octoDigest = false) {
+        // Octo's current storage filename is its 16-byte content digest. Pinned
+        // dependency records continue to require their full SHA-256.
         std::error_code ec;
-        if (expectedHash.size() != 64 || std::filesystem::file_size(file, ec) != size || ec)
+        if (expectedHash.size() != (octoDigest ? 32u : 64u) || std::filesystem::file_size(file, ec) != size || ec)
             return false;
         std::ifstream stream(file, std::ios::binary);
         std::array<char, 65536> buffer{};
@@ -1511,7 +1517,7 @@ struct LiveBundleMountRunner {
         stream.seekg(0);
 
         BCRYPT_ALG_HANDLE algorithm = nullptr;
-        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+        if (BCryptOpenAlgorithmProvider(&algorithm, octoDigest ? BCRYPT_MD5_ALGORITHM : BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
             return false;
         const auto close = [](void* handle) { BCryptCloseAlgorithmProvider(handle, 0); };
         const std::unique_ptr<void, decltype(close)> provider(algorithm, close);
@@ -1527,10 +1533,10 @@ struct LiveBundleMountRunner {
                 return false;
         }
         std::array<UCHAR, 32> result{};
-        if (!stream.eof() || stream.bad() || BCryptFinishHash(hash, result.data(), static_cast<ULONG>(result.size()), 0) < 0)
+        if (!stream.eof() || stream.bad() || BCryptFinishHash(hash, result.data(), octoDigest ? 16ul : 32ul, 0) < 0)
             return false;
         constexpr char digits[] = "0123456789abcdef";
-        for (size_t i = 0; i < result.size(); ++i)
+        for (size_t i = 0; i < expectedHash.size()/2; ++i)
             if (expectedHash[2 * i] != digits[result[i] >> 4] ||
                 expectedHash[2 * i + 1] != digits[result[i] & 15]) return false;
         return true;
@@ -1769,6 +1775,24 @@ struct LiveBundleMountRunner {
         }
         openingDependency = nextDependency + 1 < dependencies.size();
         const auto& path = dependencies[nextDependency++];
+        if (timelineMemory && !timelineMemory->original.timeline.path.empty()) {
+            // Keep the logical filename for profile resolution, but never open its
+            // patched bundle, even after an asynchronous cache load failure.
+            const auto& original = timelineMemory->original;
+            if (!openingDependency) {
+                if (timelineMemory->path != path) return false;
+                originalKey = original.timeline.name;
+                openingOriginal = OpenFile(il, original.timeline.path);
+                return openingOriginal;
+            }
+            const auto key = std::filesystem::path(std::u8string(path.begin(),path.end())).filename().string();
+            if (auto* extra = original.Find(key)) {
+                originalKey = extra->name;
+                openingOriginal = extra->masked ? OpenMaskedBundle(il, extra->path,
+                    extra->name.substr(0,extra->name.size()-7)) : OpenFile(il, extra->path);
+                return openingOriginal;
+            }
+        }
         if (!openingDependency && timelineMemory && timelineMemory->path == path) {
             if (!il.arrayNew || !il.cByte || !il.mLoadFromMemoryAsync) return false;
             auto* bytes = il.arrayNew(il.cByte, timelineMemory->size);
@@ -1893,6 +1917,8 @@ struct LiveBundleMountRunner {
         repairPercent = 0;
         repairStartDeadline = 0;
         openingCachedBundle = false;
+        openingOriginal = false;
+        openingTimelineMemory = false;
         nextDependency = 0;
         sceneName.clear();
         detachAssetsOnExit = false;
@@ -1922,6 +1948,13 @@ struct LiveBundleMountRunner {
             if (step == Step::OpeningBundle) {
                 void* bundle = il.Invoke(il.mGetAssetBundle, request);
                 void* handle = bundle ? il.gcNew(bundle, false) : nullptr;
+                if (openingOriginal) {
+                    openingOriginal = false;
+                    FreeHandle(il,cachedMemoryHandle);
+                    report(handle ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                        ((handle ? "[GakuStage] Original Octo asset opened: " :
+                                   "[GakuStage] Original Octo asset failed: ") + originalKey).c_str());
+                }
                 if (openingTimelineMemory) {
                     openingTimelineMemory = false;
                     FreeHandle(il,cachedMemoryHandle);
@@ -2126,8 +2159,18 @@ struct LiveBundleMountRunner {
                     report(GAKU_LOG_WARNING, "[GakuStage] Invalid dependency filename.");
                     return -1;
                 }
+                if (timelineMemory && !timelineMemory->original.timeline.path.empty() &&
+                    NativeTimelineSource::Replaced(name)) continue;
                 const auto utf8 = (bundlePath.parent_path() / file).u8string();
                 dependencies.emplace_back(utf8.begin(), utf8.end());
+            }
+            if (timelineMemory) {
+                for (const auto& dep : timelineMemory->original.extra) {
+                    const auto full = (bundlePath.parent_path()/dep.name).u8string();
+                    std::string key(full.begin(),full.end());
+                    if (std::find(dependencies.begin(),dependencies.end(),key) == dependencies.end())
+                        dependencies.push_back(std::move(key));
+                }
             }
             dependencies.push_back(path);
             if (pendingOctoCache) {

@@ -1,6 +1,8 @@
 #pragma once
 #include "UnityStageRuntime.hpp"
 #include "ActorLayout.hpp"
+#include "NativeVocalSources.hpp"
+#include "NativeVocalMotion.hpp"
 #include "../include/GkJsonLite.hpp"
 
 namespace GakuStage {
@@ -15,8 +17,10 @@ private:
         FaceCurves weights;
         bool replacementOnly{};
         bool applied{};
+        bool ownedMotion{};
     };
     std::vector<Variant> variants;
+    NativeVocalMotion vocalMotion;
     void* motionField{};
     void (*readField)(void*, void*, void*){};
     void (*writeField)(void*, void*, void*){};
@@ -61,11 +65,12 @@ public:
     }
 
     void Clear(UnityIl2CppBridge& il) {
-        Select(il, 0, {});
-        Select(il, 1, {});
-        for (const auto& row : variants)
+        for (size_t slot = 0; slot < nativeActorSlots; ++slot) Select(il, slot, {});
+        for (const auto& row : variants) {
+            if (row.ownedMotion) vocalMotion.Release(il, il.gcTarget(row.motion));
             for (auto* handle : {row.asset, row.original, row.motion})
                 if (handle) il.gcFree(handle);
+        }
         variants.clear();
     }
 
@@ -100,6 +105,18 @@ public:
         return std::count_if(variants.begin(), variants.end(), [](const auto& row) { return row.applied; });
     }
 
+    size_t NativeVocalReadyCount() const {
+        size_t count{};
+        for (auto current = variants.begin(); current != variants.end(); ++current) {
+            if (!current->ownedMotion) continue;
+            const bool duplicate = std::any_of(variants.begin(), current, [&](const auto& other) {
+                return other.ownedMotion && other.slot == current->slot && other.character == current->character;
+            });
+            if (!duplicate) ++count;
+        }
+        return count;
+    }
+
     void Bind(UnityIl2CppBridge& il, const std::array<void*, nativeActorSlots>& tracks,
               const GakuMotion::jsonlite::Value& profile, const std::vector<void*>& dependencies,
               const char* key = "actorMotionVariants") {
@@ -126,16 +143,21 @@ public:
         auto* motionType = il.typeGetObject(il.classGetType(motionClass));
         motionField = field(assetClass, "motion");
         if (!getClips || typeKind(methodType(getClips)) != 0x1d || !getAsset || !load || !motionType || !motionField) return;
+        const bool direct = profile.BoolPath("nativeVocalSources", false);
+        const bool nativeFace = direct && std::string_view(key) == "actorFaceVariants";
+        if (nativeFace && !vocalMotion.Resolve(il,motionClass)) return;
         for (const auto& row : rows->arrayItems) {
             const int slot = row.IntPath("slot", -1);
             const auto originalCharacter = row.StringPath("originalCharacter", "");
             const auto character = originalCharacter.empty() ? row.StringPath("character", "") : originalCharacter;
-            const auto name = row.StringPath("authoredMotion", "");
-            const auto bundleName = row.StringPath("bundle", "");
-            const auto assetPath = row.StringPath("asset", "");
+            const auto source = nativeFace ? NativeVocalNames(profile,row) : NativeVocalPair{};
+            const auto name = nativeFace ? source.authored : row.StringPath("authoredMotion", "");
+            const auto bundleName = nativeFace ? source.singer : row.StringPath("bundle", "");
+            const auto assetPath = nativeFace ? source.singer : row.StringPath("asset", "");
+            if (direct && bundleName.starts_with("gakustage_no_tongue_")) continue;
             if (slot < 0 || slot >= static_cast<int>(tracks.size()) || !tracks[slot] || character.empty()) continue;
             FaceCurves weights;
-            if (const auto* rows = row.Find("weights"); rows && rows->IsArray() && rows->Size() <= 256) {
+            if (const auto* rows = nativeFace ? nullptr : row.Find("weights"); rows && rows->IsArray() && rows->Size() <= 256) {
                 for (const auto& channel : rows->arrayItems) {
                     const auto* rawIndex = channel.At(0);
                     const int index = rawIndex ? rawIndex->AsInt(-1) : -1;
@@ -182,12 +204,18 @@ public:
                     readField(asset, motionField, &original);
                     if (!original || LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, original)) !=
                         std::wstring(name.begin(), name.end())) continue;
+                    auto* donor = il.gcTarget(replacement);
+                    auto* selected = nativeFace ? vocalMotion.Compose(il,original,donor) : donor;
+                    if (!selected) continue;
                     Variant variant{static_cast<size_t>(slot), std::wstring(character.begin(), character.end()),
                                     il.gcNew(asset, false), il.gcNew(original, false),
-                                    il.gcNew(il.gcTarget(replacement), false), weights,
-                                    !originalCharacter.empty()};
+                                    il.gcNew(selected, false), weights,
+                                    !originalCharacter.empty(), false, nativeFace};
                     if (variant.asset && variant.original && variant.motion) variants.push_back(std::move(variant));
-                    else for (auto* handle : {variant.asset, variant.original, variant.motion}) if (handle) il.gcFree(handle);
+                    else {
+                        if (nativeFace) vocalMotion.Release(il,selected);
+                        for (auto* handle : {variant.asset, variant.original, variant.motion}) if (handle) il.gcFree(handle);
+                    }
                 }
                 il.gcFree(pin);
             }

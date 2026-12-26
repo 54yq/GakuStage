@@ -1,6 +1,7 @@
 #pragma once
 #include "UnityStageRuntime.hpp"
 #include "EngineLiveTransport.hpp"
+#include "NativeTimelineRuntime.hpp"
 
 namespace GakuStage {
 class RoarTimeline {
@@ -17,6 +18,7 @@ public:
     static constexpr unsigned optionalTracks = presentationTrack | monitorTrack | titanTrack;
     static constexpr unsigned allTracks = (1u << names.size()) - 1u;
 private:
+    NativeTimelineRuntime original;
     std::array<void*, names.size()> handles{};
     std::array<double, names.size()> childDurations{};
     std::vector<void*> audienceDirectors;
@@ -182,6 +184,7 @@ private:
         auto* asset = il.Invoke(il.classGetMethod(directorClass, "get_playableAsset", 0), director);
         auto* count = il.classGetMethod(timeline, "get_rootTrackCount", 0);
         auto* root = il.classGetMethod(timeline, "GetRootTrack", 1);
+        auto* getMuted = il.classGetMethod(track, "get_muted", 0);
         setMute = il.FindMethodWithParams(track, "set_muted", 1, "Boolean");
         if (!asset || !count || !root || !setMute) return false;
         bool bpm = false;
@@ -190,7 +193,7 @@ private:
         for (int i = 0; i < size; ++i) {
             void* args[]{&i};
             auto* item = il.Invoke(root, asset, args);
-            if (!item) continue;
+            if (!item || (original.Active() && getMuted && il.ReadBool(getMuted, item))) continue;
             const auto name = LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, item));
             bpm |= name == L"BPM";
             audience |= AudienceBit(name);
@@ -312,7 +315,21 @@ private:
     }
 
 public:
+    bool PrepareOriginal(UnityIl2CppBridge& il, int32_t scene,
+                         const GakuMotion::jsonlite::Value& profile, GakuLogService* log,
+                         const std::vector<void*>& dependencies) {
+        if (original.Owns(scene)) return true;
+        Reset(il);
+        return original.Prepare(il, scene, profile, log, dependencies);
+    }
+
     void Reset(UnityIl2CppBridge& il) {
+        ResetGraph(il);
+        original.Release(il);
+    }
+
+private:
+    void ResetGraph(UnityIl2CppBridge& il) {
         for (auto& t:childTransport) t.RestoreRate(il);
         for (auto& t:audienceTransport) t.RestoreRate(il);
         pendingEffectTime=-1;
@@ -368,6 +385,7 @@ public:
         last = -1;
     }
 
+public:
     size_t MonitorVideoCount() const { return monitorPlayers.size(); }
     bool MonitorPlaying() const { return monitorPlaying; }
     int64_t MonitorVideoFrame(UnityIl2CppBridge& il) const {
@@ -591,7 +609,10 @@ public:
 
     bool Bind(UnityIl2CppBridge& il, int32_t scene, unsigned tracks, bool receiverBound = false,
               bool wantsLightingMaster = false, bool muteGobo02OnMount = false, bool nativeLive = false) {
-        Reset(il);
+        // PrepareOriginal already retired the previous graph and acquired this
+        // scene's controls. Do not release them again before the first Seek.
+        if (original.Owns(scene)) ResetGraph(il);
+        else Reset(il);
         auto* type = il.FindClass("UnityEngine.Playables", "PlayableDirector");
         if (!type || !il.mObjectGetName) return false;
         auto* getDuration = il.classGetMethod(type, "get_duration", 0);
@@ -642,7 +663,8 @@ public:
                 if (auto* h = il.gcNew(director, false)) audienceDirectors.push_back(h);
                 continue;
             }
-            const auto match = std::find(names.begin(), names.end(), name);
+            const auto match = std::find(names.begin(), names.end(),
+                original.Owns(scene) && name == L"Other" ? L"PropPresentation" : name);
             if (match == names.end()) continue;
             auto& handle = handles[match - names.begin()];
             if (!handle) handle = il.gcNew(director, false);
@@ -692,7 +714,9 @@ public:
         if (availableTracks & monitorTrack) BindMonitorVideo(il, type, scene);
         activeTracks = availableTracks;
         if (Seek(il, 0, tracks)) return true;
-        Reset(il);
+        // Actor/camera playback may still be valid without a lighting graph.
+        // Keep the lease until that scene actually retires.
+        ResetGraph(il);
         return false;
     }
 };

@@ -383,6 +383,10 @@ struct StageRuntimeState {
     ULONGLONG nextBackgroundLog{};
     unsigned roarTracks = RoarTimeline::allTracks;
     std::string roarBundle;
+    struct AwaitOriginal {
+        std::string id, version;
+    };
+    std::optional<AwaitOriginal> awaitingOriginal;
     std::shared_ptr<const StageTimelineMemory> timelineMemory;
     bool roarFailed = false;
     bool roarPlaying = false;
@@ -833,14 +837,13 @@ static bool ExamScene(const String& id) {
     return false;
 }
 
-static bool MountNativeStageVersion(const char* assetKey, std::string_view variant,
+static bool MountNativeStageLocked(bool mayPrepare, const char* assetKey, std::string_view variant,
         std::string packageId={},std::string scenePath={},std::string profileFile={}, std::string examMusic={}) {
     if (variant.size() > 40 || !std::all_of(variant.begin(), variant.end(), [](char ch) {
         return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-';
     })) return false;
     if (!assetKey || !assetKey[0]) return false;
     auto& st = State();
-    std::lock_guard<std::mutex> lock(st.mutex);
     const bool externalProfile=!packageId.empty();
     auto packagePath=[&](const std::string& relative){
         return external::MotionPathToUtf8(st.packages.Asset(packageId,relative));
@@ -884,6 +887,25 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
         const float duration = profile.FloatPath("durationSeconds", 0.f);
         if (timeline.ends_with(".bundle") && std::isfinite(duration) && duration > 0 && duration <= 3600) {
             if (!externalProfile) prepared = st.cacheRepair.Prepared(std::filesystem::path(st.assetsDir) / timeline);
+            if (!externalProfile && NativeTimelineSource::Ordinary(timeline)) {
+                if (!prepared || prepared->original.timeline.path.empty()) {
+                    // The C API need not know about the panel's cache.prepare RPC.
+                    // Accept the request asynchronously, but never mount a stale file.
+                    if (mayPrepare && examMusic.empty() && st.cacheRepair.Start(
+                            st.assetsDir,st.pluginsDir,true,std::string(assetKey)+suffix)) {
+                        st.awaitingOriginal=StageRuntimeState::AwaitOriginal{assetKey,std::string(variant)};
+                        return true;
+                    }
+                    if (st.hasLogService && st.logService.write)
+                        st.logService.write(st.logService.context,GAKU_LOG_WARNING,
+                            "[GakuStage] Original timeline unavailable. Run stage.cache.prepare before mountNative.");
+                    return false;
+                }
+                GakuMotion::jsonlite::Value direct;
+                direct.type = GakuMotion::jsonlite::Type::Bool;
+                direct.boolValue = true;
+                profile.objectMembers.emplace_back("nativeVocalSources",std::move(direct));
+            }
             bundle = prepared ? prepared->path :
                 externalProfile ? packagePath("Timelines/"+timeline) : ResolveBundleFullPath(timeline);
             if (!bundle.empty()) {
@@ -978,6 +1000,15 @@ static bool MountNativeStageVersion(const char* assetKey, std::string_view varia
     return true;
 }
 
+static bool MountNativeStageVersion(const char* assetKey, std::string_view variant,
+        std::string packageId={},std::string scenePath={},std::string profileFile={},std::string examMusic={}) {
+    auto& st = State();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    st.awaitingOriginal.reset();
+    return MountNativeStageLocked(true,assetKey,variant,std::move(packageId),std::move(scenePath),
+                                  std::move(profileFile),std::move(examMusic));
+}
+
 static bool MountNativeStageImpl(const char* assetKey) {
     return MountNativeStageVersion(assetKey, {});
 }
@@ -1012,6 +1043,7 @@ static bool MountResolvedExternalBundle(const char* bundlePath, const std::strin
     if (resolved.empty()) return false;
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
+    st.awaitingOriginal.reset();
     st.movie.Interrupt();
     st.roarBundle.clear();
     st.timelineMemory.reset();
@@ -1076,6 +1108,7 @@ static bool MountExternalBundleImpl(const char* bundlePath) {
 static bool UnmountStageImpl() {
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
+    st.awaitingOriginal.reset();
     if (st.enabled || st.runner.mountedSceneHandle || st.roarRunner.mountedSceneHandle)
         st.freeCameraRequest = false; // release our lease on the Unity thread
     st.movie.Interrupt();
@@ -1124,6 +1157,7 @@ static bool GetStatusImpl(GakuStageStatusSnapshot* outSnapshot) {
     outSnapshot->mountStatus = static_cast<int32_t>(st.mountStatus);
     if (st.mountStatus==GAKU_STAGE_STATUS_LOADED && st.prerender.Blocks())
         outSnapshot->mountStatus=st.prerender.Pending()?GAKU_STAGE_STATUS_LOADING:GAKU_STAGE_STATUS_FAILED;
+    if (st.awaitingOriginal) outSnapshot->mountStatus=GAKU_STAGE_STATUS_LOADING;
     outSnapshot->enabled = st.enabled;
     outSnapshot->gradeEnabled = st.show.lighting.grade;
     outSnapshot->followMotionClock = st.sourceKind==GAKU_STAGE_SOURCE_EXTERNAL_BUNDLE && st.meniFollow;
@@ -3302,6 +3336,16 @@ static void StageTick(void*, float deltaTime) {
         if (st.examAudio.Poll(st.il2cpp,audioLog)) st.ResetMusicClock();
     }
     st.cacheRepair.Tick(st.il2cpp);
+    if (st.awaitingOriginal && !st.cacheRepair.Preparing()) {
+        auto request=std::move(*st.awaitingOriginal);
+        st.awaitingOriginal.reset();
+        if (!MountNativeStageLocked(false,request.id.c_str(),request.version)) {
+            if (!st.enabled) st.mountStatus=GAKU_STAGE_STATUS_FAILED;
+            if (st.hasLogService && st.logService.write)
+                st.logService.write(st.logService.context,GAKU_LOG_WARNING,
+                    "[GakuStage] Original Live preparation failed. No prepared bundle was substituted.");
+        }
+    }
     const auto repairMount = [&st](const LiveBundleMountRunner& runner, bool start) {
         if (start && !st.cacheRepair.Start(st.assetsDir, st.pluginsDir, true, {}, &runner.repairEntries)) return -2;
         return st.cacheRepair.MountProgress();
@@ -3724,7 +3768,8 @@ static void StageTick(void*, float deltaTime) {
             st.roarRunner.RequestMount(st.roarBundle,
                 timelinePath.parent_path() == std::filesystem::path(st.assetsDir) ||
                 timelinePath.parent_path() == std::filesystem::path(st.pluginsDir) / L"GakuStage.Assets",
-                std::move(st.timelineMemory));
+                st.timelineMemory && !st.timelineMemory->original.timeline.path.empty()
+                    ? st.timelineMemory : std::move(st.timelineMemory));
         }
         const unsigned tracks = st.roarTracks & ~(st.preservePhotography ? kPhotographySuppressedTracks : 0u);
         struct RoarMountContext {
@@ -3733,9 +3778,18 @@ static void StageTick(void*, float deltaTime) {
             unsigned tracks;
             bool cameraBound{};
         } context{st, log, tracks};
+        const auto prepareOriginal = [](UnityIl2CppBridge& il, int scene, void* raw) {
+            auto& mount = *static_cast<RoarMountContext*>(raw);
+            auto& state = mount.state;
+            if (!state.performanceProfile.BoolPath("nativeVocalSources",false) ||
+                !state.externalProfileId.empty()) return true;
+            return state.roarTimeline.PrepareOriginal(il,scene,state.performanceProfile,mount.log,state.roarRunner.AssetLookupDependencies());
+        };
         const auto bindRoar = [](UnityIl2CppBridge& il, int scene, void* raw) {
             auto& mount = *static_cast<RoarMountContext*>(raw);
             auto& state = mount.state;
+            if (state.performanceProfile.BoolPath("nativeVocalSources",false) && state.externalProfileId.empty() &&
+                !state.roarTimeline.PrepareOriginal(il,scene,state.performanceProfile,mount.log,state.roarRunner.AssetLookupDependencies())) return false;
             const auto layout = state.performanceProfile.StringPath("environmentPrefab", "");
             if (!layout.empty() && state.ExamActorTrack() && state.externalProfileId.empty()) {
                 const bool attached = AttachEnvironmentPrefab(il, scene, state.roarRunner.AssetLookupDependencies(), layout);
@@ -3826,7 +3880,7 @@ static void StageTick(void*, float deltaTime) {
         // Actor-only exam scenes have no authored master or Live environment to set up.
         const bool nativeSetup=st.runner.independentLive &&
             !(standaloneActorStage && !st.performanceProfile.BoolPath("nativeLightingMaster",false));
-        status = st.roarRunner.Tick(st.il2cpp, log, nativeSetup ? nullptr : +bindRoar, &context,
+        status = st.roarRunner.Tick(st.il2cpp, log, nativeSetup ? +prepareOriginal : +bindRoar, &context,
             [&](bool start) { return repairMount(st.roarRunner, start); });
         if (nativeSetup && status == GAKU_STAGE_STATUS_LOADED) {
             const int timelineScene=st.roarRunner.mountedSceneHandle;

@@ -4,6 +4,7 @@
 #include "NativeAudioDownload.hpp"
 #include "NativeOctoDownload.hpp"
 #include "UnityStageRuntime.hpp"
+#include "NativeVocalSources.hpp"
 #include <condition_variable>
 #include <limits>
 #include <mutex>
@@ -48,7 +49,16 @@ class StageOctoCacheRepair {
     std::optional<TimelineFetch> pendingTimeline;
     std::string nativeRelative;
 
+#ifdef GAKUSTAGE_TEST_NATIVE_CACHE
+public:
+    // Test driver supplies captured Octo replies, never a network or game process.
+    std::map<std::string,std::string> testOcto;
+private:
+#endif
     std::string NativeTimeline(const Entry& item, const std::filesystem::path& cache, bool download) {
+#ifdef GAKUSTAGE_TEST_NATIVE_CACHE
+        return testOcto.contains(item.name) ? testOcto.at(item.name) : std::string{};
+#endif
         std::unique_lock lock(mutex);
         if (stopping) return {};
         nativeRelative.clear();
@@ -254,6 +264,7 @@ class StageOctoCacheRepair {
                 result.name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-.") != std::string::npos ||
                 !result.size || !Hex(result.sha256,64))
                 throw std::runtime_error("本地修正索引无效。");
+            if (NativeTimelineSource::Replaced(result.name)) continue;
             const auto scene = selector.substr(0,selector.size()-7);
             if (!request.empty() && selector != timeline && request != scene && !request.starts_with(scene+"-"))
                 continue;
@@ -344,7 +355,7 @@ class StageOctoCacheRepair {
         Corrections(assets, {}, {}, entries, outputs);
         if (packed) {
             for (const auto& dep : dependencies) {
-                if (indexed.contains(dep) || outputs.contains(dep)) continue;
+                if (NativeTimelineSource::Replaced(dep) || indexed.contains(dep) || outputs.contains(dep)) continue;
                 std::ifstream local(assets/dep,std::ios::binary);
                 char header[7]{};
                 if (!local.read(header,7) || std::memcmp(header,"UnityFS",7))
@@ -370,7 +381,7 @@ class StageOctoCacheRepair {
                 Entry item;
                 std::string key,target,object,extra;
                 if (!(fields>>key>>target>>item.name>>item.relative>>item.size>>item.sha256>>object) ||
-                    fields>>extra || (!targets.empty() && !targets.contains(target)) ||
+                    fields>>extra || (!NativeTimelineSource::Ordinary(target) && !targets.empty() && !targets.contains(target)) ||
                     object.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)
                     throw std::runtime_error("时间轴资源索引不完整或与版本不匹配。");
                 item.masked=item.relative.starts_with("masked:");
@@ -398,6 +409,9 @@ class StageOctoCacheRepair {
                 return LiveBundleMountRunner::VerifyOctoFile(cache / relative, item.size, item.sha256, item.masked);
             std::error_code ec;
             if (!std::filesystem::is_regular_file(cache / relative,ec) || ec) return false;
+            if (wholeLibrary && item.name.starts_with("tln_live_"))
+                return LiveBundleMountRunner::VerifyOctoFile(cache/relative,
+                    std::filesystem::file_size(cache/relative), (cache/relative).filename().string(),false,true);
             if (wholeLibrary && !ValidateChangedTimeline(assets.parent_path()/L"Prepare",item,relative))
                 return false;
             if (alternate) *alternate = relative;
@@ -514,6 +528,108 @@ class StageOctoCacheRepair {
         std::filesystem::remove(staging, ec);
     }
 
+    // The authoritative Octo entry wins even when an older cache object still
+    // matches requests.tsv. Only the verified original is passed to Unity.
+    NativeTimelineSource::Asset OriginalAsset(const Entry& entry, const std::filesystem::path& cache,
+                                               bool scene) {
+        if (!entry.name.ends_with(".bundle") || entry.name.size() <= 7 ||
+            entry.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") !=
+                std::string::npos) throw std::runtime_error("无效的原生资源名。");
+        auto relative = NativeTimeline(entry, cache, false);
+        if (relative.empty() && !entry.relative.empty() && CachePath(entry.relative) &&
+            LiveBundleMountRunner::VerifyOctoFile(cache/entry.relative,entry.size,entry.sha256,false))
+            relative = entry.relative;
+        auto locate = [&]() -> std::optional<NativeTimelineSource::Asset> {
+            if (!CachePath(relative)) return {};
+            const auto file = cache / relative;
+            std::error_code ec;
+            const auto bytes = std::filesystem::file_size(file,ec);
+            if (ec || bytes < 256 || bytes > INT32_MAX) return {};
+            char head[7]{};
+            std::ifstream stream(file,std::ios::binary);
+            if (!stream.read(head,7)) return {};
+            const bool masked = std::memcmp(head,"UnityFS",7)!=0;
+            if (scene && masked) return {};
+            const bool pinned = relative == entry.relative;
+            if (pinned && bytes != entry.size) return {};
+            const auto hash = pinned ? entry.sha256 : file.filename().string();
+            if (!LiveBundleMountRunner::VerifyOctoFile(file,bytes,hash,masked,!pinned)) return {};
+            auto utf8 = file.u8string();
+            return NativeTimelineSource::Asset{entry.name, std::string(utf8.begin(),utf8.end()),masked};
+        };
+        if (auto hit = locate()) return *hit;
+        if (!stopping) {
+            relative = NativeTimeline(entry,cache,true);
+            if (auto hit = locate()) return *hit;
+        }
+        throw std::runtime_error("游戏原生资源未就绪或校验失败：" + entry.name);
+    }
+
+    void PrepareOriginal(const std::filesystem::path& assets, const std::filesystem::path& plugins,
+                         const std::string& request, const std::string& target, const Entry& entry) {
+        const auto cache = plugins.parent_path().parent_path()/L"octo/v1/400";
+        auto source = std::make_shared<StageTimelineMemory>();
+        const auto path = (assets/target).u8string();
+        source->path.assign(path.begin(),path.end());
+        source->original.timeline = OriginalAsset(entry,cache,true);
+        // Singer overrides are overlays. The list of native motions belongs
+        // to the common performance, shared by all switchable singers.
+        auto base = request.substr(0,request.find("-vocal-"));
+        GakuMotion::jsonlite::Value profile;
+        std::string error;
+        const auto file = (assets/(base+".performance.json")).u8string();
+        if (!stageResources.Json(std::string(file.begin(),file.end()),profile,error) ||
+            profile.StringPath("timeline","") != target)
+            throw std::runtime_error("原生时间轴与舞台配置不匹配：" + request);
+        std::string text;
+        if (!stageResources.Read(assets/(target+".deps"),text))
+            throw std::runtime_error("缺少原生时间轴依赖清单：" + target);
+        std::istringstream deps(text);
+        std::set<std::string> names;
+        for (std::string dep; deps >> dep;) {
+            if (auto prop=NativeTimelineSource::OriginalProp(dep); !prop.empty()) names.insert(prop);
+        }
+        for (auto& name : NativeVocalSources(profile)) names.insert(name+".bundle");
+        // Costume-change editions share one unmodified scene. Resolve an
+        // adjustment object using the costume code in the authored prop list.
+        const auto scene = entry.name.substr(0,entry.name.size()-7);
+        if (target == scene + "-change-stage-performance.bundle") {
+            const auto* props = profile.Find("actorProps");
+            std::string adjustment;
+            if (props && props->IsArray()) for (const auto& row : props->arrayItems) {
+                const auto prefab = row.StringPath("prefab","");
+                if (prefab.size()<6) continue;
+                const auto code=prefab.substr(prefab.size()-6);
+                if (code.find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos) continue;
+                Entry candidate{};
+                candidate.name="loa_"+scene.substr(4)+"_change_"+code+"-00.bundle";
+                if (!adjustment.empty() && adjustment==candidate.name) continue;
+                const auto relative=NativeTimeline(candidate,cache,false);
+                if (!CachePath(relative)) continue;
+                adjustment=candidate.name;
+                std::error_code ec;
+                if (std::filesystem::is_regular_file(cache/relative,ec)) break;
+            }
+            if (adjustment.empty()) throw std::runtime_error("缺少原生换装演出调整资源。");
+            names.insert(adjustment);
+        }
+        for (const auto& name : names) {
+            if (stopping) return;
+            Entry motion{};
+            motion.name=name;
+            source->original.extra.push_back(OriginalAsset(motion,cache,false));
+        }
+        std::lock_guard lock(mutex);
+        if (!stopping) {
+            report.current = entry.name;
+            // The existing status contract uses SHA-256, never the logical key.
+            if (source->original.timeline.path.ends_with(entry.relative.substr(entry.relative.rfind('/')+1)))
+                report.timelineVersion = entry.sha256;
+            prepared = std::move(source);
+            preparedUntil = GetTickCount64()+120000;
+        }
+    }
+
     void Prepare(const std::filesystem::path& assets, const std::filesystem::path& plugins,
                  const std::string& request) {
         const auto root = plugins / L"GakuStage" / L"Prepare";
@@ -522,6 +638,24 @@ class StageOctoCacheRepair {
         if (!input) throw std::runtime_error("缺少舞台时间轴索引，请重新安装资源包。");
         std::string key, target, object;
         Entry item;
+        // Route built-in Live before the legacy correction/patch machinery.
+        // HIF, examination and venue-only requests retain their own preparation.
+        {
+            std::ifstream live(root / L"requests.tsv");
+            for (std::string line; std::getline(live,line);) {
+                std::istringstream fields(line);
+                std::string id, logical, objectId, extra;
+                Entry source{};
+                if (!(fields >> id >> logical) || id != request) continue;
+                if (!NativeTimelineSource::Ordinary(logical)) break;
+                if (!(fields >> source.name >> source.relative >> source.size >> source.sha256 >> objectId)
+                    || fields >> extra || !CachePath(source.relative) || !Hex(source.sha256,64)
+                    || !source.name.starts_with("tln_live_"))
+                    throw std::runtime_error("无效的普通 Live 原生时间轴索引。");
+                { std::lock_guard lock(mutex); prepared.reset(); }
+                return PrepareOriginal(assets,plugins,request,logical,source);
+            }
+        }
         if (std::filesystem::exists(root / L"corrections.tsv") || std::filesystem::exists(root / L"corrections.zip")) {
             std::ifstream lookup(root / L"requests.tsv");
             std::string timeline;
@@ -684,6 +818,10 @@ public:
         std::lock_guard lock(mutex);
         if (prepared && prepared->path == std::string(path.begin(),path.end())) return prepared;
         return {};
+    }
+    bool Preparing() {
+        std::lock_guard lock(mutex);
+        return report.working;
     }
     void Consume(const std::shared_ptr<const StageTimelineMemory>& used) {
         std::lock_guard lock(mutex);

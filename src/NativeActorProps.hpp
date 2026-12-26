@@ -782,6 +782,44 @@ public:
             }
             return nullptr;
         };
+        // Some motion groups export several MotionDefine objects under a
+        // single container key. The original AnimationClip names distinguish
+        // the branches. Resolve them without adding synthetic container keys.
+        const auto animationOf = [&](void* definition) -> void* {
+            auto* data = definition ? read(base, definition) : nullptr;
+            auto* animation = data && getClass(data) == animData ? read(clipField, data) : nullptr;
+            return animation && assignable(clipClass, getClass(animation)) ? animation : nullptr;
+        };
+        const auto groupMotion = [&](const std::string& bundleName, const std::string& animationName) -> void* {
+            if (bundleName.empty() || animationName.empty()) return nullptr;
+            auto* all = il.FindMethodWithParams(il.cAssetBundle, "LoadAllAssets", 1, "System.Type");
+            void* args[]{type(motion)};
+            if (!all || !args[0]) return nullptr;
+            const std::wstring wanted(bundleName.begin(), bundleName.end());
+            const std::wstring clipName(animationName.begin(), animationName.end());
+            for (auto* handle : dependencies) {
+                auto* bundle = il.gcTarget(handle);
+                if (!bundle || LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, bundle)) != wanted)
+                    continue;
+                auto* array = il.Invoke(all, bundle, args);
+                auto* pin = array ? il.gcNew(array, true) : nullptr;
+                if (!pin) return nullptr;
+                void* found = nullptr;
+                auto** items = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
+                for (uintptr_t i = 0, count = il.arrayLength(array); i < count; ++i) {
+                    auto* item = items[i];
+                    if (!item || !assignable(motion, getClass(item))) continue;
+                    auto* clip = animationOf(item);
+                    if (!clip || LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName, clip)) != clipName)
+                        continue;
+                    if (found && found != item) { found = nullptr; break; }
+                    found = item;
+                }
+                il.gcFree(pin);
+                return found;
+            }
+            return nullptr;
+        };
         const auto authoredTargets = [&](void* definition, const std::string& wanted) -> void* {
             if (!definition || !propDefinitions || !nativeTargetsClass || !typeKind) return nullptr;
             auto* collection = read(propDefinitions, definition);
@@ -855,10 +893,13 @@ public:
                     duration <= 0 || clipIn < 0 || speed <= 0 ||
                     (targetIt != prop.targets.end() && !targetIt->clips.empty() &&
                      start < targetIt->clips.back().end - 0.0001)) break;
-                auto* definition = asset(rowClip.StringPath("motionBundle", ""), rowClip.StringPath("motionAsset", ""), motion);
-                auto* data = definition ? read(base, definition) : nullptr;
-                auto* animation = data && getClass(data) == animData ? read(clipField, data) : nullptr;
-                if (!animation || !assignable(clipClass, getClass(animation))) break;
+                const auto motionBundle = rowClip.StringPath("motionBundle", "");
+                const auto motionAsset = rowClip.StringPath("motionAsset", "");
+                const auto clipName = rowClip.StringPath("animation", "");
+                auto* definition = motionAsset != motionBundle && motionAsset == clipName
+                    ? groupMotion(motionBundle, clipName) : asset(motionBundle, motionAsset, motion);
+                auto* animation = animationOf(definition);
+                if (!animation) break;
                 auto* kept = il.gcNew(animation, false);
                 if (!kept) break;
                 Clip clip{start, start + duration, clipIn, speed, kept,

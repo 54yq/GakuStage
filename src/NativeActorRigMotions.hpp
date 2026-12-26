@@ -1,6 +1,7 @@
 #pragma once
 #include "ActorLayout.hpp"
 #include "UnityStageRuntime.hpp"
+#include "NativeRigMaskRuntime.hpp"
 #include "../include/GkJsonLite.hpp"
 
 namespace GakuStage {
@@ -9,10 +10,14 @@ class NativeActorRigMotions {
         void* clipAsset{};
         void* authored{};
         void* modelRig{};
+        void* mask{};
     };
     std::array<std::vector<Motion>, nativeActorSlots> slots;
     std::array<bool, nativeActorSlots> compatible{}, applied{};
     bool configured{};
+    RigMask::Runtime nativeMasks;
+    std::array<std::wstring,nativeActorSlots> tongueOwners{};
+    std::array<bool,nativeActorSlots> nativeSlots{};
     std::array<std::string, nativeActorSlots> details{};
     void* motionField{};
     void (*readField)(void*, void*, void*){};
@@ -31,32 +36,47 @@ class NativeActorRigMotions {
         return current == motion;
     }
 
+    void ReleaseMotion(UnityIl2CppBridge& il,const Motion& entry) {
+        if (entry.clipAsset) il.gcFree(entry.clipAsset);
+        if (entry.authored) il.gcFree(entry.authored);
+        if (entry.mask) {
+            nativeMasks.Release(il,entry.modelRig);
+            nativeMasks.Release(il,entry.mask);
+        } else if (entry.modelRig) il.gcFree(entry.modelRig);
+    }
+
 public:
     void Clear(UnityIl2CppBridge& il) {
         for (size_t slot = 0; slot < slots.size(); ++slot) {
             for (auto& entry : slots[slot]) {
                 if (applied[slot]) Write(il, entry, false);
-                for (auto* handle : {entry.clipAsset, entry.authored, entry.modelRig})
-                    if (handle) il.gcFree(handle);
+                ReleaseMotion(il,entry);
             }
             slots[slot].clear();
         }
         compatible = applied = {};
         configured = false;
+        nativeSlots = {};
+        tongueOwners = {};
         details = {};
     }
 
     const std::string& Detail(size_t slot) const { return details[slot]; }
-    bool AllowsModelRig(size_t slot) const { return !configured || compatible[slot]; }
+    bool AllowsModelRig(size_t slot) const {
+        return !configured || compatible[slot] || !tongueOwners[slot].empty();
+    }
 
     const char* Status(size_t slot) const {
-        if (applied[slot]) return "model_rig";
+        if (applied[slot]) return tongueOwners[slot].empty() ? "model_rig" : "tongue_mask";
         if (!configured || !compatible[slot]) return "unavailable";
         return "authored";
     }
 
-    bool Select(UnityIl2CppBridge& il, size_t slot, bool useRigMotion) {
+    bool Select(UnityIl2CppBridge& il, size_t slot, bool useRigMotion, std::wstring_view character = {}) {
         if (!configured) return true;
+        if (!tongueOwners[slot].empty())
+            useRigMotion=!character.empty() && character!=tongueOwners[slot];
+        if (slots[slot].empty() && compatible[slot]) return true;
         if (useRigMotion && !compatible[slot]) return false;
         if (applied[slot] == useRigMotion) return true;
         bool ok = true;
@@ -70,7 +90,28 @@ public:
               const GakuMotion::jsonlite::Value& profile, const std::vector<void*>& dependencies) {
         Clear(il);
         auto* names = profile.Find("actorRigMotionBundles");
-        if (!names || !names->IsArray() || names->Size() != slots.size()) return;
+        const bool native=profile.BoolPath("nativeVocalSources",false);
+        std::array<std::wstring,nativeActorSlots> tongueMotions{};
+        if (native) {
+            // The profile selects a slot, never a companion bundle. Some
+            // two-actor stages omit the unused third slot altogether.
+            if (names && names->IsArray())
+                for (size_t i=0;i<slots.size() && i<names->Size();++i)
+                    nativeSlots[i]=names->At(i)->AsString("").starts_with("gakustage_rig_");
+            if (auto* rows=profile.Find("actorMotionVariants");rows && rows->IsArray())
+                for (const auto& row:rows->arrayItems) {
+                    const int index=row.IntPath("slot",-1);
+                    const auto owner=row.StringPath("originalCharacter","");
+                    const auto key=row.StringPath("authoredMotion","");
+                    if (index<0 || index>=static_cast<int>(slots.size()) || owner.empty() || key.empty() ||
+                        !row.StringPath("bundle","").starts_with("gakustage_no_tongue_")) continue;
+                    nativeSlots[index]=true;
+                    tongueOwners[index].assign(owner.begin(),owner.end());
+                    tongueMotions[index].assign(key.begin(),key.end());
+                }
+            if (std::none_of(nativeSlots.begin(),nativeSlots.end(),[](bool b){return b;})) return;
+            for (size_t i=0;i<slots.size();++i) compatible[i]=!nativeSlots[i];
+        } else if (!names || !names->IsArray() || names->Size()!=slots.size()) return;
         configured = true;
         details.fill("runtime_contract_unavailable");
         auto* module = GetModuleHandleW(L"GameAssembly.dll");
@@ -88,22 +129,59 @@ public:
         auto methodType = reinterpret_cast<void*(*)(void*)>(GetProcAddress(module, "il2cpp_method_get_return_type"));
         auto typeCode = reinterpret_cast<int(*)(void*)>(GetProcAddress(module, "il2cpp_type_get_type"));
         if (!fieldOf || !readField || !setFieldObject || !getClass || !assignable || !trackClass || !clipClass ||
-            !clipAssetClass || !motionClass || !loadAll || !methodType || !typeCode) return;
+            !clipAssetClass || !motionClass || (!native && !loadAll) || !methodType || !typeCode) return;
         auto* getClips = il.classGetMethod(trackClass, "get_clips", 0);
         motionField = fieldOf(clipAssetClass, "motion");
         auto* getAsset = il.classGetMethod(clipClass, "get_asset", 0);
-        auto* motionType = il.typeGetObject(il.classGetType(motionClass));
-        if (!getClips || !motionField || !getAsset || !motionType || typeCode(methodType(getClips)) != 0x1d) return;
+        auto* motionType = native ? nullptr : il.typeGetObject(il.classGetType(motionClass));
+        if (!getClips || !motionField || !getAsset || (!native && !motionType) || typeCode(methodType(getClips)) != 0x1d) return;
+        if (native && !nativeMasks.Resolve(il,module)) return;
 
         for (size_t slot = 0; slot < slots.size(); ++slot) {
-            const auto name = names->At(slot)->AsString("");
-            if (name.empty() || !tracks[slot]) continue;
+            const auto name = native ? std::string{} : names->At(slot)->AsString("");
+            if ((native ? !nativeSlots[slot] : name.empty()) || !tracks[slot]) continue;
             const std::wstring wanted(name.begin(), name.end());
             auto* track = il.gcTarget(tracks[slot]);
             auto* clips = track ? il.Invoke(getClips, track) : nullptr;
             const auto count = clips ? il.arrayLength(clips) : 0;
             auto* clipPin = count && count <= 512 ? il.gcNew(clips, true) : nullptr;
             if (!clipPin) { details[slot] = "native_track_clips_unavailable"; continue; }
+            if (native) {
+                const bool tongue=!tongueOwners[slot].empty();
+                auto** list=reinterpret_cast<void**>(static_cast<char*>(clips)+32);
+                bool valid=true, found=false;
+                for (uintptr_t i=0;i<count;++i) {
+                    auto* asset=list[i] && assignable(clipClass,getClass(list[i])) ? il.Invoke(getAsset,list[i]) : nullptr;
+                    if (!asset || !assignable(clipAssetClass,getClass(asset))) { valid=false; break; }
+                    void* source{};
+                    readField(asset,motionField,&source);
+                    if (!source || !assignable(motionClass,getClass(source))) { valid=false; break; }
+                    if (tongue && LiveBundleMountRunner::ReadString(il.Invoke(il.mObjectGetName,source))!=tongueMotions[slot])
+                        continue;
+                    found=true;
+                    Motion row{};
+                    const auto kind=tongue ? RigMask::Kind::Tongue : RigMask::Kind::Secondary;
+                    if (!nativeMasks.Create(il,source,kind,row.modelRig,row.mask)) {
+                        nativeMasks.Release(il,row.modelRig);
+                        nativeMasks.Release(il,row.mask);
+                        valid=false;
+                        break;
+                    }
+                    if (!row.mask) continue;
+                    row.clipAsset=il.gcNew(asset,false);
+                    row.authored=il.gcNew(source,false);
+                    if (!row.clipAsset || !row.authored) {ReleaseMotion(il,row);valid=false;break;}
+                    slots[slot].push_back(row);
+                }
+                il.gcFree(clipPin);
+                compatible[slot]=valid && found;
+                if (!compatible[slot]) {
+                    for (auto& row:slots[slot]) ReleaseMotion(il,row);
+                    slots[slot].clear();
+                    details[slot]="native_mask_unavailable";
+                } else details[slot]=slots[slot].empty() ? "native_unchanged" : "native_mask_ready";
+                continue;
+            }
             bool foundBundle = false;
             for (auto* handle : dependencies) {
                 auto* bundle = il.gcTarget(handle);

@@ -2823,13 +2823,14 @@ class NativePerformance {
             const bool useModelRig = actor != actors.end() && actor->actorsAdded && !forceAuthoredMotion[i];
             ok &= actorFaceVariants.Select(il, i, {});
             ok &= actorMotionVariants.Select(il, i, {});
-            ok &= actorRigMotions.Select(il, i, useModelRig);
+            if (actor == actors.end()) ok &= actorRigMotions.Select(il, i, false);
             if (actor != actors.end()) {
                 const auto delimiter = actor->label.find(L" | ");
                 auto character = actor->label.substr(0, delimiter);
                 const auto modelPrefix = character.find(L"chr_");
                 if (modelPrefix != std::wstring::npos && character.size() >= modelPrefix + 8)
                     character = character.substr(modelPrefix + 4, 4);
+                ok &= actorRigMotions.Select(il, i, useModelRig, character);
                 ok &= actorMotionVariants.Select(il, i, character,
                     !useModelRig && (selectedFaces[i] != L"auto" || nativeVocalFaces[i].empty()));
                 // A face variant is composed over the common motion and is only
@@ -3944,12 +3945,30 @@ public:
     float ActorPropLeftHandDistance() const { return actorProps.LeftHandDistance(); }
     float SuitcaseScale() const { return actorProps.SuitcaseScale(); }
 
+    size_t NativeVocalReadyCount() const { return actorFaceVariants.NativeVocalReadyCount(); }
+    bool NativeVocalReady(const GakuMotion::jsonlite::Value& profile) const {
+        const auto* variants = profile.Find("actorFaceVariants");
+        return !profile.BoolPath("nativeVocalSources", false) || !variants ||
+            (variants->IsArray() && variants->Size() == NativeVocalReadyCount());
+    }
+
     void BindActorRigMotions(UnityIl2CppBridge& il, const GakuMotion::jsonlite::Value& profile,
                              const std::vector<void*>& dependencies) {
         actorRigMotions.Bind(il, tracks, profile, dependencies);
         actorMotionVariants.Bind(il, tracks, profile, dependencies);
         actorFaceVariants.Bind(il, tracks, profile, dependencies, "actorFaceVariants");
         ReadVocalFaceChoices(profile);
+        if (profile.BoolPath("nativeVocalSources",false) && actorReturnLog.write) {
+            const auto* entries = profile.Find("actorFaceVariants");
+            const size_t expected = entries && entries->IsArray() ? entries->Size() : 0;
+            if (expected) {
+                const auto message = "[GakuStage] native vocal motion variants ready=" +
+                    std::to_string(NativeVocalReadyCount()) + "/" + std::to_string(expected) +
+                    " timeline=" + profile.StringPath("timeline","") + " offlineWeights=0";
+                actorReturnLog.write(actorReturnLog.context, NativeVocalReady(profile) ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                                     message.c_str());
+            }
+        }
     }
 
     void ReadVocalFaceChoices(const GakuMotion::jsonlite::Value& profile) {
@@ -6134,11 +6153,15 @@ public:
             auto* asset = il.Invoke(getAsset, il.gcTarget(cameraDirector));
             if (asset && objectClass && writeField && brainUpdateMode && enableBrain && manualBrainUpdate &&
                 brainOutput && activeVirtualCamera && activeBlend && playCameraGraph) {
+                // The original timeline can keep an inactive cut track before the
+                // selected one. Respect the game's hierarchy, including muted groups.
+                auto* trackType = il.FindClass("UnityEngine.Timeline", "TrackAsset");
+                auto* muted = trackType ? il.classGetMethod(trackType, "get_mutedInHierarchy", 0) : nullptr;
                 const int count = std::clamp(il.ReadValue<int>(getTrackCount, asset), 0, 512);
                 for (int index = 0; index < count; ++index) {
                     void* args[]{&index};
                     auto* track = il.Invoke(getTrack, asset, args);
-                    if (track && objectClass(track) == cineTrackClass) {
+                    if (track && objectClass(track) == cineTrackClass && !(muted && il.ReadBool(muted, track))) {
                         cinemachineTrack = il.gcNew(track, false);
                         break;
                     }
