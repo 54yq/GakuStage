@@ -294,6 +294,16 @@ main.wrap:has(#console-page:not([hidden])){padding-block:var(--page-head-gap) 24
 #stage-performance .positionHead small{background:none;padding:0}
 #console-groups #stage-performance .sub-details .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
 #stage-performance .sub-details .grid-2>*{min-width:0}
+#stage-performance .modelScale{
+ grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;
+ border-block:1px solid var(--line);padding-block:9px;font-size:13px;color:var(--fg)
+}
+#stage-performance .modelScale :is(label,.scaleValue,.scaleActions){display:flex;align-items:center;gap:7px}
+#stage-performance .modelScale .scaleValue{flex:1 1 230px;min-width:0}
+#stage-performance .modelScale input[type=range]{flex:1 1 90px;width:0}
+#stage-performance .modelScale input[type=number]{width:84px;height:32px;padding:0 6px;text-align:right;font-variant-numeric:tabular-nums}
+#stage-performance .modelScale .scaleActions{margin-left:auto}
+#stage-performance .modelScale button{min-height:30px;white-space:nowrap}
 @media(max-width:620px){
  #stage-performance .castBinding,#console-groups #stage-performance .sub-details .grid-2{grid-template-columns:minmax(0,1fr);gap:6px}
 }

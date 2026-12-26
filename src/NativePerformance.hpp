@@ -58,7 +58,7 @@ class NativePerformance {
     GakuLogService actorReturnLog{};
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
-    struct Actor { int id; std::wstring label; void* player; void* root; void* head; void* controller; void* animation; bool actorsAdded; unsigned eyeBoneMask; std::array<void*, 2> eyes; void* rightHand; void* leftHand; float humanScale; void* seatPelvis; std::string character; void* movementRoot{}; };
+    struct Actor { int id; std::wstring label; void* player; void* root; void* head; void* controller; void* animation; bool actorsAdded; unsigned eyeBoneMask; std::array<void*, 2> eyes; void* rightHand; void* leftHand; float humanScale; void* seatPelvis; std::string character; void* movementRoot{}; int controllerId{}; float modelScaleBase{}; };
     external::LiveWind liveWind;
     unsigned lastWindRoute{~0u};
     uint64_t lastWindSources{};
@@ -72,6 +72,24 @@ class NativePerformance {
     std::string proportionReferenceCharacter;
     bool proportionAllSlots{};
     ActorSlotSwitches actorProportionEnabled = allActorSlotsEnabled;
+    // Actors owns the model's static calibration. Stage owns only the body
+    // factor above Hips, including any manual adjustment for this binding.
+    void* externalScaleContext{};
+    float (*externalScaleReader)(void*, int){};
+    struct ModelScale {
+        int actor{}, controller{};
+        float base{};
+        float Minimum() const { return std::max(25.f, 25.f * base); }
+        float Maximum() const { return std::min(400.f, 400.f * base); }
+    };
+    struct ManualScale {
+        int actor{}, controller{};
+        float percent{};
+        bool Matches(const ModelScale& model) const {
+            return actor == model.actor && controller == model.controller && percent > 0.f;
+        }
+    };
+    std::array<ManualScale, nativeActorSlots> manualScale{};
     bool nativeCameraHeightEnabled = true;
     void *getBoneLocalScale{}, *getBoneWorldScale{}, *setBoneLocalScale{}, *proportionGetParent{};
     struct RailLegRotation { void* bone{}; Quat original{}, applied{}; };
@@ -1642,7 +1660,7 @@ class NativePerformance {
     }
 
     void ApplyActorProportion(UnityIl2CppBridge& il, const Actor& actor, const ActorProportion& proportion, float weight,
-                              const Quat& placementRotation, PlacementLease& lease) {
+                              const Quat& placementRotation, PlacementLease& lease, float manualFactor = 0.f) {
         lease.proportionPlacementOffset = {};
         auto* hips = actor.seatPelvis ? il.gcTarget(actor.seatPelvis) : nullptr;
         auto* bone = hips && proportionGetParent ? il.Invoke(proportionGetParent, hips) : nullptr;
@@ -1666,10 +1684,10 @@ class NativePerformance {
         const bool ownsCurrent = lease.proportionBone && SameScale(local, lease.writtenBoneScale);
         const float inheritedFactor = ownsCurrent ? lease.proportionFactor : 1.f;
         const float worldScale = (world[0] + world[1] + world[2]) / (3.f * inheritedFactor);
-        float factor = proportion.Factor(actor.humanScale, worldScale, weight);
+        float factor = manualFactor > 0.f ? manualFactor : proportion.Factor(actor.humanScale, worldScale, weight);
         // Numerical noise in lossyScale must not invalidate the skinned pose
         // between the shadow and colour samples.
-        if (engineLive && ownsCurrent && factor!=1.f && lease.proportionFactor!=1.f &&
+        if (engineLive && !manualFactor && ownsCurrent && factor!=1.f && lease.proportionFactor!=1.f &&
             std::abs(factor-lease.proportionFactor)<.00005f) factor=lease.proportionFactor;
         if (!lease.proportionBone) lease.proportionBone = il.gcNew(bone, false);
         if (!lease.proportionBone) return;
@@ -2307,11 +2325,51 @@ class NativePerformance {
     std::array<HeldTranslation,nativeActorSlots> heldTranslations{}, renderedTranslations{};
     bool suitcaseStage{};
     double renderedAt{-100.};
+    // RefreshActors is the only caller. The service is Unity-thread only;
+    // web requests read the cached value paired with this controller ID.
+    float ScanExternalBaseScale(int controller) const {
+        if (!engineLive || !controller || !externalScaleReader) return 0.f;
+        const float base = externalScaleReader(externalScaleContext, controller);
+        return base >= .25f && base <= 4.f ? base : 0.f;
+    }
+    std::optional<ModelScale> BoundModelScale(size_t slot) const {
+        if (!engineLive || !bindingValid || slot >= bound.size() || !bound[slot]) return {};
+        for (const auto& actor : actors) {
+            if (actor.id != bound[slot] || !actor.root || !actor.controller || !actor.seatPelvis ||
+                !(actor.humanScale > 0.f)) continue;
+            if (actor.controllerId && actor.modelScaleBase > 0.f)
+                return ModelScale{actor.id, actor.controllerId, actor.modelScaleBase};
+        }
+        return {};
+    }
+    void InvalidateScale(size_t slot) {
+        // Recompute just the display pivot at a paused playhead. Keep the
+        // native translations, director time and physics history intact.
+        heldTranslations[slot].holdPivot = renderedTranslations[slot].holdPivot = false;
+        lastActorSample.reset();
+        nextPlacementLog = -1;
+        lateSamples = 0;
+    }
+    bool ScaleEnabled(size_t slot) const {
+        return actorProportionEnabled[slot] || manualScale[slot].percent > 0.f;
+    }
+    float ManualBodyFactor(size_t slot) {
+        auto& request = manualScale[slot];
+        if (!request.percent) return 0.f;
+        const auto model = BoundModelScale(slot);
+        if (!model || !request.Matches(*model) || request.percent < model->Minimum() ||
+            request.percent > model->Maximum()) {
+            request = {};
+            InvalidateScale(slot);
+            return 0.f;
+        }
+        return std::clamp(request.percent / (100.f * model->base), .25f, 4.f);
+    }
     void RecordDisplayedPose(UnityIl2CppBridge& il) {
         if (!engineTransport.running) return;
         bool active=false;
         for (size_t i=0;i<bound.size();++i)
-            active|=bound[i] && actorProportionEnabled[i] && engineScales[i].proportionBone;
+            active|=bound[i] && ScaleEnabled(i) && engineScales[i].proportionBone;
         if (!active) return;
         // Read the committed pose after final corrections, never a partially reset animator.
         const auto previous=heldTranslations;
@@ -2325,7 +2383,7 @@ class NativePerformance {
         if (std::abs(seconds-renderedAt)>.08) return;
         for (size_t i=0;i<bound.size();++i) {
             const auto& shown=renderedTranslations[i];
-            if (!bound[i] || !actorProportionEnabled[i] || !shown.holdPivot ||
+            if (!bound[i] || !ScaleEnabled(i) || !shown.holdPivot ||
                 shown.id!=bound[i] || !shown.valid[2]) continue;
             heldTranslations[i]=shown;
             // Recompute each display pivot from that slot's own restored pose.
@@ -2344,7 +2402,7 @@ class NativePerformance {
             // Use the last committed correction even if the native phase already
             // reset Reference before the pause request arrived.
             if (capture) saved.holdPivot=lease.id==saved.id && lease.proportionBone;
-            if (!capture && saved.holdPivot && actorProportionEnabled[i] &&
+            if (!capture && saved.holdPivot && ScaleEnabled(i) &&
                 lease.id==saved.id && lease.proportionBone) {
                 auto* bone=il.gcTarget(lease.proportionBone);
                 if (ActorObjectAlive(il,bone)) {
@@ -2441,6 +2499,8 @@ class NativePerformance {
 
     void ReleaseEngineCast(UnityIl2CppBridge& il, const std::array<int,nativeActorSlots>& next = {}) {
         heldTranslations={}; renderedTranslations={}; renderedAt=-100.;
+        for (size_t i=0; i<next.size(); ++i)
+            if (!next[i] || next[i] != manualScale[i].actor) manualScale[i] = {};
         for (auto& lease : engineScales)
             if (lease.proportionBone) RestoreActorProportion(il, lease);
         aoFrame={};
@@ -2585,7 +2645,7 @@ class NativePerformance {
         if (!engineLive || !bindingValid) return;
         for (size_t i=0;i<engineScales.size();++i) {
             auto& lease=engineScales[i];
-            if (!lease.proportionBone || !bound[i] || lease.id!=bound[i] || !actorProportionEnabled[i]) continue;
+            if (!lease.proportionBone || !bound[i] || lease.id!=bound[i] || !ScaleEnabled(i)) continue;
             auto* bone=il.gcTarget(lease.proportionBone);
             if (!ActorObjectAlive(il,bone)) continue;
             const Vec invalid{NAN,NAN,NAN};
@@ -2643,13 +2703,14 @@ class NativePerformance {
         for (size_t i = 0; i < bound.size(); ++i) {
             if (renderSlot!=nativeActorSlots && renderSlot!=i) continue;
             auto& lease = engineScales[i];
-            const float weight = bound[i] && actorProportionEnabled[i] && ActorProportionReady(i)
-                ? actorProportion.Weight(seconds) : 0.f;
+            const float manual = ManualBodyFactor(i);
+            const float weight = manual > 0.f ? 1.f :
+                bound[i] && actorProportionEnabled[i] && ActorProportionReady(i) ? actorProportion.Weight(seconds) : 0.f;
             if (lease.proportionBone && (lease.id != bound[i] || weight <= 0.f))
                 RestoreActorProportion(il, lease);
             if (weight <= 0.f) continue;
             if (heldTranslations[i].id==bound[i] && heldTranslations[i].holdPivot &&
-                lease.proportionBone && !engineTransport.running) continue;
+                lease.proportionBone && !engineTransport.running && (!manual || manual == lease.proportionFactor)) continue;
             const auto it = std::find_if(actors.begin(), actors.end(), [&](const Actor& a){ return a.id == bound[i]; });
             if (it == actors.end() || !it->root || !it->seatPelvis ||
                 !ActorObjectAlive(il, il.gcTarget(it->seatPelvis)) || !(it->humanScale > 0.f)) {
@@ -2660,7 +2721,7 @@ class NativePerformance {
             if (i < unitProportionScales.size() && unitProportionScales[i] > 0.f)
                 target.referenceScale = unitProportionScales[i];
             lease.id = bound[i];
-            ApplyActorProportion(il, *it, target, weight, {}, lease);
+            ApplyActorProportion(il, *it, target, weight, {}, lease, manual);
         }
     }
 
@@ -2754,6 +2815,7 @@ class NativePerformance {
         if (tracePlacement) {
             traceRender=true;
             for(size_t i=0;i<bound.size();++i) TracePlacement(il,"update",sample.seconds,i,
+                manualScale[i].percent > 0.f ? (engineScales[i].proportionBone ? "manual" : "inactive") :
                 !actorProportionEnabled[i]?"disabled":!ActorProportionReady(i)?"no-reference":!engineScales[i].proportionBone?"inactive":"applied");
         }
         for (const auto& actor:actors)
@@ -3522,7 +3584,7 @@ class NativePerformance {
     // the hkne001 anchor after dispatch without evaluating the director again.
     bool RepairDisplacedAnchor(UnityIl2CppBridge& il, bool beforeSkin=false) {
         auto& l=engineScales[0];
-        if (!engineLive || !bindingValid || !suitcaseStage || !actorProportionEnabled[0] ||
+        if (!engineLive || !bindingValid || !suitcaseStage || !ScaleEnabled(0) ||
             !engineTransport.running || !bound[0] || l.id!=bound[0] ||
             !l.proportionBone || l.proportionFactor==1.f) return false;
         for (const auto& a:actors) if (a.id==bound[0] && a.movementRoot && a.seatPelvis) {
@@ -3568,7 +3630,7 @@ class NativePerformance {
 
     bool PrepareSkinPose(UnityIl2CppBridge& il,size_t i,const char* phase) {
         if (!engineLive || !bindingValid || i>=bound.size() || !bound[i] ||
-            !actorProportionEnabled[i] || !engineTransport.running) return false;
+            !ScaleEnabled(i) || !engineTransport.running) return false;
         auto& l=engineScales[i];
         if (!l.proportionBone || l.id!=bound[i]) return false;
         auto* bone=il.gcTarget(l.proportionBone);
@@ -4028,10 +4090,49 @@ public:
             R"(,"selected":)" + poseJson(currentCamera, true) + "}";
     }
 
+    void SetExternalScaleReader(void* context, float (*reader)(void*, int)) {
+        if (context == externalScaleContext && reader == externalScaleReader) return;
+        externalScaleContext = context;
+        externalScaleReader = reader;
+        for (auto& actor : actors) actor.modelScaleBase = 0.f;
+        probeTicks = 0;
+    }
+    bool SetModelScale(int slot, int actor, float percent) {
+        const auto model = BoundModelScale(static_cast<size_t>(slot));
+        if (!model || model->actor != actor || !std::isfinite(percent)) return false;
+        if (percent == 0.f) {
+            SetActorProportionEnabled(true, slot);
+            return true;
+        }
+        if (percent < model->Minimum() || percent > model->Maximum()) return false;
+        manualScale[slot] = {actor, model->controller, percent};
+        InvalidateScale(slot);
+        return true;
+    }
+    std::string ModelScaleStatus(int slot) const {
+        const auto model = BoundModelScale(static_cast<size_t>(slot));
+        if (!model) return "null";
+        const auto& lease = engineScales[slot];
+        // Return the applied size even during a fade or after a failed
+        // write. The limits constrain manual edits only.
+        const float factor = lease.proportionBone && lease.id == model->actor ? lease.proportionFactor : 1.f;
+        return R"({"actor":)" + std::to_string(model->actor) +
+            R"(,"percent":)" + std::to_string(100.f * model->base * factor) +
+            R"(,"manual":)" + (manualScale[slot].Matches(*model) ? "true" : "false") +
+            R"(,"min":)" + std::to_string(model->Minimum()) +
+            R"(,"max":)" + std::to_string(model->Maximum()) + "}";
+    }
     void SetActorProportionEnabled(bool value, int slot = -1) {
         auto enabled = actorProportionEnabled;
         if (slot < 0) enabled.fill(value);
-        else enabled[slot] = value;
+        else if (static_cast<size_t>(slot) < enabled.size()) enabled[slot] = value;
+        else return;
+        for (size_t i = 0; i < enabled.size(); ++i) {
+            if ((slot < 0 || static_cast<size_t>(slot) == i) && manualScale[i].percent > 0.f) {
+                manualScale[i] = {};
+                InvalidateScale(i);
+            }
+        }
         if (actorProportionEnabled != enabled) { lastActorSample.reset(); nextPlacementLog=-1; lateSamples=0; renderedAt=-100.; }
         actorProportionEnabled = enabled;
     }
@@ -4293,7 +4394,7 @@ public:
                 for (const auto& a:actors) {
                     if (!a.controller || il.gcTarget(a.controller)!=controller) continue;
                     const auto slot=std::find(bound.begin(),bound.end(),a.id);
-                    if (slot!=bound.end() && actorProportionEnabled[slot-bound.begin()])
+                    if (slot!=bound.end() && ScaleEnabled(slot-bound.begin()))
                         UpdateEngineProportions(il,proportionTime,slot-bound.begin());
                     break;
                 }
@@ -5755,6 +5856,7 @@ public:
         propClock={};
         proportionAllSlots = false;
         actorProportionEnabled = allActorSlotsEnabled;
+        manualScale = {};
         nativeCameraHeightEnabled = true;
         actorLightMovementSlots = 0;
         probeCostumeRhapsodySpotlight = false;
@@ -6553,13 +6655,17 @@ public:
                 void* seatPelvis = nullptr;
                 unsigned eyeBoneMask = 0;
                 std::array<void*, 2> eyes{};
+                // The Stage selection ID belongs to CampusActorAnimation.
+                // Actors instead owns the corresponding CampusActorController.
+                const int controllerId = controller ? il.ReadValue<int>(instanceId, controller) : 0;
+                const float modelScaleBase = ScanExternalBaseScale(controllerId);
                 if (root && animatorType && getAnimator && getBone && isHuman) {
                     auto* owner = il.Invoke(il.mComponentGetGo, root);
                     void* animatorArgs[]{animatorType};
                     if (auto* animator = owner ? il.Invoke(getAnimator, owner, animatorArgs) : nullptr;
                         animator && il.ReadBool(isHuman, animator)) {
                         humanScale = il.ReadValue<float>(getHumanScale, animator);
-                        if (endlessDancePlacement || actorProportion.Ready()) {
+                        if (endlessDancePlacement || actorProportion.Ready() || modelScaleBase > 0.f) {
                             int hips = 0; // UnityEngine.HumanBodyBones.Hips
                             void* hipsArgs[]{&hips};
                             if (auto* bone = il.Invoke(getBone, animator, hipsArgs)) seatPelvis = il.gcNew(bone, false);
@@ -6608,7 +6714,7 @@ public:
                     }
                 }
                 actors.push_back({id, std::move(label), handle, root ? il.gcNew(root, false) : nullptr, headHandle,
-                                  controller ? il.gcNew(controller, false) : nullptr, il.gcNew(animation, false), actorsAdded, eyeBoneMask, eyes, rightHand, leftHand, humanScale, seatPelvis, std::move(character), movementRoot});
+                                  controller ? il.gcNew(controller, false) : nullptr, il.gcNew(animation, false), actorsAdded, eyeBoneMask, eyes, rightHand, leftHand, humanScale, seatPelvis, std::move(character), movementRoot, controllerId, modelScaleBase});
             }
         });
         std::sort(actors.begin(), actors.end(), [](const Actor& a, const Actor& b) { return a.id < b.id; });

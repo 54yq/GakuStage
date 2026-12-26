@@ -7,6 +7,7 @@
 #include <shellapi.h>
 
 #include "../include/GakuPlugin.h"
+#include "../include/GakuActorsModelScale.h"
 #include "StageFreeCamera.hpp"
 #include "../include/GakuWebPanel.h"
 #include "../include/GakuStageApi.h"
@@ -1764,6 +1765,19 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             if (!st.roarPerformance.SelectActorDropProp(static_cast<size_t>(params->IntPath("slot", -1)),
                                                         params->StringPath("version", "")))
                 failure = "当前角色位没有这个特殊掉落道具。";
+        } else if (target == "modelScale") {
+            // A drag event may reach the host after the selected actor changed.
+            // Require an exact slot and animation instance, never a default.
+            const auto number = [&](const char* field) {
+                const auto* v = params->Find(field);
+                return v && v->IsNumber() ? v->AsDouble(NAN) : double(NAN);
+            };
+            const double slot = number("slot"), actor = number("actor"), value = number("value");
+            if (!(slot >= 0 && slot < nativeActorSlots && std::floor(slot) == slot) ||
+                !actor || actor != st.performanceCast[static_cast<size_t>(slot)] ||
+                !(value == 0 || (value >= 25 && value <= 400)) ||
+                !st.roarPerformance.SetModelScale(static_cast<int>(slot),static_cast<int>(actor),static_cast<float>(value)))
+                failure = "外部人物已切换或模型大小超出可调范围。";
         } else if (target == "actorProportion" || target == "stagePupils" || target == "freezePausedHead" ||
                    target == "actorProps" || target == "actorSweat" || target == "actorWind") {
             const auto* enabled = params->Find("enabled");
@@ -2201,6 +2215,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 actorFineTuning += ',';
             }
             actorFineTuning += R"({"proportion":)" + st.roarPerformance.ActorProportionStatus(static_cast<int>(slot)) +
+                R"(,"modelScale":)" + st.roarPerformance.ModelScaleStatus(static_cast<int>(slot)) +
                 R"(,"stagePupils":)" + (st.performanceStagePupils[slot] ? "true" : "false") +
                 R"(,"freezePausedHead":)" + (st.freezePausedHead[slot] ? "true" : "false") +
                 R"(,"actorPropsReady":)" + (st.roarPerformance.ActorPropsReady(slot) ? "true" : "false") +
@@ -3079,7 +3094,7 @@ static void RegisterStageTestTools(const GakuHostApi& host) {
         Tool{"stage.native_transport", "stage.native.transport", "Play, pause or seek the current Roar stage tracks.",
             R"({"type":"object","properties":{"operation":{"type":"string","enum":["play","seek","seekMusic"]},"value":{"type":"boolean"},"seconds":{"type":"number"},"examMusic":{"type":"string"}},"required":["operation"],"additionalProperties":false})"},
         Tool{"stage.performance_set", "stage.performance.set", "Assign an existing photography actor or control the preset camera.",
-            R"({"type":"object","properties":{"target":{"type":"string","enum":["nativePhysicsClock","windComparisonMute","actorWind","actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraHeightCm","cameraMagnification","cameraFocusM","cameraBlur","cameraFineReset","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","examMusic","autoVocalActor","hideUnboundActors","actorProportion","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"target":{"type":"string","enum":["nativePhysicsClock","windComparisonMute","actorWind","actor","venueActor","hifActor","virtualActorEffect","camera","cameraZoom","cameraDepth","cameraHeightCm","cameraMagnification","cameraFocusM","cameraBlur","cameraFineReset","cameraDepthDeduplicate","cameraBokehBudget","cameraLetterbox","freezePausedHead","stagePupils","placement","actorRigDiagnostic","actorFace","actorInitialResetComparison","actorFirstEvaluation","vocalVersion","examMusic","autoVocalActor","hideUnboundActors","actorProportion","modelScale","actorProps","actorDropProp","actorSweat","nativeCameraHeight"]},"slot":{"type":"integer","minimum":0,"maximum":2},"actor":{"type":"integer"},"face":{"type":"string"},"version":{"type":"string"},"operation":{"type":"string","enum":["motion","mark","follow","offset","play","seek"]},"value":{"type":["number","boolean"]},"authored":{"type":"boolean"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number"},"followLayout":{"type":"boolean"},"reset":{"type":"boolean"},"skip":{"type":"boolean"}},"required":["target"],"additionalProperties":false})"},
         Tool{"stage.frameRate", "stage.frameRate", "Save the maximum frame rate for the mounted Stage.",
             R"({"type":"object","properties":{"mode":{"type":"string","enum":["game","60","30","90","120","144","165","240"]},"ssaa":{"type":"integer","minimum":0,"maximum":2},"fsr":{"type":"integer","minimum":0,"maximum":4},"fsrSharp":{"type":"integer","minimum":0,"maximum":100},"physics":{"type":"integer","minimum":0,"maximum":3},"hz":{"type":"integer","minimum":15,"maximum":240},"wind":{"type":"integer","minimum":0,"maximum":2},"percent":{"type":"integer","minimum":0,"maximum":200},"warm":{"type":"boolean"},"interpolate":{"type":"boolean"}},"required":["mode"],"additionalProperties":false})"},
         Tool{"stage.antialiasing", "stage.antialiasing", "Save the anti-aliasing preference for Stage cameras.",
@@ -3147,6 +3162,16 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
     if (host) OfferLegacyCleanup(State().pluginsDir);
     if (host) {
         State().host = *host;
+        // Resolve lazily on the Unity thread when an external actor enters
+        // the cast. Older Actors plugins simply omit the size control.
+        State().roarPerformance.SetExternalScaleReader(&State().host, [](void* context, int controller) -> float {
+            const auto& h = *static_cast<const GakuHostApi*>(context);
+            GakuActorsModelScaleV1 api{};
+            if (!h.queryService ||
+                h.queryService(h.hostContext, GAKU_SERVICE_ACTORS_MODEL_SCALE, 1, sizeof(api), &api) != GAKU_OK ||
+                api.abiVersion != 1 || api.structSize < sizeof(api) || !api.readBase) return 0.f;
+            return api.readBase(api.context,controller);
+        });
         State().freeCamera.Init(*host);
         State().packages.Init(State().pluginsDir, *host);
     }

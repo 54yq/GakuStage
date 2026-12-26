@@ -54,6 +54,95 @@ struct EngineProportionTest {
         else *static_cast<Vec*>(obj)=*static_cast<Vec*>(args[0]);
         return nullptr;
     }
+    static void ExternalModel(NativePerformance& p,UnityIl2CppBridge& il,
+                              const NativePerformance::PausedActorSample& sample) {
+        auto& a=p.actors[0];
+        a.controllerId=-1234; // different from the Stage animation id
+        p.actors[1].controller=controllers+1;
+        p.actors[1].controllerId=42; // native
+        struct Reader { float base; bool scanning{}; } reader{1.042677f};
+        auto& base=reader.base;
+        assert(p.ModelScaleStatus(0)=="null");
+        p.SetExternalScaleReader(&reader,[](void* ctx,int controller){
+            auto& state=*static_cast<Reader*>(ctx);
+            assert(state.scanning); // never from Web control/status or the render path
+            return controller==-1234?state.base:0.f;
+        });
+        auto scan=[&](){
+            reader.scanning=true;
+            for(auto& actor:p.actors) actor.modelScaleBase=p.ScanExternalBaseScale(actor.controllerId);
+            reader.scanning=false;
+        };
+        assert(p.ModelScaleStatus(0)=="null" && !p.SetModelScale(0,a.id,100));
+        scan();
+        auto check=[&](float expected,bool manual){
+            GakuMotion::jsonlite::Value state;
+            std::string error;
+            assert(GakuMotion::jsonlite::ParseText(p.ModelScaleStatus(0),state,error));
+            assert(state.IntPath("actor",0)==a.id && state.BoolPath("manual",!manual)==manual);
+            assert(std::abs(state.FloatPath("percent",0)-expected)<.0001f);
+            assert(state.FloatPath("min",0)==std::max(25.f,base*25.f));
+            assert(state.FloatPath("max",0)==std::min(400.f,base*400.f));
+            assert(state.FloatPath("min",0)<=100.f && state.FloatPath("max",0)>=100.f);
+            for(float scale:scales[0]) assert(std::abs(scale*base*100.f-expected)<.0001f);
+            for(int k:{0,2}) assert(std::abs(Position(0,true)[k]-mark[k]-travel[k])<.00001f);
+        };
+        const auto untouched=scales[1];
+        auto pause=[&](){
+            assert(p.ControlEngineCast(il,sample,true,false));
+            assert(scales[1]==untouched);
+        };
+        p.actorProportion={0,.980374f};
+        assert(p.SetModelScale(0,a.id,0));
+        pause();
+        assert(p.actorProportionEnabled[0] && !p.UseNativeCameraHeight());
+        check(102.2214f,false);
+        assert(p.ModelScaleStatus(-1)=="null" && p.ModelScaleStatus(1)=="null");
+        assert(!p.SetModelScale(1,2,100) && !p.SetModelScale(0,2,100));
+        assert(!p.SetModelScale(-1,a.id,100) && !p.SetModelScale(3,a.id,100));
+        for(float bad:{-1.f,25.f,401.f,NAN,INFINITY}) assert(!p.SetModelScale(0,a.id,bad));
+        assert(p.SetModelScale(0,a.id,100));
+        pause(); check(100,true);
+        const int before=writes;
+        for(int i=0;i<60;++i) pause();
+        assert(writes==before);
+        assert(p.SetModelScale(0,a.id,97.25f));
+        pause(); check(97.25f,true);
+        p.SetActorProportionEnabled(false,0);
+        pause(); check(100.f*base,false);
+        assert(!p.UseNativeCameraHeight() && !p.engineScales[0].proportionBone);
+        assert(p.SetModelScale(0,a.id,115));
+        pause(); check(115,true);
+        assert(!p.actorProportionEnabled[0]);
+        p.SetActorProportionEnabled(true,0);
+        pause(); check(102.2214f,false);
+        // No source proportion. A manual adjustment never re-routes the camera.
+        p.actorProportion={};
+        base=.75f;
+        scan();
+        pause(); check(75,false);
+        assert(p.UseNativeCameraHeight() && p.ActorProportionStatus(0)=="null");
+        assert(!p.SetModelScale(0,a.id,301));
+        assert(p.SetModelScale(0,a.id,100));
+        pause(); check(100,true);
+        assert(p.UseNativeCameraHeight() && p.ActorProportionStatus(0)=="null");
+        // A recycled animation id must not carry over the previous controller's override.
+        a.controllerId=55;
+        scan();
+        pause();
+        assert(p.ModelScaleStatus(0)=="null" && !p.engineScales[0].proportionBone);
+        a.controllerId=-1234;
+        scan();
+        pause(); check(75,false);
+        assert(p.SetModelScale(0,a.id,110));
+        pause(); check(110,true);
+        p.ReleaseEngineCast(il);
+        check(75,false);
+        p.SetExternalScaleReader(nullptr,nullptr);
+        p.SetActorProportionEnabled(false);
+        assert(p.ModelScaleStatus(0)=="null");
+        puts("External scale: paused edits, 100% source size, slot isolation, camera routing, release OK");
+    }
     static void Run(int argc,char** argv) {
         static NativePerformance p;
         UnityIl2CppBridge il;
@@ -311,7 +400,7 @@ struct EngineProportionTest {
         assert(p.ControlEngineCast(il,sample,true,false));
         assert(p.ControlEngineCast(il,sample,true,false));
         assert(layoutCalls==1 && clockReads==62);
-        p.ReleaseEngineCast(il);
+        ExternalModel(p,il,sample);
         assert(!pins);
         struct CastMarks { void* header[4]; void* data[3]; } marks{{},{ao,ao+1,ao+2}};
         p.engineLayout=&marks;

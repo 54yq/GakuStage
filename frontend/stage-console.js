@@ -1,5 +1,6 @@
 import { transportClock } from './transport-clock.js'
 import { initPhoto } from './stage-photo.js'
+import { createModelScale } from './model-scale.js'
 import { place } from './ending-songs.js'
 import { identity, endingActor, matchEndingSinger, sharesEndingPerformance } from './ending-session.js'
 import { initSubtitleStyle } from './subtitle-style.js'
@@ -308,12 +309,14 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const stageId = snapshot.activeStageId
     const offset = method === 'stage.performance.set' && (
       (params.target === 'placement' && ['x','y','z','yaw'].some(key => key in params)) ||
+      params.target === 'modelScale' ||
       (params.target?.startsWith('camera') && 'value' in params))
     const volume = (method === 'stage.console.settings' && params.key === 'volume') ||
       (method === 'stage.external.transport' && params.operation === 'effects' && 'gain' in params)
     const edit = offset || volume
     if (edit && queuedEdit?.stageId === stageId && queuedEdit.method === method &&
-        queuedEdit.params.slot === params.slot && queuedEdit.params.target === params.target) {
+        queuedEdit.params.slot === params.slot && queuedEdit.params.target === params.target &&
+        queuedEdit.params.actor === params.actor) {
       Object.assign(queuedEdit.params, params)
       return
     }
@@ -322,6 +325,9 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     commands = commands.then(async () => {
       if (queuedEdit?.params === params) queuedEdit = null
       if (changing || snapshot.activeStageId !== stageId) return
+      if (params.target === 'modelScale' && (activeSlot !== params.slot ||
+          snapshot.presetCast?.[activeSlot] !== params.actor ||
+          snapshot.actorFineTuning?.[activeSlot]?.modelScale?.actor !== params.actor)) return
       feedback('')
       try {
         const vocal = method === 'stage.performance.set' && params.target === 'vocalVersion'
@@ -580,6 +586,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     fineTuning('stagePupils'))
   stagePupils.title = '开启后沿用舞台动作的瞳孔朝向，暂停时锁定在当前演出帧。关闭后恢复摄影注视。'
 
+  const renderModelScale = createModelScale(fineGrid, command)
+
   const freezeHead = makeSwitch(fineGrid, 'performance-freeze-paused-head', '暂停时定格头部、眼睛和嘴巴',
     fineTuning('freezePausedHead'))
 
@@ -607,10 +615,14 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     const info = snapshot?.actorFineTuning?.[activeSlot]
     const hasActor = Boolean(snapshot?.presetCast?.[activeSlot])
     actorFine.hidden = !hasActor || !info
+    renderModelScale(snapshot, activeSlot, changing)
     const proportion = info?.proportion
     propWrap.hidden = !proportion
     actorProportion.disabled = changing || !hasActor || !proportion
-    actorProportion.checked = Boolean(proportion?.enabled)
+    // An external actor shows its actual percentage in the size control.
+    // The raw body factor alone would give a second, conflicting value.
+    actorProportionStatus.hidden = Boolean(info?.modelScale)
+    actorProportion.checked = Boolean(proportion?.enabled && !info?.modelScale?.manual)
     actorProportionStatus.textContent = proportion
       ? proportion.active ? `×${proportion.factor.toFixed(3)}` : '未应用'
       : ''
