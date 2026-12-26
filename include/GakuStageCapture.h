@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Optional game-window capture. Each call uses a fresh Loader query.
+// Optional Stage capture. Each call uses a fresh Loader query.
 // UTF-8 strings. Input pointers are borrowed for the duration of the call.
 #pragma once
 #include "GakuPlugin.h"
@@ -28,4 +28,27 @@ struct GakuStageCaptureServiceV1 {
     // take. Confirm after Motion started its own transport. Never drives Stage.
     // GAKU_E_CONFLICT for a stale or completed ticket.
     GakuStatus (*update)(uint64_t ticket, uint32_t playing, uint32_t* requestPlay);
+};
+
+// Separate service name so that a v1 provider can never silently record the
+// game window for a clean/offline request. Status uses the v1 layout.
+#define GAKU_STAGE_CAPTURE_SERVICE_V2 "gakustage.capture/v2"
+#define GAKU_STAGE_CAPTURE_VERSION_V2 2u
+#define GAKU_STAGE_CAPTURE_PLAY 1u
+#define GAKU_STAGE_CAPTURE_ACCEPTED 2u
+#define GAKU_STAGE_CAPTURE_FINISHED 3u
+
+struct GakuStageCaptureServiceV2 {
+    uint32_t abiVersion, structSize;
+    // clean/offline are booleans in optionsJson. Offline start only:
+    // frameCount is the exact video length. Optional local 48 kHz stereo
+    // PCM16 WAV is owned by Motion and available until the ticket retires.
+    GakuStatus (*command)(const char* op, uint64_t ticket, const char* optionsJson,
+                          uint64_t frameCount, const char* wavPath,
+                          GakuStageCaptureStateV1* out);
+    // Unity main thread. Borrow the completed camera RenderTexture for this
+    // call only. UINT64_MAX means no offline frame offered. A frame is consumed
+    // once on ACCEPTED or FINISHED. No advancement on preparation heartbeats.
+    GakuStatus (*update)(uint64_t ticket, uint32_t playing, uint64_t frameIndex,
+                         uint64_t unityFrame, void* targetTexture, uint32_t* action);
 };

@@ -97,6 +97,11 @@ struct UnityIl2CppBridge {
     MethodGetNameFn methodGetName = nullptr;
     MethodGetParamCountFn methodGetParamCount = nullptr;
     MethodGetParamFn methodGetParam = nullptr;
+    // Optional reflection and allocation APIs used by clean capture. Keep
+    // them on the same runtime bridge as the matching types and GC handles.
+    void* (*methodGetReturnType)(void*){};
+    void (*freeMemory)(void*){};
+    void* (*objectNew)(void*){};
     TypeGetNameFn typeGetName = nullptr;
     ClassGetTypeFn classGetType = nullptr;
     TypeGetObjectFn typeGetObject = nullptr;
@@ -217,6 +222,9 @@ struct UnityIl2CppBridge {
         methodGetName = reinterpret_cast<MethodGetNameFn>(GetProcAddress(mod, "il2cpp_method_get_name"));
         methodGetParamCount = reinterpret_cast<MethodGetParamCountFn>(GetProcAddress(mod, "il2cpp_method_get_param_count"));
         methodGetParam = reinterpret_cast<MethodGetParamFn>(GetProcAddress(mod, "il2cpp_method_get_param"));
+        methodGetReturnType = reinterpret_cast<decltype(methodGetReturnType)>(GetProcAddress(mod, "il2cpp_method_get_return_type"));
+        freeMemory = reinterpret_cast<decltype(freeMemory)>(GetProcAddress(mod, "il2cpp_free"));
+        objectNew = reinterpret_cast<decltype(objectNew)>(GetProcAddress(mod, "il2cpp_object_new"));
         typeGetName = reinterpret_cast<TypeGetNameFn>(GetProcAddress(mod, "il2cpp_type_get_name"));
         classGetType = reinterpret_cast<ClassGetTypeFn>(GetProcAddress(mod, "il2cpp_class_get_type"));
         typeGetObject = reinterpret_cast<TypeGetObjectFn>(GetProcAddress(mod, "il2cpp_type_get_object"));

@@ -68,13 +68,16 @@ class StageFrameCap {
             return true;
         }
     } fps,sync;
+public:
+    // Stage and a borrowed Motion export keep separate restoration state.
     struct CaptureClock {
         float (*get)(){};
         void (*set)(float){};
         float saved{},written{};
         bool owned{};
-        bool Begin(unsigned fps){
+        bool Begin(unsigned fps,bool requireIdle=false){
             if(fps!=60 && fps!=120)return false;
+            if(requireIdle && owned)return false;
             const float step=1.f/fps;
             if(!get || !set){
                 auto module=GetModuleHandleW(L"GameAssembly.dll");
@@ -85,7 +88,7 @@ class StageFrameCap {
                 if(!get || !set)return false;
             }
             saved=get();
-            if(!std::isfinite(saved) || saved<0)return false;
+            if(!std::isfinite(saved) || saved<0 || (requireIdle && saved!=0))return false;
             set(step);
             written=get();
             owned=written!=saved;
@@ -97,7 +100,9 @@ class StageFrameCap {
             if(get()==written)set(saved);
             owned=get()==written;
         }
-    } capture;
+    };
+private:
+    CaptureClock capture;
     // Optional URP render scale, owned only for an explicitly accelerated export.
     void *pipelinePin{}, *getScale{}, *setScale{};
     float originalScale{}, appliedScale{};

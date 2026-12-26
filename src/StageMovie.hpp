@@ -26,6 +26,35 @@ class StageMovie {
     struct OfflineTrack {
         std::vector<uint8_t> samples;
         unsigned hz{};
+        // Motion supplies a local, rendered PCM16 wave. It retains ownership.
+        std::filesystem::path motionWave;
+        uint64_t exactFrames{};
+        bool LoadWave(unsigned fps) {
+            if(motionWave.empty() || !exactFrames || !fps)return false;
+            // The client may unload while we are reading. Let it remove its
+            // private WAV and finish this snapshot using only our open handle.
+            HANDLE file=CreateFileW(motionWave.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                                    nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+            if(file==INVALID_HANDLE_VALUE)return false;
+            struct Close {HANDLE file;~Close(){CloseHandle(file);}} close{file};
+            LARGE_INTEGER size{};
+            const auto bytes=exactFrames*48000/fps*4;
+            if(!bytes || bytes>INT32_MAX || !GetFileSizeEx(file,&size) || size.QuadPart!=int64_t(44+bytes))return false;
+            auto read=[file](void* data,DWORD n){DWORD got{};return ReadFile(file,data,n,&got,nullptr) && got==n;};
+            std::array<uint8_t,44> hdr{};
+            if(!read(hdr.data(),DWORD(hdr.size())))return false;
+            auto le=[&](unsigned offset){uint32_t n{};std::memcpy(&n,hdr.data()+offset,4);return n;};
+            const bool valid=!std::memcmp(hdr.data(),"RIFF",4) && !std::memcmp(hdr.data()+8,"WAVEfmt ",8) &&
+                le(4)==bytes+36 && le(16)==16 && le(20)==0x00020001 && le(24)==48000 &&
+                le(28)==192000 && le(32)==0x00100004 && !std::memcmp(hdr.data()+36,"data",4) &&
+                le(40)==bytes;
+            if(!valid)return false;
+            samples.resize(size_t(bytes));
+            if(!read(samples.data(),DWORD(bytes)))return false;
+            hz=48000;
+            motionWave.clear();
+            return true;
+        }
     } pendingTrack;
     struct Session {
         OfflineTrack track;
@@ -33,12 +62,12 @@ class StageMovie {
         bool audio{},fitClean{};
         std::filesystem::path plugins;
         std::string liveId,vocal;
-        bool BakeAudio(const std::wstring& ffmpegPath){
+        bool BakeAudio(const std::wstring& ffmpegPath,unsigned recordedFrames=0){
             if(track.hz){
                 // RoarAudio has already validated stereo 16-bit PCM. Trim at
                 // sample boundaries and pad a silent tail to the video length.
                 const auto first=size_t(std::llround(settings.inPoint*double(track.hz)))*4;
-                const auto bytes=size_t(std::llround(double(FrameLimit())*track.hz/fps))*4;
+                const auto bytes=size_t(std::llround(double(recordedFrames?recordedFrames:FrameLimit())*track.hz/fps))*4;
                 auto rawPath=pcm;rawPath.replace_extension(L".s16le");
                 if(!bytes||std::filesystem::exists(rawPath))return false;
                 std::ofstream out(rawPath,std::ios::binary|std::ios::_Noreplace);
@@ -187,6 +216,7 @@ class StageMovie {
         bool Full() const { return write.load()-read.load()>=slots; }
         void* provider{};
         int64_t FrameLimit() const {
+            if(track.exactFrames)return static_cast<int64_t>(track.exactFrames);
             // UI markers are in milliseconds. Count output instants strictly before the out point.
             auto ms=std::llround(settings.outPoint*1000.)-std::llround(settings.inPoint*1000.);
             return settings.range ? std::max<int64_t>(1,(ms*fps+999)/1000) : INT64_MAX;
@@ -286,6 +316,8 @@ class StageMovie {
         }
         std::string Run(){
             struct Drain {Session* s;~Drain(){s->Detach();}} drain{this};
+            const bool motionMusic=audio && settings.offline && track.exactFrames;
+            if(motionMusic && !track.LoadWave(fps))return "Motion 的离线音轨格式或采样长度不符，未开始导出。";
             auto probe=Pipeline::Probe(ffmpeg,false);
             if(!probe.available)return "无法启动 FFmpeg，请检查 GakuStage/Tools/FFmpeg/ffmpeg.exe 或 Recorder.json 中指定的路径。";
             if(end)return "已取消准备。";
@@ -354,7 +386,7 @@ class StageMovie {
             if(std::filesystem::exists(file) || std::filesystem::exists(raw) || std::filesystem::exists(pcm))
                 return "目标文件已存在，请重试。";
             // Prepare native music before the Live clock starts or the encoder inherits handles.
-            const bool nativeMusic=audio && settings.offline && !track.hz;
+            const bool nativeMusic=audio && settings.offline && !track.hz && !motionMusic;
             struct PendingMusic {
                 std::filesystem::path path;
                 ~PendingMusic(){if(!path.empty()){std::error_code ec;std::filesystem::remove(path,ec);}}
@@ -485,6 +517,7 @@ class StageMovie {
                 }
                 if(packed)converted.wait(read.load());
                 auto& next=frames[read%slots];
+                if(track.exactFrames && next.index!=encoded.load())return "Motion 离线画面序号中断。";
                 last=MovieTime();
                 if(next.index>encoded+fps*3){issue="游戏输出间隔超过 3 秒，已保留此前内容。";break;}
                 if(gpu){
@@ -508,7 +541,7 @@ class StageMovie {
                     if(packed)previous.planes.swap(next.planes);else previous.rgba.swap(next.rgba);
                 }
                 ++read;
-                if(audio && settings.offline && !nativeMusic && encoded && !music.valid())
+                if(audio && settings.offline && !nativeMusic && !motionMusic && encoded && !music.valid())
                     music=std::async(std::launch::async,[this,exe=probe.ffmpegPath]{return BakeAudio(exe);});
             }
             if(settings.range && end && !origin){
@@ -516,7 +549,7 @@ class StageMovie {
                 sound.End();pipe.FinishCapturePipe(true,error);
                 std::error_code ec;
                 std::filesystem::remove(raw,ec);
-                if(audio)std::filesystem::remove(pcm,ec);
+                if(audio && !motionMusic)std::filesystem::remove(pcm,ec);
                 return {};
             }
             if(!encoded && !issue.empty())return issue;
@@ -534,7 +567,10 @@ class StageMovie {
             if(!pipe.FinishCapturePipe(false,error))return "FFmpeg 未正常结束，请检查磁盘或编码器。";
             if(audio){
                 if(settings.offline){
-                    if(!nativeMusic && (!music.valid() || !music.get()))return "未能生成当前 Live 的音轨，已保留无声视频。请检查音源、游戏缓存和编码设置。";
+                    // Trim the rendered PCM to the actual frame count, including
+                    // a user stop. Never use elapsed wall time for this audio.
+                    if(motionMusic && !BakeAudio(probe.ffmpegPath,encoded.load()))return "Motion 音轨编码失败，已保留无声视频。";
+                    if(!nativeMusic && !motionMusic && (!music.valid() || !music.get()))return "未能生成当前 Live 的音轨，已保留无声视频。请检查音源、游戏缓存和编码设置。";
                 }else if(!sound.hasData || sound.failed)return "未取得完整的游戏音频，已保留无声视频。";
                 pendingMusic.path.clear(); // Preserve both files on mux failure.
                 if(!Mux(probe.ffmpegPath))return "音画合并失败，已保留视频与音轨。";
@@ -717,12 +753,13 @@ class StageMovie {
         });
         session=std::move(item);
     }
-    void CleanTick(Session& s,UnityIl2CppBridge& il,NativePerformance& perf,int64_t now,bool take){
+    void CleanTick(Session& s,UnityIl2CppBridge& il,NativePerformance* perf,int64_t now,bool take,
+                   void* borrowedTarget=nullptr){
         if(s.gpu){
             if(!take || now<s.nextDue)return;
             if(s.Full()){++s.skipped;return;}
             const auto stamp=MovieTime();
-            if(!reader.UpdateOutput(il,perf.PhotoTarget(il))){
+            if(!reader.UpdateOutput(il,perf?perf->PhotoTarget(il):borrowedTarget)){
                 if(!missingSince)missingSince=stamp;
                 if(stamp-missingSince>=10000000){reason="GPU 录制源纹理持续不可用。";Stop(s,stamp);}
                 return;
@@ -762,7 +799,7 @@ class StageMovie {
         }
         if(!take || now<s.nextDue)return;
         if(reader.Full()){++s.skipped;return;}
-        auto* rt=perf.PhotoTarget(il);
+        auto* rt=perf?perf->PhotoTarget(il):borrowedTarget;
         const auto stamp=MovieTime();
         if(!reader.Submit(il,rt,s.w,s.h,stamp)){
             unsigned w{},h{};
@@ -810,7 +847,7 @@ public:
         if(!armedClean || !session || !session->ready || session->end || !camera ||
            !il.OnRuntimeThread() || perf.RenderCamera(il)!=camera)return;
         lastRender=MovieTime();
-        try{CleanTick(*session,il,perf,lastRender,true);}
+        try{CleanTick(*session,il,&perf,lastRender,true);}
         catch(...){reason="渲染后异步采集异常。";Stop(*session,lastRender);}
     }
     // One request per session. Only the stage owns transport and time progression.
@@ -844,7 +881,8 @@ public:
             s->paused?"paused":s->origin?"recording":playSent && !playConfirmed?"starting":s->ready && settings.range?"waiting":"preparing";
     }
     void Tick(const GakuHostApi& host,const std::string& current,bool loaded,
-              UnityIl2CppBridge* il=nullptr,NativePerformance* perf=nullptr,GakuLogService* logger=nullptr) {
+              UnityIl2CppBridge* il=nullptr,NativePerformance* perf=nullptr,GakuLogService* logger=nullptr,
+              void* borrowedTarget=nullptr) {
         armedClean=false;captureLog=logger;
         if(!Busy())return;
         Finish(host);
@@ -865,7 +903,7 @@ public:
         }
         if(requested){
             if(now-requestedAt>40000000){requested=false;reason="开始录制超时。";return;}
-            try{Begin(host,api,il,settings.clean && il && perf ? perf->PhotoTarget(*il):nullptr);}catch(...){ClearReadback();requested=false;reason="创建录制任务失败。";}return;
+            try{Begin(host,api,il,settings.clean && il && perf ? perf->PhotoTarget(*il):borrowedTarget);}catch(...){ClearReadback();requested=false;reason="创建录制任务失败。";}return;
         }
         auto& s=*session;
 
@@ -876,18 +914,22 @@ public:
         if(settings.offline){
             // The previous Unity frame has finished rendering. Queue its texture before
             // advancing the native Live. Never seek, pad or skip to recover throughput.
-            if(!s.gpu || !il || !perf){FailOffline("离线导出需要 D3D11 画面传输。");return;}
+            if(!s.gpu || !il || (!perf && !borrowedTarget)){FailOffline("离线导出需要 D3D11 画面传输。");return;}
             if(!Gate(s,now)){
                 if(playConfirmed && !running)FailOffline("演出已中断。");
                 return;
             }
             const auto index=s.write.load();
             if(std::abs(position-OfflineTime())>.00051f){FailOffline("离线时间轴偏移。");return;}
-            const auto deadline=GetTickCount64()+(s.Direct()?500:10000);
-            while(s.Full() && GetTickCount64()<deadline && !s.end)Sleep(1);
+            const auto deadline=GetTickCount64()+(s.Direct() && !s.track.exactFrames?500:10000);
+            while(s.Full() && GetTickCount64()<deadline && !s.end){
+                if(s.job.wait_for(std::chrono::milliseconds(1))==std::future_status::ready){
+                    FailOffline("离线编码已中断。");return;
+                }
+            }
             if(s.end)return;
             if(s.Full()){FailOffline("离线编码队列超时。");return;}
-            try{CleanTick(s,*il,*perf,now,true);}
+            try{CleanTick(s,*il,perf,now,true,borrowedTarget);}
             catch(...){FailOffline("离线纹理读取异常。");return;}
             if(s.write==index && !s.end)FailOffline("离线帧未能提交。");
             else if(s.write>=s.FrameLimit())Stop(s,MovieTime());
@@ -900,13 +942,13 @@ public:
         }
         if(s.end || (!take && !reader.Pending() && !s.pending))return;
         if(settings.clean){
-            if(!il || !perf){reason="净画面服务不可用。";Stop(s,now);return;}
+            if(!il || (!perf && !borrowedTarget)){reason="净画面服务不可用。";Stop(s,now);return;}
             bridge=il;
             armedClean=take;
             if(!lastRender)lastRender=now;
             // A pipeline without EndCameraRendering still uses asynchronous requests.
             const bool tickSubmit=take && (!renderHook || now-lastRender>1000000);
-            try { CleanTick(s,*il,*perf,now,tickSubmit); }
+            try { CleanTick(s,*il,perf,now,tickSubmit,borrowedTarget); }
             catch(...) { reason="净画面读取异常。";Stop(s,now); }
             return;
         }

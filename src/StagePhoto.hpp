@@ -51,7 +51,7 @@ class StagePhoto {
         auto* render=il.FindClass("UnityEngine","RenderTexture");
         auto* texture=il.FindClass("UnityEngine","Texture2D");
         auto* object=il.FindClass("UnityEngine","Object");
-        if(!create) create=reinterpret_cast<Allocate>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"il2cpp_object_new"));
+        if(!create) create=il.objectNew;
         if(!render || !texture || !object || !create) return false;
         auto get=il.classGetMethod(render,"get_active",0);
         auto set=il.classGetMethod(render,"set_active",1);
@@ -218,14 +218,15 @@ public:
         phase=Phase::Idle;
         std::vector<uint8_t>().swap(pixels); preview.clear();
     }
-    void Tick(const GakuHostApi& host,UnityIl2CppBridge& il,NativePerformance& performance,const std::string& current,bool loaded) {
+    void Tick(const GakuHostApi& host,UnityIl2CppBridge& il,NativePerformance& performance,const std::string& current,bool loaded,
+              void* borrowedTarget=nullptr) {
         if(phase!=Phase::Requested && phase!=Phase::Waiting) return;
         try {
             if(!loaded || current!=stage || GetTickCount64()>deadline) {
                 Close(host); Fail("取帧超时或舞台已切换，请重试。"); return;
             }
             if(clean) {
-                if(!ReadClean(il,performance.PhotoTarget(il))) { Fail("当前机位没有可读取的独立演出纹理，请切换到原演出镜头。");return; }
+                if(!ReadClean(il,borrowedTarget?borrowedTarget:performance.PhotoTarget(il))) { Fail("当前机位没有可读取的独立演出纹理，请切换到原演出镜头。");return; }
                 MakePreview();return;
             }
             Service s{};

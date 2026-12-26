@@ -30,6 +30,8 @@ Python、压缩库、FFmpeg 和 vgmstream 按实际随包版本使用各工具�
 
 GakuStage 与 [GakuMotion](https://github.com/crested-ezios/GakuMotion) 共用新定义的 MIT 接口头文件 `include/GakuStageCapture.h`，接口版本为 `gakustage.capture/v1`。Stage 独立提供窗口捕获和录像会话，Motion 仅作为可选客户端。沿用上表中的 GakuLoader 接口、ScreenshotManager 写图组件、VideoExporter 编码组件和既有 FFmpeg 配置，未引入新的外部插件或移植 Motion 播放器代码。
 
+新增 `gakustage.capture/v2`。与 [54yq/GakuMotion](https://github.com/54yq/GakuMotion) 的 85128f5 基线共同扩展上述 MIT 头文件。Stage 只接收临时渲染纹理和标准 PCM WAV，沿用现有采集与封装代码。音频格式按 Motion 已有的 `deps/GakuAudio/src/GakuAudioEngine.hpp` 输出校验，未复制其实现，也未增加二进制依赖。
+
 ## 可选的本地歌词数据
 
 chinosk6 与 GakumasTranslationData 贡献者，https://github.com/chinosk6/GakumasTranslationData/releases/tag/v2.3.78 。以 GakumasTranslationData.zip 中 local-files/genericTrans/genericTrans/lyrics/srt_*.json 验证兼容性。src/LocalifyLyrics.hpp 独立实现格式读取，通过本机 Localify 的 resource-index.json 选择用户已安装的资源。未引入仓库代码，未取得新增歌词包的再分发授权，下载包与对比明细不随 Stage 发布。

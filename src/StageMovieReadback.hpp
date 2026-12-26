@@ -29,9 +29,8 @@ class MovieReadback {
     }
     static void* Method(UnityIl2CppBridge& il,void* klass,const char* name,
                         const char* result,std::initializer_list<const char*> args) {
-        auto module=GetModuleHandleW(L"GameAssembly.dll");
-        auto returns=reinterpret_cast<void*(*)(void*)>(GetProcAddress(module,"il2cpp_method_get_return_type"));
-        auto release=reinterpret_cast<void(*)(void*)>(GetProcAddress(module,"il2cpp_free"));
+        auto returns=il.methodGetReturnType;
+        auto release=il.freeMemory;
         if(!klass || !returns || !release || !il.classGetMethods || !il.methodGetName ||
            !il.methodGetParamCount || !il.typeGetName || !il.methodGetParam)return nullptr;
         auto match=[&](void* type,const char* wanted){
@@ -121,7 +120,7 @@ public:
         auto* graphics=il.FindClass("UnityEngine","Graphics");
         auto* object=il.FindClass("UnityEngine","Object");
         if(!type || !graphics || !object)return false;
-        auto alloc=reinterpret_cast<StagePhoto::Allocate>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"il2cpp_object_new"));
+        auto alloc=il.objectNew;
         auto* ctor=Method(il,type,".ctor","System.Void",{"System.Int32","System.Int32","System.Int32"});
         auto* create=il.classGetMethod(type,"Create",0);
         blit=Method(il,graphics,"Blit","System.Void",{"UnityEngine.Texture","UnityEngine.RenderTexture"});

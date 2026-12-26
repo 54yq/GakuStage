@@ -428,8 +428,15 @@ inline StageRuntimeState& State() {
     return instance;
 }
 
-static GakuStatus CaptureCommand(const char* op,uint64_t ticket,const char* options,
-                                 GakuStageCaptureStateV1* out) noexcept {
+static bool StageNeedsClock(const StageRuntimeState& st){
+    return st.roarPlaying || st.startGate.pending || st.preparedPlay || st.prerender.Blocks() ||
+        (st.meniPlaying && !st.meniFollow) || (st.hifActor.playing && !st.hifActor.follow) ||
+        st.mountStatus==GAKU_STAGE_STATUS_LOADING || st.awaitingOriginal.has_value() || st.exportingOffline;
+}
+
+static GakuStatus CaptureCommandImpl(const char* op,uint64_t ticket,const char* options,
+                                     GakuStageCaptureStateV1* out,bool extended,
+                                     uint64_t frames,const char* wavPath) noexcept {
     if(!out)return GAKU_E_INVALID_ARGUMENT;
     if(out->structSize && out->structSize<sizeof(*out))return GAKU_E_SIZE;
     *out={GAKU_STAGE_CAPTURE_VERSION,sizeof(*out)};
@@ -454,8 +461,34 @@ static GakuStatus CaptureCommand(const char* op,uint64_t ticket,const char* opti
                 return MotionCapture::Error(*out,GAKU_E_UNAVAILABLE,issue);
             return GAKU_OK;
         }
-        return st.motionCapture.Command(action,ticket,options,*out,st.pluginsDir,occupied);
+        return st.motionCapture.Command(action,ticket,options,*out,st.pluginsDir,occupied,
+                                        extended,frames,wavPath,StageNeedsClock(st));
     }catch(...){return MotionCapture::Error(*out,GAKU_E_INTERNAL,"无法执行拍摄操作，请检查保存目录与可用资源。");}
+}
+
+static GakuStatus CaptureCommand(const char* op,uint64_t ticket,const char* options,
+                                 GakuStageCaptureStateV1* out) noexcept {
+    return CaptureCommandImpl(op,ticket,options,out,false,0,nullptr);
+}
+static GakuStatus CaptureCommandV2(const char* op,uint64_t ticket,const char* options,
+                                   uint64_t frames,const char* wavPath,GakuStageCaptureStateV1* out) noexcept {
+    return CaptureCommandImpl(op,ticket,options,out,true,frames,wavPath);
+}
+
+static GakuStatus CaptureUpdateV2(uint64_t ticket,uint32_t playing,uint64_t index,uint64_t unityFrame,
+                                  void* target,uint32_t* action) noexcept {
+    if(!action)return GAKU_E_INVALID_ARGUMENT;
+    *action=0;
+    try{
+        auto& st=State();
+        if(st.il2cpp.runtimeThread.load()!=GetCurrentThreadId())return GAKU_E_UNAVAILABLE;
+        // This endpoint is only entered from MotionTick with no Motion lock
+        // held. Waiting for an outstanding UI command avoids dropping a frame.
+        std::lock_guard lock(st.mutex);
+        if(st.captureShutdown)return GAKU_E_SHUTTING_DOWN;
+        return st.motionCapture.Frame(st.host,st.il2cpp,st.roarPerformance,
+            st.hasLogService?&st.logService:nullptr,ticket,playing!=0,index,unityFrame,target,*action);
+    }catch(...){return GAKU_E_INTERNAL;}
 }
 
 static GakuStatus CaptureUpdate(uint64_t ticket,uint32_t playing,uint32_t* requestPlay) noexcept {
@@ -889,6 +922,7 @@ static bool MountNativeStageLocked(bool mayPrepare, const char* assetKey, std::s
     })) return false;
     if (!assetKey || !assetKey[0]) return false;
     auto& st = State();
+    if(st.motionCapture.Offline())return false;
     const bool externalProfile=!packageId.empty();
     auto packagePath=[&](const std::string& relative){
         return external::MotionPathToUtf8(st.packages.Asset(packageId,relative));
@@ -1088,6 +1122,7 @@ static bool MountResolvedExternalBundle(const char* bundlePath, const std::strin
     if (resolved.empty()) return false;
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
+    if(st.motionCapture.Offline())return false;
     st.awaitingOriginal.reset();
     st.movie.Interrupt();
     st.roarBundle.clear();
@@ -1540,7 +1575,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     } else if (method == "stage.frameRate") {
         auto& st = State();
         std::lock_guard lock(st.mutex);
-        if(params && (st.exportingOffline||st.movie.OfflineBusy()) &&
+        if(params && (st.exportingOffline||st.movie.OfflineBusy()||st.motionCapture.Offline()) &&
            (params->Find("ssaa")||params->Find("fsr")||params->Find("fsrSharp")))
             failure="请在离线导出结束后调整超采样或 FSR。";
         else failure = st.frameRate.Save(params ? params->StringPath("mode", "") : "",params);
@@ -1690,7 +1725,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 }
             } else if (operation == "play" && !clock.follow && value && value->IsBool() &&
                        (!value->boolValue || st.performanceCast[0])) {
-                clock.playing = value->boolValue;
+                if(value->boolValue && st.motionCapture.Offline())failure="请等待 Motion 离线导出结束。";
+                else clock.playing = value->boolValue;
             } else if (operation == "seek" && !clock.follow && std::isfinite(number)) {
                 clock.time = std::clamp(number, 0.0, duration - 0.0001);
                 clock.changed = true;
@@ -1914,7 +1950,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             const auto operation = params->StringPath("operation", "");
             if (operation == "play") {
                 const bool requested = params->BoolPath("value", false);
-                SetNativePlaying(st,requested);
+                if(requested && st.motionCapture.Offline())failure="请等待 Motion 离线导出结束。";
+                else SetNativePlaying(st,requested);
             } else if (operation == "seekMusic") {
                 const auto seconds=params->FloatPath("seconds",-1);
                 const auto length=st.examAudio.Active()==st.examMusic ? st.examAudio.Duration() : 0.;
@@ -2080,7 +2117,8 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
                 st.show.lighting.strength = std::clamp(params->IntPath("strength", st.show.lighting.strength), 0, 200);
             } else if (st.meniFollow) failure = "请在 Motion 中控制播放，或关闭跟随动作。";
             else if (operation == "play") {
-                SetExternalPlaying(st,params->BoolPath("value",false));
+                if(params->BoolPath("value",false) && st.motionCapture.Offline())failure="请等待 Motion 离线导出结束。";
+                else SetExternalPlaying(st,params->BoolPath("value",false));
             } else if (operation == "seek") {
                 const float seconds = params->FloatPath("seconds", -1.0f);
                 if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -3122,6 +3160,8 @@ static GakuStatus StageActivate(const GakuHostApi* host, void** pluginState) {
     if (host && host->registerService) {
         const GakuStageCaptureServiceV1 capture{GAKU_STAGE_CAPTURE_VERSION,sizeof(GakuStageCaptureServiceV1),CaptureCommand,CaptureUpdate};
         host->registerService(host->hostContext,GAKU_STAGE_CAPTURE_SERVICE,sizeof(capture),&capture);
+        const GakuStageCaptureServiceV2 capture2{GAKU_STAGE_CAPTURE_VERSION_V2,sizeof(GakuStageCaptureServiceV2),CaptureCommandV2,CaptureUpdateV2};
+        host->registerService(host->hostContext,GAKU_STAGE_CAPTURE_SERVICE_V2,sizeof(capture2),&capture2);
         const PerformanceHandoff::Service handoff{1, sizeof(PerformanceHandoff::Service), ReleaseStagePerformance};
         host->registerService(host->hostContext, PerformanceHandoff::Stage, sizeof(handoff), &handoff);
         const ActorAOFilter filter{1,sizeof(ActorAOFilter),FilterHiddenActorAO};
@@ -3362,6 +3402,8 @@ static void StageTick(void*, float deltaTime) {
     }
     st.photo.Tick(st.host,st.il2cpp,st.roarPerformance,st.activeStageId,st.mountStatus==GAKU_STAGE_STATUS_LOADED);
     if(st.motionCapture.Busy()){
+        if(st.motionCapture.Offline() && StageNeedsClock(st))
+            st.motionCapture.FailFrame("Stage 已开始播放，Motion 离线导出已停止。");
         st.motionCapture.Tick(st.host,st.il2cpp,st.roarPerformance,st.hasLogService?&st.logService:nullptr);
     }
     if(!st.movie.Busy() && !st.motionCapture.Busy() && !st.photo.Busy())StagePresent::Instance().ReleaseIdle();
@@ -4049,7 +4091,7 @@ static void StageTick(void*, float deltaTime) {
             auto& pre=st.prerender;
             if (pre.phase==Phase::Off && st.runner.independentLive && !standaloneActorStage &&
                 !standaloneVenueEffects && st.roarPerformance.EngineLive() && st.performanceCamera &&
-                !st.roarPlaying && !st.roarEndHeld && st.timeSeconds==0 && !st.movie.Busy() &&
+                !st.roarPlaying && !st.roarEndHeld && st.timeSeconds==0 && !st.movie.Busy() && !st.motionCapture.Offline() &&
                 !st.prerenderDone) {
                 pre.Begin(now);
                 st.prerenderDone=true;

@@ -234,6 +234,271 @@ struct MovieTest {
         assert(!present && SUCCEEDED(chain->ResizeBuffers(0,0,0,DXGI_FORMAT_UNKNOWN,0)));
         puts("Stage - Motion movie - Motion photo - Stage hook release and re-acquisition OK");
     }
+    static void MotionOffline(const std::filesystem::path& plugins){
+        auto& st=State();
+        auto& il=st.il2cpp;
+        auto& capture=st.motionCapture;
+        auto& movie=capture.movie;
+        st.pluginsDir=plugins.wstring();
+        il.ready=true;
+        il.runtimeThread=GetCurrentThreadId();
+        GakuStageCaptureStateV1 result{};
+        const auto dir=plugins.parent_path();
+        auto render=[&](uint64_t index,uint64_t unity,void* target,uint32_t& action){
+            return CaptureUpdateV2(result.ticket,index!=UINT64_MAX,index,unity,target,&action);
+        };
+        auto tick=[&]{capture.Tick(st.host,il,st.roarPerformance,nullptr);};
+        auto drain=[&](uint64_t id){
+            const auto limit=GetTickCount64()+30000;
+            while(capture.Busy() && GetTickCount64()<limit){tick();Sleep(1);}
+            assert(CaptureCommandV2("status",id,nullptr,0,nullptr,&result)==GAKU_OK);
+            printf("Motion output %s %s frames=%llu repeats=%llu\n",result.path,result.message,result.encoded,result.repeats);
+            assert(!result.ticket && !result.busy && !capture.clock.owned);
+        };
+        static float step{};
+        capture.clock.get=[](){return step;};
+        capture.clock.set=[](float value){step=value;};
+        step=1.f/30;
+        assert(!capture.clock.Begin(60,true) && step==1.f/30);
+        step=0;
+        assert(capture.clock.Begin(60,true));
+        step=1.f/25;
+        capture.clock.Restore();
+        assert(step==1.f/25 && !capture.clock.owned);
+        step=0;
+        constexpr auto clean=R"({"whole":true,"clean":true,"fps":60,"audio":false})";
+        constexpr auto offline=R"({"whole":true,"clean":true,"offline":true,"fps":60,"audio":false})";
+        st.roarPlaying=true;
+        assert(CaptureCommandV2("start",0,offline,60,nullptr,&result)==GAKU_E_CONFLICT);
+        st.roarPlaying=false;
+        st.startGate.pending=true;
+        assert(CaptureCommandV2("start",0,offline,60,nullptr,&result)==GAKU_E_CONFLICT);
+        st.startGate={};
+        assert(CaptureCommandV2("start",0,offline,0,nullptr,&result)==GAKU_E_INVALID_ARGUMENT);
+        assert(CaptureCommandV2("start",0,R"({"whole":true,"offline":true,"clean":true,"fps":60})",
+                                60,nullptr,&result)==GAKU_E_INVALID_ARGUMENT);
+        for(auto op:{"photo","start"}){
+            assert(CaptureCommandV2(op,0,clean,0,nullptr,&result)==GAKU_OK);
+            uint32_t action{};
+            const auto id=result.ticket;
+            assert(render(UINT64_MAX,0,nullptr,action)==GAKU_OK && !action);
+            capture.admitted-=1001;
+            assert(render(UINT64_MAX,1,nullptr,action)==GAKU_E_CONFLICT && !action);
+            drain(id);
+            assert(strstr(result.message,"净画面") && !present);
+        }
+        // 640x360 synthetic RenderTextures, with mocked Unity calls. Real
+        // D3D11 copies, per-frame transfer, video encoder, PCM conversion and mux.
+        winrt::com_ptr<ID3D11Device> dev;
+        winrt::com_ptr<ID3D11DeviceContext> ctx;
+        winrt::check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
+            D3D11_SDK_VERSION,dev.put(),nullptr,ctx.put()));
+        D3D11_TEXTURE2D_DESC desc{640,360,1,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,
+            D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET,0,0};
+        winrt::com_ptr<ID3D11Texture2D> input,output;
+        winrt::check_hresult(dev->CreateTexture2D(&desc,nullptr,input.put()));
+        winrt::check_hresult(dev->CreateTexture2D(&desc,nullptr,output.put()));
+        auto stagingDesc=desc;
+        stagingDesc.Usage=D3D11_USAGE_STAGING;
+        stagingDesc.BindFlags=0;
+        stagingDesc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        winrt::com_ptr<ID3D11Texture2D> readback;
+        winrt::check_hresult(dev->CreateTexture2D(&stagingDesc,nullptr,readback.put()));
+        static ID3D11DeviceContext* copy;
+        static ID3D11Texture2D *camera,*scale,*cpu;
+        copy=ctx.get();camera=input.get();scale=output.get();cpu=readback.get();
+        static std::array<unsigned,640*360+8> photo{};
+        static void* active{};
+        static int pins{},destroyed{},blits{};
+        il.domainGet=[]()->void*{return &ticket;};
+        il.domainGetAssemblies=[](void* o,size_t* count){static void* assembly=o;*count=1;return &assembly;};
+        il.gcNew=[](void* o,bool){++pins;return o;};
+        il.gcFree=[](void*){assert(pins>0);--pins;};
+        il.objectNew=[](void* type)->void*{
+            if(!strcmp(static_cast<char*>(type),"RenderTexture"))return scale;
+            assert(!strcmp(static_cast<char*>(type),"Texture2D"));
+            return photo.data();
+        };
+        il.arrayLength=[](void* p)->uintptr_t{assert(p==photo.data());return 640*360;};
+        il.assemblyGetImage=il.objectUnbox=il.gcTarget=[](void* o){return o;};
+        il.classFromName=[](void*,const char*,const char* n)->void*{return const_cast<char*>(n);};
+        il.classGetMethod=[](void*,const char* n,int)->void*{return const_cast<char*>(n);};
+        struct Signature{char name[16];const char* result;std::vector<const char*> params;};
+        static Signature methods[]{
+            {"GetDataRaw","System.IntPtr",{"System.Int32"}},
+            {"Request","UnityEngine.Rendering.AsyncGPUReadbackRequest",{"UnityEngine.Texture","System.Int32",
+                "UnityEngine.TextureFormat","System.Action<UnityEngine.Rendering.AsyncGPUReadbackRequest>"}},
+            {".ctor","System.Void",{"System.Int32","System.Int32","System.Int32"}},
+            {"Blit","System.Void",{"UnityEngine.Texture","UnityEngine.RenderTexture"}}
+        };
+        il.classGetMethods=[](void*,void** iter)->void*{
+            const auto i=reinterpret_cast<uintptr_t>(*iter);
+            if(i>=std::size(methods))return nullptr;
+            *iter=reinterpret_cast<void*>(i+1);return &methods[i];
+        };
+        il.methodGetName=[](void* m)->const char*{return static_cast<Signature*>(m)->name;};
+        il.methodGetParamCount=[](void* m){return uint32_t(static_cast<Signature*>(m)->params.size());};
+        il.methodGetParam=[](void* m,uint32_t i)->void*{return const_cast<char*>(static_cast<Signature*>(m)->params.at(i));};
+        il.methodGetReturnType=[](void* m)->void*{return const_cast<char*>(static_cast<Signature*>(m)->result);};
+        il.typeGetName=[](void* t){return static_cast<char*>(t);};
+        il.freeMemory=[](void*){};
+        il.runtimeInvoke=[](void* m,void* self,void** args,void**)->void*{
+            auto name=std::string_view(static_cast<char*>(m));
+            static unsigned w=640,h=360,type=2;
+            static bool created=true,srgb=false;
+            if(name=="get_graphicsDeviceType")return &type;
+            if(name=="GetNativeTexturePtr"){static void* native;assert(self==scale);native=self;return &native;}
+            if(name=="get_width")return &w;
+            if(name=="get_height")return &h;
+            if(name=="IsCreated" || name=="Create" || name=="get_supportsAsyncGPUReadback")return &created;
+            if(name=="get_sRGB" || name=="get_sRGBWrite")return &srgb;
+            if(name=="get_active")return active;
+            if(name=="set_active"){active=args[0];return nullptr;}
+            if(name=="Destroy"){assert(args[0]!=camera);++destroyed;return nullptr;}
+            if(name==".ctor"){
+                assert(*static_cast<unsigned*>(args[0])==640 && *static_cast<unsigned*>(args[1])==360);
+                return nullptr;
+            }
+            if(name=="ReadPixels"){
+                assert(active==camera && self==photo.data());
+                copy->CopyResource(cpu,camera);
+                D3D11_MAPPED_SUBRESOURCE map{};
+                winrt::check_hresult(copy->Map(cpu,0,D3D11_MAP_READ,0,&map));
+                for(unsigned row=0;row<h;++row)
+                    memcpy(photo.data()+8+row*w,static_cast<const uint8_t*>(map.pData)+row*map.RowPitch,w*4);
+                copy->Unmap(cpu,0);return nullptr;
+            }
+            if(name=="GetPixels32")return photo.data();
+            if(name=="Blit"){
+                assert(args[0]==camera && args[1]==scale);++blits;
+                copy->CopyResource(scale,camera);
+                return nullptr;
+            }
+            assert(name=="IssuePluginEvent");
+            using Fn=void(__stdcall*)(int);
+            (*static_cast<Fn*>(args[0]))(*static_cast<int*>(args[1]));
+            return nullptr;
+        };
+        std::vector<unsigned> img(640*360,0xff0000ff);
+        std::fill(img.begin()+640*180,img.end(),0xffff0000);
+        ctx->UpdateSubresource(input.get(),0,nullptr,img.data(),640*4,0);
+        {
+            assert(CaptureCommandV2("photo",0,clean,0,nullptr,&result)==GAKU_OK);
+            uint32_t action{};
+            assert(render(UINT64_MAX,3,nullptr,action)==GAKU_OK && !action);
+            assert(render(UINT64_MAX,4,camera,action)==GAKU_OK && !action);
+            drain(result.ticket);
+            assert(!*result.message && strstr(result.photoPath,"-clean-") && !active && !pins && destroyed==1);
+            assert(PhotoTest::Released(capture.photo) && std::filesystem::file_size(std::filesystem::u8path(result.photoPath))>8);
+            printf("Motion clean photo %s\n",result.photoPath);
+        }
+        const auto wave=dir/L"Motion-输入.wav";
+        std::vector<int16_t> samples(48000*2);
+        std::fill_n(&samples[24000*2],480*2,int16_t(12000));
+        auto writeWave=[&]{
+            std::ofstream file(wave,std::ios::binary);
+            auto u32=[&](unsigned n){file.write(reinterpret_cast<char*>(&n),4);};
+            file.write("RIFF",4);u32(192036);file.write("WAVEfmt ",8);u32(16);
+            u32(0x00020001);u32(48000);u32(192000);u32(0x00100004);file.write("data",4);u32(192000);
+            file.write(reinterpret_cast<char*>(samples.data()),192000);
+            assert(file);
+        };
+        auto waveName=VideoExporter::util::WideToUtf8(wave.wstring());
+        const auto begin=[&](uint64_t& unity,unsigned fps){
+            uint32_t action{};
+            const auto before=blits;
+            assert(movie.requested && !movie.session && !step && !pins);
+            assert(render(UINT64_MAX,++unity,nullptr,action)==GAKU_OK && !action && movie.requested);
+            assert(render(UINT64_MAX,++unity,camera,action)==GAKU_OK && !action);
+            assert(!movie.requested && movie.session && movie.session->fps==fps && !movie.session->write);
+            assert(movie.session->sourceW==640 && movie.session->sourceH==360 && blits==before+1);
+            assert(movie.session->events.source.get()==scale && pins==1 && !active);
+            tick();
+            // StageMovie::Begin has prepared an independent output texture.
+            // Its warm-up copy must never be counted as a movie frame.
+            bool armed=step==1.f/fps;
+            const auto limit=GetTickCount64()+15000;
+            while(!action && GetTickCount64()<limit){
+                assert(render(UINT64_MAX,++unity,camera,action)==GAKU_OK);
+                if(action && capture.Offline())assert(armed);
+                armed=step==1.f/fps;
+                tick();Sleep(2);
+            }
+            assert(action==GAKU_STAGE_CAPTURE_PLAY && armed==capture.Offline() && !movie.session->write);
+            assert(movie.session->gpu && !movie.session->origin && blits==before+1);
+        };
+        movie.filePrefix=L"Motion-realtime";
+        assert(CaptureCommandV2("start",0,clean,0,nullptr,&result)==GAKU_OK);
+        {
+            uint64_t unity=10;
+            const auto id=result.ticket;
+            uint32_t action{};
+            begin(unity,60);
+            assert(CaptureUpdateV2(id,1,UINT64_MAX,unity,camera,&action)==GAKU_OK && !action);
+            assert(!movie.session->write && !step);
+            for(unsigned i=0;i<20;++i){
+                assert(CaptureUpdateV2(id,1,UINT64_MAX,++unity,camera,&action)==GAKU_OK && !action);
+                assert(movie.session->write && !step);
+                tick();Sleep(20);
+            }
+            assert(CaptureCommandV2("stop",id,nullptr,0,nullptr,&result)==GAKU_OK);
+            drain(id);
+            assert(result.encoded && !*result.message && strstr(result.path,"Motion-realtime-") && !pins && !active);
+        }
+        for(auto [rate,frames]:{std::pair{60u,60u},std::pair{120u,120u},std::pair{60u,37u}}){
+            const bool partial=frames<rate;
+            movie.filePrefix=partial?L"Motion-partial":L"Motion-offline";
+            writeWave();
+            StageMovie::OfflineTrack probe;
+            probe.motionWave=wave;probe.exactFrames=rate+1;
+            assert(!probe.LoadWave(rate));
+            auto args=std::string(R"({"whole":true,"clean":true,"offline":true,"audio":true,"audioCodec":"alac","size":"source","fps":)")+
+                std::to_string(rate)+"}";
+            assert(CaptureCommandV2("start",0,args.c_str(),rate,waveName.c_str(),&result)==GAKU_OK);
+            const auto id=result.ticket;
+            uint64_t unity=100;
+            uint32_t action{};
+            begin(unity,rate);
+            assert(movie.session->track.exactFrames==rate && movie.session->track.motionWave.empty());
+            const auto label=partial?std::string("partial"):std::to_string(rate);
+            std::filesystem::rename(wave,dir/("input-"+label+".wav"));
+            for(unsigned i=0;i<frames;++i){
+                // LSB-first ordinal at x=40+64*b, y=180. Flash and audio
+                // pulse both start exactly at 0.5 s, regardless of wall time.
+                std::fill(img.begin(),img.end(),i==rate/2?0xffffffff:0xff202020);
+                for(unsigned y=140;y<220;++y)for(unsigned b=0;b<8;++b)
+                    std::fill_n(&img[y*640+16+64*b],48,i&(1u<<b)?0xffffffff:0xff000000);
+                ctx->UpdateSubresource(camera,0,nullptr,img.data(),640*4,0);
+                assert(render(i,++unity,camera,action)==GAKU_OK);
+                bool last=i+1==unsigned(rate);
+                assert(action==(last?GAKU_STAGE_CAPTURE_FINISHED:GAKU_STAGE_CAPTURE_ACCEPTED));
+                assert(step==(last?0.f:1.f/rate));
+                tick();
+            }
+            if(partial){
+                assert(CaptureCommandV2("stop",id,nullptr,0,nullptr,&result)==GAKU_OK);
+                capture.clock.set=[](float){};
+                tick();assert(step && capture.clock.owned && capture.Busy());
+                capture.clock.set=[](float value){step=value;};
+                tick();assert(!step);
+            }
+            drain(id);
+            assert(!*result.message && result.encoded==frames && !result.repeats && result.elapsed==double(frames)/rate);
+            assert(!pins && !active && strstr(result.path,partial?"Motion-partial-":"Motion-offline-"));
+        }
+        for(bool skipUnity:{true,false}){
+            assert(CaptureCommandV2("start",0,offline,60,nullptr,&result)==GAKU_OK);
+            uint64_t unity=10;
+            uint32_t action{};
+            begin(unity,60);
+            assert(render(skipUnity?0:1,unity+(skipUnity?2:1),camera,action)==GAKU_E_CONFLICT);
+            assert(!action && !step);
+            drain(result.ticket);
+            assert(*result.message && !result.encoded && !*result.path && !pins);
+        }
+        assert(destroyed==7);
+        puts("Motion v2 clean PNG, realtime, offline 60/120 FPS exact, partial audio, preroll and discontinuity checks OK");
+    }
     static void Run(){
         auto dir=std::filesystem::path(_wgetenv(L"TEMP"))/std::to_wstring(MovieTime());
         std::filesystem::create_directories(dir);
@@ -312,6 +577,7 @@ struct MovieTest {
             assert(StageCaptureDirectory::Save(plugins,true,movies));
             assert(StageCaptureDirectory::Get(plugins,true)==movies && StageCaptureDirectory::Get(plugins,false)==photos);
             CheckMotionCapture(plugins);
+            if(_wgetenv(L"STAGE_MOTION_OFFLINE_TEST")){MotionOffline(plugins);return;}
             if(_wgetenv(L"STAGE_MOTION_CAPTURE_TEST"))return;
             StageMovie sync;
             assert(GakuMotion::jsonlite::ParseText(R"({"op":"start","syncPlay":true})",a,err));
