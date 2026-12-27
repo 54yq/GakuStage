@@ -1,0 +1,210 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string_view>
+#include "../src/StageCameraSpotlights.hpp"
+
+namespace GakuStage {
+struct DirectHeadLightTest {
+    using Vec = StageCameraSpotlights::Vec;
+    using Quat = StageCameraSpotlights::Quat;
+    struct Transform {
+        Vec position{};
+        Quat rotation{0,0,0,1};
+        int writes{};
+    };
+    struct Lamp {
+        Transform pose;
+        void* anchor{};
+        Vec offset{0,-.2f,0};
+        float distance{10};
+        bool active{true}, camera{}, enabled{true}, missingTransform{};
+    };
+
+    UnityIl2CppBridge il;
+    StageCameraSpotlights lights;
+    Transform actors[3], virtualHeads[3];
+    std::array<void*,3> heads{&actors[0], &actors[1], &actors[2]};
+    Lamp lamps[3];
+
+    static void* Id(const char* name) { return const_cast<char*>(name); }
+    static void* Invoke(void* method, void* obj, void** args, void**) {
+        assert(obj);
+        const std::string_view key(static_cast<char*>(method));
+        if (key == "enabled") return &static_cast<Lamp*>(obj)->enabled;
+        if (key == "transform") {
+            auto& lamp = *static_cast<Lamp*>(obj);
+            return lamp.missingTransform ? nullptr : &lamp.pose;
+        }
+        auto& tr = *static_cast<Transform*>(obj);
+        if (key == "position") return &tr.position;
+        if (key == "rotation") return &tr.rotation;
+        assert(key == "setPosition" && args && args[0]);
+        std::memcpy(tr.position.data(), args[0], sizeof(Vec));
+        ++tr.writes;
+        return nullptr;
+    }
+    static void ReadField(void* obj, void* field, void* out) {
+        const auto& lamp = *static_cast<Lamp*>(obj);
+        const std::string_view key(static_cast<char*>(field));
+        if (key == "active") *static_cast<bool*>(out) = lamp.active;
+        else if (key == "camera") *static_cast<bool*>(out) = lamp.camera;
+        else if (key == "anchor") *static_cast<void**>(out) = lamp.anchor;
+        else if (key == "distance") *static_cast<float*>(out) = lamp.distance;
+        else if (key == "offset") std::memcpy(out, lamp.offset.data(), sizeof(Vec));
+        else assert(false);
+    }
+    explicit DirectHeadLightTest(size_t count = 1) {
+        il.gcTarget = il.objectUnbox = [](void* value) { return value; };
+        il.gcFree = [](void*) {};
+        il.runtimeInvoke = Invoke;
+        lights.readField = ReadField;
+        lights.getTransform = Id("transform");
+        lights.getPosition = Id("position");
+        lights.getRotation = Id("rotation");
+        lights.setPosition = Id("setPosition");
+        lights.setPose = Id("unexpectedPoseWrite");
+        lights.isActive = Id("enabled");
+        lights.activeField = Id("active");
+        lights.cameraField = Id("camera");
+        lights.anchorField = Id("anchor");
+        lights.distanceField = Id("distance");
+        lights.offsetField = Id("offset");
+        for (size_t i = 0; i < heads.size(); ++i) lights.headTargets[i] = &virtualHeads[i];
+        for (size_t i = 0; i < count; ++i) {
+            lamps[i].anchor = &virtualHeads[0];
+            lights.directFixtures.push_back({&lamps[i]});
+        }
+    }
+    void Apply() { lights.ApplyDirect(il, heads); }
+    static void Check(const Vec& actual, const Vec& expected) {
+        for (size_t i = 0; i < actual.size(); ++i)
+            assert(std::abs(actual[i] - expected[i]) < .00005f);
+    }
+
+    static void RecordedTrio() {
+        // Independent observations from all016-58807-spots.json, C/L/R in probe order.
+        for (auto path : {L"RealLight/Spot Light_C", L"RealLight/Spot Light_L", L"RealLight/Spot Light_R"}) {
+            int matches = 0;
+            for (auto& row : StageCameraSpotlights::directBindings)
+                if (row.timeline == "tln_live_all-016-stage-performance.bundle" && row.path == path) ++matches;
+            assert(matches == 1);
+        }
+        DirectHeadLightTest t(3);
+        t.actors[0].position = {1.807105f,3.396483f,-1.356230f};
+        const Vec parked[]{{.054828f,7.411448f,7.005409f},
+                           {4.978865f,10.071893f,2.476914f}, {-4.869211f,10.071893f,2.476914f}};
+        const Vec following[]{{1.807105f,8.396482f,7.304024f},
+                              {6.731143f,11.056929f,2.775528f}, {-3.116933f,11.056929f,2.775528f}};
+        const Quat aim[]{{0,.965926f,-.258819f,0}, {-.178606f,.821394f,-.383022f,-.383022f},
+                         {.178606f,.821394f,-.383022f,.383022f}};
+        for (int i = 0; i < 3; ++i) t.lamps[i].pose.rotation = aim[i];
+        for (int frame = 129983; frame < 130283; ++frame) {
+            const bool aligned = frame == 130005 || frame == 130026 || frame == 130034 ||
+                                 frame == 130203 || frame == 130206 || frame == 130214 || frame == 130280;
+            for (int i = 0; i < 3; ++i) t.lamps[i].pose.position = aligned ? following[i] : parked[i];
+            t.Apply();
+            t.Apply(); // A second call in the same frame must leave a settled light alone.
+            for (int i = 0; i < 3; ++i) {
+                Check(t.lamps[i].pose.position, following[i]);
+                assert(t.lamps[i].pose.rotation == aim[i]);
+            }
+        }
+        for (const auto& lamp : t.lamps) assert(lamp.pose.writes == 293);
+        t.lights.Reset(t.il);
+        for (int i = 0; i < 3; ++i) Check(t.lamps[i].pose.position, parked[i]);
+    }
+
+    static void RetargetAndRelease() {
+        DirectHeadLightTest t;
+        auto& lamp = t.lamps[0];
+        t.actors[1].position = {1,2,3};
+        t.actors[2].position = {-2,4,8};
+        lamp.anchor = &t.virtualHeads[1];
+        lamp.distance = 0;
+        lamp.offset = {-.5f,.3f,.25f};
+        lamp.pose.rotation = {}; // A point light at zero distance needs no aiming data.
+        t.Apply();
+        Check(lamp.pose.position, {.5f,2.5f,3.25f});
+        lamp.anchor = &t.virtualHeads[2];
+        lamp.pose.rotation = {0,0,0,1};
+        lamp.distance = 2;
+        t.Apply();
+        Check(lamp.pose.position, {-2.5f,4.5f,6.25f});
+        lamp.pose.rotation = {0,.70710678f,0,.70710678f};
+        t.actors[2].position[0] += 1;
+        t.Apply();
+        Check(lamp.pose.position, {-3.5f,4.5f,8.25f});
+        const Vec newer{11,12,13};
+        lamp.pose.position = newer;
+        t.Apply();
+        Check(lamp.pose.position, {-3.5f,4.5f,8.25f});
+        t.heads[2] = nullptr;
+        t.Apply();
+        Check(lamp.pose.position, newer);
+        t.heads[2] = &t.actors[2];
+        t.Apply();
+        lamp.pose.position = {21,22,23};
+        const int writes = lamp.pose.writes;
+        t.lights.Reset(t.il);
+        Check(lamp.pose.position, {21,22,23});
+        assert(lamp.pose.writes == writes);
+    }
+
+    static void InvalidInputs() {
+        auto reject = [](auto invalidate) {
+            DirectHeadLightTest t;
+            auto& lamp = t.lamps[0];
+            const Vec original{4,5,6};
+            lamp.pose.position = original;
+            t.Apply();
+            Check(lamp.pose.position, {0,0,-10});
+            invalidate(t, lamp);
+            t.Apply();
+            t.Apply();
+            Check(lamp.pose.position, original);
+            assert(lamp.pose.writes == 2 && !t.lights.directFixtures[0].leased);
+        };
+        reject([](auto&, Lamp& l) { l.camera = true; });
+        reject([](auto&, Lamp& l) { l.active = false; });
+        reject([](auto&, Lamp& l) { l.enabled = false; });
+        reject([](auto&, Lamp& l) { l.anchor = nullptr; });
+        reject([](auto& t, Lamp& l) { l.anchor = &t.actors[0]; });
+        reject([](auto& t, Lamp&) { t.heads = {}; });
+        reject([](auto& t, Lamp&) { t.actors[0].position[0] = NAN; });
+        reject([](auto&, Lamp& l) { l.offset[1] = INFINITY; });
+        reject([](auto&, Lamp& l) { l.pose.rotation[2] = NAN; });
+        reject([](auto&, Lamp& l) { l.pose.rotation = {}; });
+        reject([](auto&, Lamp& l) { l.pose.rotation[3] = 2; });
+        reject([](auto&, Lamp& l) { l.distance = -1; });
+        reject([](auto&, Lamp& l) { l.distance = INFINITY; });
+        reject([](auto&, Lamp& l) { l.distance = NAN; });
+
+        for (bool lostComponent : {false, true}) {
+            DirectHeadLightTest t;
+            t.Apply();
+            auto& fixture = t.lights.directFixtures[0];
+            assert(fixture.leased);
+            if (lostComponent) fixture.component = nullptr;
+            else t.lamps[0].missingTransform = true;
+            t.Apply();
+            assert(!fixture.leased && t.lamps[0].pose.writes == 1);
+        }
+    }
+};
+}
+
+int main() {
+    using Test = GakuStage::DirectHeadLightTest;
+    Test::RecordedTrio();
+    Test::RetargetAndRelease();
+    Test::InvalidInputs();
+    std::puts("PASS direct head lights, 300 recorded frames, slot changes, release and invalid input");
+}

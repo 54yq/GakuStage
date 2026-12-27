@@ -6,6 +6,7 @@
 namespace GakuStage {
 
 class StageCameraSpotlights {
+    friend struct DirectHeadLightTest;
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
     using Window = std::array<double, 2>;
@@ -45,11 +46,6 @@ class StageCameraSpotlights {
     std::array<void*,3> headTargets{};
     std::vector<DirectFixture> directFixtures;
     void *setPosition{}, *isActive{};
-    static Vec DirectPosition(Vec head, const Vec& offset) {
-        head[1] += .2f; // Verified full-axis translation constraint on each virtual Head.
-        for (size_t axis=0;axis<3;++axis) head[axis] += offset[axis];
-        return head;
-    }
     void ApplyDirect(UnityIl2CppBridge& il, const std::array<void*,3>& heads) {
         const Vec invalid{NAN,NAN,NAN};
         std::array<Vec,3> pivots{};
@@ -57,7 +53,7 @@ class StageCameraSpotlights {
         for (auto& lamp : directFixtures) {
             auto* component = il.gcTarget(lamp.component);
             auto* transform = component ? il.Invoke(getTransform,component) : nullptr;
-            if (!transform) continue;
+            if (!transform) { lamp.leased=false; continue; }
             auto actual = il.ReadValue<Vec>(getPosition,transform,invalid);
             const bool ours = lamp.leased && lamp.written == actual;
             const auto update = [&]() {
@@ -68,7 +64,7 @@ class StageCameraSpotlights {
                 if (!active || camera || !il.ReadBool(isActive,component)) return false;
                 float distance=NAN;
                 readField(component,distanceField,&distance);
-                if (distance != 0.f) return false;
+                if (!std::isfinite(distance) || distance < 0.f) return false;
                 void* anchor=nullptr;
                 readField(component,anchorField,&anchor);
                 if (!anchor) return false;
@@ -80,9 +76,17 @@ class StageCameraSpotlights {
                     }
                     Vec offset=invalid;
                     readField(component,offsetField,offset.data());
-                    // Zero radius only removes the forward displacement. The live
-                    // mixer's offset, aim, color, timing and fades stay native.
-                    auto desired = DirectPosition(pivots[i],offset);
+                    // The virtual Head can return to its constraint rest pose after
+                    // timeline evaluation. Use the displayed head and the mixer's
+                    // current world aim. Only the light's position is ours to change.
+                    Quat rotation{0.f,0.f,0.f,1.f};
+                    if (distance > 0.f) {
+                        rotation=il.ReadValue<Quat>(getRotation,transform,{NAN,NAN,NAN,NAN});
+                        float norm=0.f;
+                        for (float v : rotation) norm+=v*v;
+                        if (!std::isfinite(norm) || std::abs(norm-1.f)>.001f) return false;
+                    }
+                    auto desired = FromAnchor(pivots[i],offset,distance,rotation);
                     const auto delta=std::hypot(desired[0]-actual[0],desired[1]-actual[1],desired[2]-actual[2]);
                     if (!std::isfinite(delta)) return false;
                     if (delta <= .0001f) return ours;
