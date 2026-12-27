@@ -14,7 +14,10 @@ def merge_exam(previous, exam, work, index, replacements):
     base = work / "Assets"
     base.mkdir()
     with ZipFile(previous) as archive:
-        (base / NAME).write_bytes(archive.read(prefix + NAME))
+        # Apply exam bindings on top of an explicitly refreshed Live library.
+        # Otherwise --exam silently replaces the --asset input with the old ZIP.
+        live = replacements.get(prefix + NAME)
+        (base / NAME).write_bytes(live.read_bytes() if live is not None else archive.read(prefix + NAME))
 
         objects = dict(line.split() for line in archive.read("GakuStage/StageOctoObjects.tsv").decode().splitlines())
     for path in (index.with_name("stage_octo_objects.tsv"), exam / "StageOctoObjects.tsv"):

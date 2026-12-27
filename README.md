@@ -2,14 +2,14 @@
 <h1 align="center">GakuStage</h1>
 <p align="center">《学园偶像大师》摄影模式的 3D Live 舞台插件 · Windows x64 · GakuLoader</p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.2.0"><img alt="GakuStage v2.2.0" src="https://img.shields.io/badge/GakuStage-v2.2.0-5277d7"></a>
+  <a href="https://github.com/54yq/GakuStage/releases/tag/v2.2.1"><img alt="GakuStage v2.2.1" src="https://img.shields.io/badge/GakuStage-v2.2.1-5277d7"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2476b9">
   <img alt="Native Live" src="https://img.shields.io/badge/Live-Native-7662bd">
   <a href="https://www.bilibili.com/video/BV1d4UFzeEjk/"><img alt="4K 120 FPS" src="https://img.shields.io/badge/4K-120%20FPS-ce568c"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/54yq/GakuStage/releases/download/v2.2.0/GakuStage-v2.2.0-minimal.zip"><b>下载 2.2.0 精简包 · 263 MiB</b></a> ·
-  <a href="docs/安装实例.md">安装与升级</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#操作实例">操作实例</a> · <a href="docs/安装实例.md#常见问题">排错</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.2.0">更新说明</a>
+  <a href="https://github.com/54yq/GakuStage/releases/download/v2.2.1/GakuStage-v2.2.1-minimal.zip"><b>下载 2.2.1 精简包 · 264 MiB</b></a> ·
+  <a href="docs/安装实例.md">安装与升级</a> · <a href="#第一次播放-live">快速上手</a> · <a href="#操作实例">操作实例</a> · <a href="docs/安装实例.md#常见问题">排错</a> · <a href="https://github.com/54yq/GakuStage/releases/tag/v2.2.1">更新说明</a>
 </p>
 
 在摄影模式中播放原生 Live，保留原曲的运镜、灯光和特效。你可以单独更换角色或演唱版本，也可以用自由视角拍照、实时录像，或导出带双语歌词的 MV。
@@ -30,7 +30,7 @@
 | 下载 | 解压位置 | 检查 |
 | --- | --- | --- |
 | [GakuLoader Windows x64](https://github.com/Gaku-Mod-Tools/GakuLoader/releases/latest) | 游戏根目录 | 按 **F1** 可打开插件列表 |
-| [GakuStage 2.2.0 精简包](https://github.com/54yq/GakuStage/releases/download/v2.2.0/GakuStage-v2.2.0-minimal.zip) | 根目录下的 `GakuLoader\plugins\` | `GakuStage.dll` 与 `GakuStage` 文件夹同级 |
+| [GakuStage 2.2.1 精简包](https://github.com/54yq/GakuStage/releases/download/v2.2.1/GakuStage-v2.2.1-minimal.zip) | 根目录下的 `GakuLoader\plugins\` | `GakuStage.dll` 与 `GakuStage` 文件夹同级 |
 
 首次载入请保持联网。内置 Live 无需另装 GakuMotion、Python 或 FFmpeg。
 

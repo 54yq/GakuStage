@@ -36,17 +36,24 @@ def panel_files(ui):
 
 def track_copies(ui):
     with (ui/'tracks.bin').open('rb') as f:
-        index = json.loads(f.read(16384))
-        if index['version'] != 1:
-            raise ValueError('Unknown track format')
-        for key, (start, size, digest) in index['entries'].items():
-            if not re.fullmatch(r'env_3d_live_[\w-]+', key) or start != f.tell() or not 0 < size <= 16777216:
-                raise ValueError(key)
-            decoder = zlib.decompressobj(31)
-            raw = decoder.decompress(f.read(size), 16777216)
-            if not decoder.eof or decoder.unused_data or hashlib.sha256(raw).hexdigest() != digest:
-                raise ValueError(key)
+        for key, raw, digest in track_entries(f):
             yield ui/(key+'.tracks.json'), len(raw), digest
+
+
+def track_entries(f):
+    index = json.loads(f.read(16384))
+    if index['version'] != 1:
+        raise ValueError('Unknown track format')
+    for key, (start, size, digest) in index['entries'].items():
+        if not re.fullmatch(r'env_3d_live_[\w-]+', key) or start != f.tell() or not 0 < size <= 16777216:
+            raise ValueError(key)
+        decoder = zlib.decompressobj(31)
+        raw = decoder.decompress(f.read(size), 16777216)
+        if not decoder.eof or decoder.unused_data or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(key)
+        yield key, raw, digest
+    if f.read(1):
+        raise ValueError('Unexpected data after track catalog')
 
 
 def obsolete(ui, regular):

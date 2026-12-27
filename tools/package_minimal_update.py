@@ -27,6 +27,7 @@ def main():
         for name in ("timelines.zip", "versions.tsv", "requests.tsv"):
             replacements["GakuStage/Prepare/" + name] = args.prepare/name
     replacements["GakuStage/Prepare/stage_corrections.py"] = Path(__file__).with_name("stage_corrections.py")
+    replacements["GakuStage/Prepare/stage_ui_resources.py"] = Path(__file__).with_name("stage_ui_resources.py")
     if args.corrections:
         for name in ("corrections.zip", "corrections.tsv"):
             replacements["GakuStage/Prepare/" + name] = args.corrections / name
@@ -47,6 +48,8 @@ def main():
             index = merge_exam(args.previous, args.exam, Path(temp), index, replacements)
         partial = Path(temp) / args.output.name
         assemble(args, replacements, index, panel_files, locations, partial)
+        from stage_release_resources import check_resources
+        check_resources(partial)
         from cri_marker_audit import check_package
         check_package(partial)
         partial.replace(args.output)
