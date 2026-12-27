@@ -51,7 +51,7 @@ $compiler = Join-Path $msvc.FullName 'bin\Hostx64\x64\cl.exe'
 $args = @(
     '/nologo', '/bigobj', '/LD', '/std:c++20', '/utf-8', '/O2', '/EHsc', '/MT', '/W3',
     '/DWIN32', '/DNOMINMAX', '/DNDEBUG', '/D_WINDOWS', '/D_USRDLL',
-    "/I$objOut", "/I$(Join-Path $repo 'include')",
+    "/d1trimfile:$repo\", "/I$objOut", "/I$(Join-Path $repo 'include')",
     "/Fo$objOut\\",
     (Join-Path $repo 'src\GakuStagePlugin.cpp'),
     'shell32.lib', 'user32.lib', 'xaudio2.lib', 'ole32.lib', 'bcrypt.lib',
