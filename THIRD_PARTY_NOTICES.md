@@ -48,6 +48,10 @@ chinosk6 与 GakumasTranslationData 贡献者，https://github.com/chinosk6/Gaku
 
 辅助材质的源程序为 54yq 的 GakuMotion 外部舞台实验在 Unity 6000.0.77f1 下自编的 [ExternalStageStatic.shader](tools/ExternalStageStatic.shader) 和 [ExternalStageAdditive.shader](tools/ExternalStageAdditive.shader)。Stage 2.2.0 收录这两份项目源码，沿用项目许可。前者提供顶点程序，后者仅提供透明队列和混合状态。Unity 编辑器提供 `UnityCG.cginc`，本仓库未复制该头文件。编译后的辅助层只含自编着色器与材质。正常构建直接使用 `src/ExternalReflection.inl`，无需外部舞台包。核验时可在 Windows 上对脚本指定哈希的本机 Unity 输出运行 `python tools/build_external_gloss.py SCENE.bundle PREFAB.bundle OUTPUT_DIR`，对照生成的 `ExternalReflection.inl`。
 
+### 原生人物绑定核查
+
+2026-12-27 仅作行为对照。参考 storyxy3 的 [Gakumas-3D，提交 31219a1](https://github.com/storyxy3/Gakumas-3D/tree/31219a1bfccfc03b303a3a43febfd7776cea13da) 中的 `README.md`、`Packages/campus-submodule.Runtime/Runtime/Campus.Common.Live/CampusLiveBinder.cs`、`Packages/campus-submodule.Runtime/Runtime/Campus.Common/CampusVirtualActorController.cs` 以及 `Packages/vl-unity.Runtime/Runtime/VL/` 下的 `VLVirtualActorController.cs`、`VLVirtualActorController_1.cs`。该项目为 Android 版本的独立重建，核对初始化、动作轨道与虚拟挂点的职责划分。未确认通用代码许可，未复制、移植、修改、链接或分发其源代码或资源。Windows 侧结论以本机已有记录和文件为依据。
+
 ### 离线口型开发工具
 
 tools/vocal_mouth.py 独立实现，调用本机解包环境的 [NumPy 2.0.2](https://github.com/numpy/numpy/tree/v2.0.2)（NumPy Developers，BSD-3-Clause，数组与频谱计算）和 [UnityPy 1.25.4](https://github.com/K0lb3/UnityPy)（K0lb3，MIT，读取本地 Unity 包）公开 Python 接口。未移植或修改上游源码，开发依赖和游戏音频不随插件分发。
