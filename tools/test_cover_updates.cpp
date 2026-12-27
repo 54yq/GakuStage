@@ -40,6 +40,42 @@ struct StageCoverTest {
         c.Publish(first.key,"");
         assert(c.Json()=="{}");
         std::cout<<"PASS cover mapping, retries, preservation and rollback\n";
+        auto dir=std::filesystem::temp_directory_path()/("stage-covers-"+std::to_string(GetCurrentProcessId()));
+        assert(std::filesystem::create_directory(dir));
+        std::string keep(32,'a'), old(32,'b'), extra(32,'c');
+        auto png=[&](std::string hash){return dir/("octo-"+hash+".png");};
+        auto shared=png(std::string(32,'d'));
+        auto linked=dir/"linked";
+        std::vector<std::filesystem::path> preserve{png(keep),png(extra),png("invalid"),
+            png(old).wstring()+L".part",dir/"manual.png",shared};
+        for(auto& file:preserve) std::ofstream(file).put('x');
+        std::filesystem::create_hard_link(shared,linked);
+        std::ofstream(png(old)).put('x');
+        auto run=[&](bool complete){
+            StageCoverUpdates scan;
+            scan.folder=dir;
+            scan.resources={{"one","same"},{"two","same"},{"three","new"},{"four","more"},{"extra","singer"}};
+            scan.BeginAudit();
+            assert(scan.audit.size()==4);
+            int count=0;
+            auto lookup=[&](auto& name,auto& hit){
+                ++count;
+                hit.digest=name=="singer"?extra:keep;
+                return complete || count!=4;
+            };
+            scan.AuditStep(lookup,nullptr);
+            assert(count==3 && std::filesystem::exists(png(old)));
+            for(int i=0;i<10 && scan.auditing;++i) scan.AuditStep(lookup,nullptr);
+            assert(!scan.auditing && count==4 && scan.removed==size_t(complete));
+            assert(std::filesystem::exists(png(old))!=complete);
+            for(auto& file:preserve) assert(std::filesystem::exists(file));
+        };
+        run(false);
+        run(true);
+        std::filesystem::remove(linked);
+        for(auto& file:preserve) std::filesystem::remove(file);
+        assert(std::filesystem::remove(dir));
+        std::cout<<"PASS partial metadata, stale digest, aliases, discovery, links and user files\n";
     }
 };
 }

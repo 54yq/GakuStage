@@ -35,6 +35,11 @@ class StageCoverUpdates {
     uint64_t next{}, retryScan{};
     bool finished{};
     Path folder;
+    std::deque<std::string> audit;
+    std::set<std::wstring> retained;
+    std::filesystem::directory_iterator files;
+    bool auditing{}, auditStarted{};
+    size_t removed{}, skipped{};
     std::string json = "{}";
 
     static bool Code(const std::string& s) {
@@ -93,6 +98,9 @@ class StageCoverUpdates {
             }
         }
         folder=ui/L"covers";
+        audit.clear(); retained.clear(); files={};
+        auditing=auditStarted=false;
+        removed=skipped=0;
         return !resources.empty();
     }
 
@@ -121,6 +129,64 @@ class StageCoverUpdates {
         result.path=LiveBundleMountRunner::ReadString(il.Invoke(il.classGetMethod(type,"GetStorageFilePath",2),storage,location));
         result.digest=result.path.filename().string();
         return result.digest.size()==32 && result.digest.find_first_not_of("0123456789abcdef")==std::string::npos;
+    }
+
+    static bool Plain(const Path& path,bool directory) {
+        auto flags=GetFileAttributesW(path.c_str());
+        return flags!=INVALID_FILE_ATTRIBUTES && !(flags&FILE_ATTRIBUTE_REPARSE_POINT) &&
+            bool(flags&FILE_ATTRIBUTE_DIRECTORY)==directory;
+    }
+    void BeginAudit() {
+        // Include discovered singers before deciding that a digest is orphaned.
+        if(!Plain(folder,true)) return;
+        std::set<std::string> unique;
+        for(auto& [key,name]:resources) unique.insert(name);
+        audit.assign(unique.begin(),unique.end());
+        auditing=!audit.empty();
+    }
+    bool Obsolete(const Path& file) const {
+        auto name=file.filename().wstring();
+        if(name.size()!=41 || !name.starts_with(L"octo-") || !name.ends_with(L".png")) return false;
+        auto id=name.substr(5,32);
+        return id.find_first_not_of(L"0123456789abcdef")==id.npos &&
+            !retained.contains(id);
+    }
+    template<class Resolve>
+    void AuditStep(Resolve resolve,GakuLogService* log) {
+        if(!auditing) return;
+        try {
+            for(int n=0;n<3 && !audit.empty();++n) {
+                Source hit;
+                if(!resolve(audit.front(),hit) || hit.digest.empty()) {
+                    auditing=false;
+                    if(log && log->write) log->write(log->context,GAKU_LOG_WARNING,
+                        "[GakuStage] Cover cleanup skipped: incomplete Octo metadata");
+                    return;
+                }
+                retained.emplace(hit.digest.begin(),hit.digest.end());
+                audit.pop_front();
+                if(audit.empty() && Plain(folder,true)) files=std::filesystem::directory_iterator(folder);
+            }
+            if(!audit.empty()) return;
+            const std::filesystem::directory_iterator end;
+            for(int n=0;n<3 && files!=end;++n) {
+                auto file=files->path();
+                ++files;
+                if(!Obsolete(file)) continue;
+                std::error_code ec;
+                if(Plain(folder,true) && Plain(file,false) && std::filesystem::hard_link_count(file,ec)==1 &&
+                   !ec && std::filesystem::remove(file,ec)) ++removed;
+                else ++skipped;
+            }
+            if(files!=end) return;
+            auditing=false;
+            if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
+                ("[GakuStage] Cover cleanup digests="+std::to_string(retained.size())+
+                 " removed="+std::to_string(removed)+" skipped="+std::to_string(skipped)).c_str());
+            retained.clear();
+        } catch(...) {
+            auditing=false; // Maintenance must never fail a visible request.
+        }
     }
 
     static bool CopyTexture(UnityIl2CppBridge& il,void* texture,StagePhoto& image) {
@@ -289,7 +355,7 @@ public:
                (pending.empty() && retryScan && now>=retryScan)) {
                 ticket.reset(); source={}; pending.clear();
                 retryScan=0; finished=false; dirty=true; published.clear(); json="{}";
-                if(!Plan(ui)) { next=now+30000; return; }
+                if(!Plan(ui)) { database=revision=0; next=now+30000; return; }
                 database=version.database; revision=version.revision;
                 if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
                     ("[GakuStage] Cover scan Rev "+std::to_string(revision)+" candidates="+std::to_string(resources.size())).c_str());
@@ -306,6 +372,11 @@ public:
                 }
                 discovery.pop_front();
             }
+            if(discovery.empty() && !auditStarted) {
+                auditStarted=true;
+                BeginAudit();
+            }
+            if(pending.empty()) AuditStep([&](auto& name,Source& hit){return Lookup(il,name,hit);},log);
             for(int budget=0;budget<4 && !pending.empty();++budget) {
                 auto& check=pending.front();
                 if(!ticket) {
