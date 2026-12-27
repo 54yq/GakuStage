@@ -11,6 +11,9 @@ const showAssetId = document.getElementById('stage-show-asset-id')
 const locateActive = document.getElementById('stage-locate-active')
 const muteSceneBgm = document.getElementById('stage-mute-scene-bgm')
 const muteSceneBgmRow = document.getElementById('stage-mute-scene-bgm-row')
+const resourceVersion = document.getElementById('stage-resource-version')
+const resourceDatabase = document.getElementById('stage-resource-database')
+const resourceRevision = document.getElementById('stage-resource-revision')
 
 const description = document.getElementById('active-stage-desc')
 const webview = window.chrome?.webview
@@ -342,6 +345,16 @@ export function setPackageLabels(library){
  packageLabels=new Map(library.map(pack=>[pack.id,pack.name]))
  if(lastStatus)applyMountStatus(lastStatus)
 }
+function renderResourceVersion(version) {
+  const {database, revision} = version ?? {}
+  const valid = Number.isSafeInteger(database) && database > 0 && Number.isSafeInteger(revision) && revision > 0
+  const title = valid ? `游戏当前使用的 Octo 资源库 ${database}，清单修订号 ${revision}` : '等待读取游戏当前使用的资源清单'
+  if (resourceVersion.title === title) return
+  resourceVersion.title = title
+  resourceDatabase.textContent = valid ? `${database} · ` : ''
+  resourceRevision.textContent = valid ? `Rev ${revision}` : '—'
+}
+
 function applyMountStatus(snapshot) {
  if(snapshot.sourceKind===2||snapshot.externalProfile){
   const id=snapshot.externalProfile?.split('/')[0]||(snapshot.meni?'meni-shuki-rush':snapshot.activeStageId?.split('/')[0])
@@ -353,6 +366,7 @@ function applyMountStatus(snapshot) {
   updateSceneLight(snapshot)
   if(vocalChanged || snapshot.activeStageId!==lastStatus?.activeStageId)resetLiveArt(snapshot.activeStageId)
   lastStatus = snapshot
+  renderResourceVersion(snapshot.resourceVersion)
   renderCap(snapshot.frameRate)
   renderAA(snapshot.antialiasing)
   showLoading('runtime', !busy && snapshot.mountStatus === 2 ? '正在切换舞台' : '')

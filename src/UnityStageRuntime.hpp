@@ -81,6 +81,7 @@ struct UnityIl2CppBridge {
     using GcHandleGetTargetFn = void* (*)(void* handle);
     using GcHandleFreeFn = void (*)(void* handle);
     using ObjectUnboxFn = void* (*)(void* obj);
+    using ObjectGetClassFn = void* (*)(void* obj);
     using ArrayNewFn = void* (*)(void* klass, uintptr_t length);
     using ArrayLengthFn = uintptr_t (*)(void* arr);
 
@@ -111,6 +112,7 @@ struct UnityIl2CppBridge {
     GcHandleGetTargetFn gcTarget = nullptr;
     GcHandleFreeFn gcFree = nullptr;
     ObjectUnboxFn objectUnbox = nullptr;
+    ObjectGetClassFn objectGetClass = nullptr;
     ArrayNewFn arrayNew = nullptr;
     ArrayLengthFn arrayLength = nullptr;
 
@@ -234,6 +236,7 @@ struct UnityIl2CppBridge {
         gcTarget = reinterpret_cast<GcHandleGetTargetFn>(GetProcAddress(mod, "il2cpp_gchandle_get_target"));
         gcFree = reinterpret_cast<GcHandleFreeFn>(GetProcAddress(mod, "il2cpp_gchandle_free"));
         objectUnbox = reinterpret_cast<ObjectUnboxFn>(GetProcAddress(mod, "il2cpp_object_unbox"));
+        objectGetClass = reinterpret_cast<ObjectGetClassFn>(GetProcAddress(mod, "il2cpp_object_get_class"));
         arrayNew = reinterpret_cast<ArrayNewFn>(GetProcAddress(mod, "il2cpp_array_new"));
         arrayLength = reinterpret_cast<ArrayLengthFn>(GetProcAddress(mod, "il2cpp_array_length"));
 

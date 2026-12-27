@@ -28,6 +28,7 @@
 #include "ExternalPackages.hpp"
 #include "NativeStageDownload.hpp"
 #include "StageOctoCacheRepair.hpp"
+#include "StageResourceVersion.hpp"
 #include "MeniGeometryRuntime.hpp"
 #include "RoarTimeline.hpp"
 #include "NativeStageAudio.hpp"
@@ -144,6 +145,7 @@ struct StageRuntimeState {
     std::string activeStageId;
     std::string activeAssetKey;
     UnityIl2CppBridge il2cpp;
+    StageResourceVersion resourceVersion;
     void* exitSweep{};
     LiveBundleMountRunner runner;
     LiveBundleMountRunner roarRunner;
@@ -2392,6 +2394,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"stageCameraOutput":)" + (st.roarPerformance.StageCameraOutput() ? "true" : "false") +
             R"(,"frameRate":)" + st.frameRate.Status() +
             R"(,"gameRunId":")" + GameRunId() + "\"" +
+            R"(,"resourceVersion":)" + st.resourceVersion.Json() +
             R"(,"swingRuntime":)" + st.roarPerformance.SwingStatus() +
             R"(,"antialiasing":)" + st.antialiasing.Status() +
             R"(,"nativeOcclusionTest":)" + (st.nativeOcclusionTest ? "true" : "false") +
@@ -3470,6 +3473,7 @@ static void StageTick(void*, float deltaTime) {
         st.examAudio.Request(st.il2cpp,st.examMusic,audioLog);
         if (st.examAudio.Poll(st.il2cpp,audioLog)) st.ResetMusicClock();
     }
+    if (!st.exportingOffline) st.resourceVersion.Tick(st.il2cpp, now);
     st.cacheRepair.Tick(st.il2cpp);
     if (st.awaitingOriginal && !st.cacheRepair.Preparing()) {
         auto request=std::move(*st.awaitingOriginal);
