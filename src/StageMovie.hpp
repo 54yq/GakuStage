@@ -212,7 +212,9 @@ class StageMovie {
         uint64_t token{},pending{};
         int64_t armed{},nextDue{};
         std::atomic<unsigned> skipped{};
-        // Producer only publishes fully copied slots. No waiting on FFmpeg in StageTick.
+        // Only the producer updates these counters. One stall may span several ticks.
+        uint64_t fullSince{},maxQueueWaitMs{};
+        unsigned queueYields{};
         bool Full() const { return write.load()-read.load()>=slots; }
         void* provider{};
         int64_t FrameLimit() const {
@@ -646,6 +648,38 @@ class StageMovie {
         if(!s.end)s.end=when;
         s.cv.notify_one();
     }
+    bool AwaitOfflineSlot(Session& s){
+        if(s.end || s.abort)return false;
+        if(s.Full()){
+            // Motion hands us a borrowed frame which cannot be retried next tick.
+            // Stage owns its clock: OfflineTime() only advances after ++write.
+            const bool motion=s.track.exactFrames!=0;
+            const auto start=GetTickCount64();
+            const auto budget=motion?10000u:(s.fullSince?50u:500u);
+            if(!s.fullSince)s.fullSince=start;
+            while(s.Full() && !s.end && !s.abort){
+                if(s.job.wait_for(std::chrono::milliseconds(1))==std::future_status::ready){
+                    FailOffline("离线编码已中断。");return false;
+                }
+                if(GetTickCount64()-start>=budget)break;
+            }
+        }
+        if(s.end || s.abort)return false;
+        if(s.fullSince){
+            const auto elapsed=GetTickCount64()-s.fullSince;
+            s.maxQueueWaitMs=std::max<uint64_t>(s.maxQueueWaitMs,elapsed);
+            if(s.Full()){
+                if(s.track.exactFrames){FailOffline("离线编码队列超时。");return false;}
+                // Release the stage lock for stop/status requests. Keep this frame
+                // pending without submitting, skipping or advancing the timeline.
+                s.gatedAt=MovieTime();
+                if(!s.queueYields++)Report("offline queue full, holding frame="+std::to_string(s.write.load()),false);
+                return false;
+            }
+            s.fullSince=0;
+        }
+        return true;
+    }
     void CancelPending(const GakuHostApi& host,Session& s){
         Service service{};
         if(s.pending && capture(host,service) && service.context==s.provider) service.cancelPresentCapture(service.context);
@@ -676,6 +710,7 @@ class StageMovie {
             " harvestMs="+std::to_string(s.harvestTime/1.e4/std::max(1u,s.harvestCalls))+
             " submitMs="+std::to_string(s.submitTime/1.e4/std::max(1u,renderSubmits+tickSubmits))+
             " nvAsyncPeak="+std::to_string(s.gpu?s.gpu->peakPending:0)+
+            " queueYields="+std::to_string(s.queueYields)+" maxQueueWaitMs="+std::to_string(s.maxQueueWaitMs)+
             " pipeMs="+std::to_string(s.pipeTime/1.e4/std::max(1u,s.pipeCalls))+
             " skipped="+std::to_string(s.skipped)+" reason="+(reason.empty()?"completed":reason)+
             " file="+VideoExporter::util::WideToUtf8(lastFile.wstring()),!reason.empty());
@@ -827,6 +862,7 @@ class StageMovie {
 public:
     bool OfflineBusy()const{return settings.offline&&Busy();}
     bool Offline()const{return settings.offline && session && session->ready && !session->end;}
+    bool HoldingOfflineFrame()const{return Offline() && session->fullSince && !session->track.exactFrames;}
     void SetOverlayReader(MovieOverlay (*readerFn)(const MovieSettings&)){readOverlay=readerFn;}
     unsigned OfflineRate()const{return session->fps;}
     float OfflineTime()const{return float(settings.inPoint+double(session->write.load())/session->fps);}
@@ -921,14 +957,7 @@ public:
             }
             const auto index=s.write.load();
             if(std::abs(position-OfflineTime())>.00051f){FailOffline("离线时间轴偏移。");return;}
-            const auto deadline=GetTickCount64()+(s.Direct() && !s.track.exactFrames?500:10000);
-            while(s.Full() && GetTickCount64()<deadline && !s.end){
-                if(s.job.wait_for(std::chrono::milliseconds(1))==std::future_status::ready){
-                    FailOffline("离线编码已中断。");return;
-                }
-            }
-            if(s.end)return;
-            if(s.Full()){FailOffline("离线编码队列超时。");return;}
+            if(!AwaitOfflineSlot(s))return;
             try{CleanTick(s,*il,perf,now,true,borrowedTarget);}
             catch(...){FailOffline("离线纹理读取异常。");return;}
             if(s.write==index && !s.end)FailOffline("离线帧未能提交。");

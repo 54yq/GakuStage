@@ -567,6 +567,50 @@ struct MovieTest {
         }
         puts("Motion v2 clean PNG, realtime, offline 60/120 FPS exact, partial audio, range pre-roll and interruption checks OK");
     }
+    static void OfflineQueue(){
+        for(unsigned fps:{60u,120u}){
+            StageMovie movie;
+            movie.settings.offline=true;
+            movie.session=std::make_unique<Session>();
+            auto& s=*movie.session;
+            s.fps=fps;s.write=4290;s.read=4290-StageMovie::slots;s.ready=true;
+            const float parked=movie.OfflineTime();
+            std::promise<std::string> worker;
+            s.job=worker.get_future();
+            assert(!movie.AwaitOfflineSlot(s));
+            assert(movie.HoldingOfflineFrame() && !s.end && s.maxQueueWaitMs>=500);
+            assert(!movie.AwaitOfflineSlot(s) && s.queueYields==2);
+            if(fps==120){
+                const auto until=GetTickCount64()+10000;
+                while(GetTickCount64()<until){
+                    assert(!movie.AwaitOfflineSlot(s));
+                    assert(movie.HoldingOfflineFrame() && !s.end && s.write==4290);
+                }
+                assert(s.maxQueueWaitMs>=10000);
+                printf("held frame 4290 for %llu ms across %u ticks\n",
+                       static_cast<unsigned long long>(s.maxQueueWaitMs),s.queueYields);
+            }
+            assert(movie.OfflineTime()==parked && !s.skipped && !s.duplicates);
+            const auto yields=s.queueYields;
+            auto consumer=std::async(std::launch::async,[&]{Sleep(5);++s.read;});
+            while(!movie.AwaitOfflineSlot(s))assert(!s.end && s.queueYields-yields<30);
+            consumer.get();
+            assert(!movie.HoldingOfflineFrame() && s.write==4290 && movie.OfflineTime()==parked);
+            ++s.write;
+            assert(std::abs(movie.OfflineTime()-parked-1.f/fps)<.00001f);
+            if(fps==60){
+                worker.set_value("encoder error");
+                assert(!movie.AwaitOfflineSlot(s) && s.end && !movie.reason.empty());
+            }else{
+                assert(!movie.AwaitOfflineSlot(s) && movie.HoldingOfflineFrame());
+                StageMovie::Stop(s,MovieTime());
+                assert(!movie.AwaitOfflineSlot(s) && !movie.HoldingOfflineFrame() && movie.reason.empty());
+                worker.set_value("");
+            }
+            s.job.get();
+        }
+        puts("PASS offline queue 60/120, frame 4290, delayed resume, encoder error and stop");
+    }
     static void Run(){
         auto dir=std::filesystem::path(_wgetenv(L"TEMP"))/std::to_wstring(MovieTime());
         std::filesystem::create_directories(dir);
@@ -1303,4 +1347,8 @@ struct MovieTest {
     }
 };
 }
-int main(){GakuStage::MovieTest::Run();}
+int main(int argc,char** argv){
+    GakuStage::MovieTest::OfflineQueue();
+    if(argc==2 && !strcmp(argv[1],"--offline-queue"))return 0;
+    GakuStage::MovieTest::Run();
+}

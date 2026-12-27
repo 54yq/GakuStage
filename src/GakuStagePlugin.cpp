@@ -4221,9 +4221,12 @@ static void StageTick(void*, float deltaTime) {
             const bool release=startAction==StartAction::Release || std::exchange(st.preparedPlay,false);
             // The recording tick consumes the preceding texture. Emit the parked
             // in-point before allowing Unity to advance the native graphs.
-            const bool firstCapture=(release && st.exportingOffline) || settleVideo;
+            // A full encoder queue parks the same pose as the offline in-point.
+            // Resume only once, after the held texture has actually been submitted.
+            const bool holdingFrame=st.exportingOffline && st.movie.HoldingOfflineFrame();
+            const bool firstCapture=(release && st.exportingOffline) || settleVideo || holdingFrame;
             const bool resumeCapture=std::exchange(st.resumeAfterCapture,firstCapture) &&
-                st.exportingOffline && st.roarPlaying && !release;
+                st.exportingOffline && st.roarPlaying && !release && !holdingFrame;
             const float parkedTime=st.timeSeconds;
             st.checkResumedPose=resumeCapture;
             EngineLiveTransport::ReleaseScope releaseScope(release || resumeCapture,
