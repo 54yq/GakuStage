@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string_view>
 #include "../src/StageCameraSpotlights.hpp"
+#include "../src/StageHeadLightConstraint.hpp"
 
 namespace GakuStage {
 struct DirectHeadLightTest {
@@ -87,6 +88,91 @@ struct DirectHeadLightTest {
     static void Check(const Vec& actual, const Vec& expected) {
         for (size_t i = 0; i < actual.size(); ++i)
             assert(std::abs(actual[i] - expected[i]) < .00005f);
+    }
+
+    struct Source { void* transform{}; float weight{1}; };
+    struct Constraint {
+        Source source;
+        int count{1}, writes{};
+        bool active{true}, enabled{true}, readable{true};
+        float weight{1};
+        Vec offset{0,.2f,0};
+    };
+    static void* InvokeConstraint(void* method, void* obj, void** args, void**) {
+        assert(obj);
+        auto& pc = *static_cast<Constraint*>(obj);
+        const std::string_view key(static_cast<char*>(method));
+        if (key == "count") return &pc.count;
+        if (key == "active") return &pc.active;
+        if (key == "enabled") return &pc.enabled;
+        if (key == "weight") return &pc.weight;
+        if (key == "offset") return &pc.offset;
+        assert(args && args[0] && *static_cast<int*>(args[0]) == 0 && pc.count > 0);
+        if (key == "get") return pc.readable ? &pc.source : nullptr;
+        assert(key == "set" && args[1]);
+        std::memcpy(&pc.source, args[1], sizeof(Source));
+        ++pc.writes;
+        return nullptr;
+    }
+    static void HeadConstraint() {
+        UnityIl2CppBridge il;
+        il.runtimeInvoke = InvokeConstraint;
+        il.gcTarget = il.objectUnbox = [](void* v) { return v; };
+        il.gcNew = [](void* v, bool) { return v; };
+        il.gcFree = [](void*) {};
+        Transform first, second, external;
+        Constraint pc;
+        StageHeadLightConstraint c;
+        auto bind = [&]() {
+            c.constraint = &pc;
+            c.count = Id("count");
+            c.get = Id("get");
+            c.set = Id("set");
+            c.active = Id("active");
+            c.enabled = Id("enabled");
+            c.weight = Id("weight");
+            c.offset = Id("offset");
+        };
+        bind();
+        assert(c.Sync(il, &first, .2f));
+        assert(pc.source.transform == &first && pc.source.weight == 1 && pc.writes == 1);
+        assert(c.Sync(il, &first, .2f) && pc.writes == 1);
+        assert(c.Sync(il, &second, .2f));
+        assert(pc.source.transform == &second && pc.source.weight == 1);
+        c.Sync(il, nullptr, .2f);
+        assert(!pc.source.transform && pc.source.weight == 1 && !c.replacement);
+        assert(c.Sync(il, &first, .2f));
+        c.Reset(il);
+        assert(!pc.source.transform && !c.constraint && !c.replacement);
+
+        // A different owner changed the source while Stage was following the head.
+        bind();
+        assert(c.Sync(il, &first, .2f));
+        pc.source.transform = &external;
+        const int writes = pc.writes;
+        assert(!c.Sync(il, &second, .2f));
+        c.Reset(il);
+        assert(pc.source.transform == &external && pc.writes == writes && !c.replacement);
+
+        auto reject = [&](auto invalidate) {
+            pc = Constraint{};
+            bind();
+            invalidate(pc);
+            auto* original = pc.source.transform;
+            assert(!c.Sync(il, &first, .2f));
+            c.Reset(il);
+            assert(pc.writes == 0 && pc.source.transform == original && !c.replacement);
+        };
+        reject([&](Constraint& p) { p.source.transform = &external; });
+        reject([](Constraint& p) { p.count = 0; });
+        reject([](Constraint& p) { p.count = 2; });
+        reject([](Constraint& p) { p.active = false; });
+        reject([](Constraint& p) { p.enabled = false; });
+        reject([](Constraint& p) { p.weight = .5f; });
+        reject([](Constraint& p) { p.source.weight = .5f; });
+        reject([](Constraint& p) { p.offset[0] = .1f; });
+        reject([](Constraint& p) { p.offset[1] = 0; });
+        reject([](Constraint& p) { p.readable = false; });
     }
 
     static void RecordedTrio() {
@@ -203,8 +289,9 @@ struct DirectHeadLightTest {
 
 int main() {
     using Test = GakuStage::DirectHeadLightTest;
+    Test::HeadConstraint();
     Test::RecordedTrio();
     Test::RetargetAndRelease();
     Test::InvalidInputs();
-    std::puts("PASS direct head lights, 300 recorded frames, slot changes, release and invalid input");
+    std::puts("PASS head constraint, direct lights, 300 recorded frames, slot changes, release and invalid input");
 }

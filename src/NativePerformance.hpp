@@ -36,6 +36,7 @@
 #include "StageSubtitleOverlay.hpp"
 #include "StageCasterAudit.hpp"
 #include "StageActorLightLookAt.hpp"
+#include "StageHeadLightConstraint.hpp"
 #include "StageCameraSpotlights.hpp"
 #include "StageOutputCamera.hpp"
 #include "StageLensProjection.hpp"
@@ -297,6 +298,7 @@ class NativePerformance {
         Vec localPosition{};
         Quat localRotation{};
         float headPositionOffsetY = NAN;
+        StageHeadLightConstraint headConstraint;
         bool moved{};
     };
     std::vector<ActorLightAnchor> actorLightAnchors;
@@ -355,6 +357,7 @@ class NativePerformance {
     void *actorLightSetPosition{}, *actorLightSetLocalPose{}, *actorLightAnimatorType{}, *actorLightFindAnimator{}, *actorLightGetBone{};
 
     void RestoreActorLightAnchor(UnityIl2CppBridge& il, ActorLightAnchor& anchor) {
+        if (anchor.headConstraint.Bound()) anchor.headConstraint.Sync(il,nullptr,0.f);
         auto* target = anchor.target ? il.gcTarget(anchor.target) : nullptr;
         if (target && anchor.moved) {
             void* args[]{anchor.localPosition.data(), anchor.localRotation.data()};
@@ -429,6 +432,8 @@ class NativePerformance {
                     !std::all_of(anchor.localRotation.begin(), anchor.localRotation.end(), [](float x) { return std::isfinite(x); }))
                     continue;
                 anchor.target = il.gcNew(component, false);
+                if (engineLive && anchor.target && std::isfinite(anchor.headPositionOffsetY))
+                    anchor.headConstraint.Bind(il,owner);
             }
         }, true);
     }
@@ -4264,6 +4269,10 @@ public:
         return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
                              [](const auto& anchor) { return anchor.moved; });
     }
+    size_t HeadLightSourcesBound() const {
+        return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
+                             [](const auto& anchor) { return anchor.headConstraint.Bound(); });
+    }
     size_t ActorLightLookAtReady() const { return actorLightLookAt.Ready(); }
     size_t ActorLightLookAtFollowing() const { return actorLightLookAt.Following(); }
     unsigned ActorLightLookAtFailures() const { return actorLightLookAt.Failures(); }
@@ -4322,6 +4331,9 @@ public:
                 // The native head attachment follows translation without inheriting bone rotation.
                 position[1] += anchor.headPositionOffsetY;
                 if (!std::all_of(position.begin(), position.end(), [](float x) { return std::isfinite(x); })) continue;
+                // Keep the synchronous seek path for the first frame. On later
+                // frames a settled native constraint needs no transform write.
+                anchor.headConstraint.Sync(il,source,anchor.headPositionOffsetY);
                 const auto actual = il.ReadValue<Vec>(getPosition, target, {NAN,NAN,NAN});
                 const float distance = std::hypot(actual[0] - position[0], actual[1] - position[1], actual[2] - position[2]);
                 if (distance <= 0.0001f) {
@@ -5785,6 +5797,7 @@ public:
         actorLightLookAt.Reset(il);
         for (auto& anchor : actorLightAnchors) {
             RestoreActorLightAnchor(il, anchor);
+            anchor.headConstraint.Reset(il);
             Release(il, anchor.target);
         }
         actorLightAnchors.clear();

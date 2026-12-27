@@ -2449,6 +2449,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"directionalLightStatus":)" + ExternalPackages::JsonString(st.roarPerformance.Directional().State()) +
             R"(,"actorLightAnchorsReady":)" + std::to_string(st.roarPerformance.ActorLightAnchorsReady()) +
             R"(,"actorLightAnchorsFollowing":)" + std::to_string(st.roarPerformance.ActorLightAnchorsFollowing()) +
+            R"(,"headLightSourcesBound":)" + std::to_string(st.roarPerformance.HeadLightSourcesBound()) +
             R"(,"actorLightLookAtReady":)" + std::to_string(st.roarPerformance.ActorLightLookAtReady()) +
             R"(,"actorLightLookAtFollowing":)" + std::to_string(st.roarPerformance.ActorLightLookAtFollowing()) +
             R"(,"actorLightLookAtFailures":)" + std::to_string(st.roarPerformance.ActorLightLookAtFailures()) +
