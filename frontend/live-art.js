@@ -8,18 +8,22 @@ export function coverSrc(key) {
 }
 
 // Only send logical keys. The runtime owns the allowlist and all disk paths.
-export function visibleCovers() {
+export function pageCovers() {
   if (document.hidden) return []
   const dialog = document.querySelector('dialog.stageDetails[open]')
-  const keys = new Set()
-  for (const node of (dialog || document).querySelectorAll('[data-cover-key]')) {
+  const focus = new Set(), visible = new Set(), rest = new Set()
+  for (const node of document.querySelectorAll('[data-cover-key]')) {
     const key = node.dataset.coverKey
-    if (!key || !/^[a-z0-9_-]+$/.test(key)) continue
+    if (!key || ready.has(key) || pending.has(key) || !/^[a-z0-9_-]+$/.test(key)) continue
     const rect = node.getBoundingClientRect()
-    if (rect.width && rect.height && rect.bottom>0 && rect.top<innerHeight &&
-        rect.right>0 && rect.left<innerWidth) keys.add(key)
+    if (!rect.width || !rect.height) continue
+    if (dialog?.contains(node)) focus.add(key)
+    else if (rect.bottom>0 && rect.top<innerHeight && rect.right>0 && rect.left<innerWidth)
+      visible.add(key)
+    else if (node.closest('#cards')) rest.add(key)
   }
-  return [...keys]
+  // Match the native queue limit. Completed keys leave room for later cards.
+  return [...new Set([...focus,...visible,...rest])].slice(0,160)
 }
 
 export function syncCovers(next, stages, refresh, version) {
@@ -27,6 +31,7 @@ export function syncCovers(next, stages, refresh, version) {
   const current = version && version.database+'-'+version.revision
   if (current && revision !== current) {
     revision = current
+    ready.clear()
     pending.clear()
   }
   for (const [key, hash] of Object.entries(next)) {

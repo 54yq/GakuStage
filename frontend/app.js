@@ -552,7 +552,7 @@ function refreshMountedCard() {
   if (!webview || busy || statusPending) return
   statusPending = true
   const epoch = generation
-  requestStage('stage.status',{coverKeys:visibleCovers()}).then(snapshot => {
+  requestStage('stage.status',{coverKeys:pageCovers()}).then(snapshot => {
     if (epoch === generation && !busy) applyMountStatus(snapshot)
   }).catch(() => {
     if (epoch !== generation || busy) return
@@ -590,7 +590,7 @@ async function downloadStage(item) {
 }
 
 import { I } from './icons.js'
-import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverSrc, visibleCovers } from './live-art.js'
+import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverSrc, pageCovers } from './live-art.js'
 import media from './stage-art.json'
 import { stageCharacters } from './stage-console.js'
 
