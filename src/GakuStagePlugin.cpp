@@ -2397,6 +2397,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"resourceVersion":)" + st.resourceVersion.Json() +
             R"(,"swingRuntime":)" + st.roarPerformance.SwingStatus() +
             R"(,"antialiasing":)" + st.antialiasing.Status() +
+            R"(,"taaSettings":)" + (st.show.output.Visible() ? st.show.output.TaaStatus() : st.roarPerformance.TaaStatus()) +
             R"(,"nativeOcclusionTest":)" + (st.nativeOcclusionTest ? "true" : "false") +
             R"(,"nativeOcclusionTestApplied":)" + (st.nativeOcclusionTestApplied && st.roarPerformance.StageCameraOutput() ? "true" : "false") +
             R"(,"nativeOcclusionActorOverrides":)" + std::to_string(st.roarPerformance.ActorOcclusionOverrideCount()) +

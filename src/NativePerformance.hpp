@@ -5289,6 +5289,7 @@ public:
     }
     bool NativeCameraActive() const { return CameraActive() && nativeCameraSample; }
     bool StageCameraOutput() const { return stageOutput.Visible(); }
+    const std::string& TaaStatus() const { return stageOutput.TaaStatus(); }
     size_t ActorOcclusionOverrideCount() const { return actorOcclusionOverrides.size(); }
     unsigned ActorOcclusionRestoreFailures() const { return actorOcclusionRestoreFailures; }
 

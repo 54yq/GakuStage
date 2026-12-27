@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "UnityStageRuntime.hpp"
+#include "StageTaaSettings.hpp"
 
 namespace GakuStage {
 
@@ -17,6 +18,7 @@ class StageOutputCamera {
     bool sourceSuspended{}, sourceBrainSuspended{};
     std::optional<bool> testOriginalOcclusion;
     const char* failure{};
+    StageTaaSettings taa;
 
     bool Exists(UnityIl2CppBridge& il, void* value) const {
         void* args[]{value};
@@ -98,6 +100,7 @@ public:
     void* Source(UnityIl2CppBridge& il) const { return source ? il.gcTarget(source) : nullptr; }
     void* Brain(UnityIl2CppBridge& il) const { return brain ? il.gcTarget(brain) : nullptr; }
     bool Visible() const { return sourceSuspended; }
+    const std::string& TaaStatus() const { return taa.Status(); }
     void* NativePresentationTexture(UnityIl2CppBridge& il) const {
         return outputVlData && getVlTarget ? il.Invoke(getVlTarget, il.gcTarget(outputVlData)) : nullptr;
     }
@@ -256,6 +259,8 @@ public:
         failure = "舞台相机创建失败：无法复制 URP 渲染和叠加相机设置。";
         auto* cameraData = il.Invoke(add, gameObject, dataArgs);
         if (!cameraData || !CopyUrp(il, data, originalData, cameraData)) return false;
+        // Optional on older URP builds. Run once, before the first rendered frame.
+        taa.Copy(StageTaaSettings::Api::Resolve(), data, originalData, cameraData);
         outputUrpData = il.gcNew(cameraData, false);
         getVolumeMask = il.classGetMethod(data, "get_volumeLayerMask", 0);
         setVolumeMask = il.classGetMethod(data, "set_volumeLayerMask", 1);
@@ -372,6 +377,7 @@ public:
             if (handle) il.gcFree(handle);
         root = output = source = brain = sourceBrain = nullptr;
         sourceVlData = outputVlData = outputUrpData = nullptr;
+        taa = {};
         sourceSuspended = sourceBrainSuspended = false;
     }
 };
