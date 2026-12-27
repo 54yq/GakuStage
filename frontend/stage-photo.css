@@ -49,6 +49,7 @@ main.wrap:has(#photo-page:not([hidden])){padding-top:var(--page-head-gap)}
 .movie-settings{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .movie-settings label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
 .movie-settings select{width:100%}
+.movie-export-profile{grid-column:1/-1}
 #movie-work{gap:13px;padding-top:10px}
 .movie-screen{display:grid;align-content:center;gap:13px;min-height:190px;padding:18px 22px;border:1px solid var(--line);background:var(--field);border-radius:12px;font-variant-numeric:tabular-nums}
 .movie-head,.movie-summary{display:flex;align-items:center;justify-content:space-between;gap:5px 14px;flex-wrap:wrap}

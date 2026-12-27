@@ -67,6 +67,11 @@ export function initMovie(request,onSaved) {
     if(container.value!=='mp4' && kbps.value==='alac')kbps.value='256'
     kbps.title=container.value==='mp4'?'ALAC 无损保存当前音源，不会增加原始细节。':'ALAC 无损音频需选择 MP4。'
 
+    if(profile.value==='bili' && !usingBili()){
+      profile.value='custom'
+      previousProfile=null
+    }
+    profile.title=usingBili()?'P7 · 全分辨率双遍 · 前瞻最多 31 帧，显存占用和导出时间会增加。':'选择 B站预设自动切换至离线导出。'
     suggestions()
     mbps.disabled=active || !target()
     kbps.disabled=active || sound.value==='mute'
@@ -83,7 +88,8 @@ export function initMovie(request,onSaved) {
     const rate=mbps.valueAsNumber+(sound.value==='mute'||lossless()?0:Number(kbps.value)/1000)
     const mb=rate*(bounded?seconds:60)/8
     line.textContent=(lossless()?'预计视频大小 ':'预计大小 ')+(mb>=1000?(mb/1000).toFixed(2)+' GB':mb.toFixed(1)+' MB')+
-      (bounded?'':' / 分钟')+(lossless()?' · 另加无损音轨':'')
+      (bounded?'':' / 分钟')+(lossless()?' · 另加无损音轨':'')+
+      (usingBili()?' · P7 双遍 · 前瞻最多 31 帧':'')
   }
   const sync=get('movie-sync')
   const syncPlay=()=>sync.checked && !get('movie-sync-row').hidden
@@ -126,6 +132,7 @@ export function initMovie(request,onSaved) {
   }
   let realtime
   function applyMode(){
+    if(!offline() && previousProfile)leaveProfile()
     if(offline()){
       if(!realtime)realtime={fps:fps.value,source:source.value,sound:sound.value,sync:sync.checked,a:begin.value,b:end.value}
       if(fps.value!=='120')fps.value='60'
@@ -151,6 +158,41 @@ export function initMovie(request,onSaved) {
     }
     fps.disabled=active
     source.disabled=sync.disabled=active||offline()
+  }
+  const profile=get('movie-profile')
+  const bili=[[size,'2160'],[fps,'120'],[container,'mp4'],[encoder,'hevc_nvenc'],
+    [control,'vbr'],[mbps,'80'],[peak,'120'],[sound,'game'],[kbps,'alac']]
+  let previousProfile, previousFast, previousMode
+  function usingBili(){
+    return profile.value==='bili' && !fast.checked && offline() && bili.every(([field,value])=>String(field.value)===value)
+  }
+  function leaveProfile(){
+    if(previousProfile)for(const [field,value] of previousProfile)field.value=value
+    if(previousProfile)fast.checked=previousFast
+    previousProfile=null
+    profile.value='custom'
+  }
+  profile.onchange=()=>{
+    if(profile.value==='bili'){
+      previousMode=mode.value
+      previousFast=fast.checked
+      fast.checked=false
+      if(!offline()){
+        mode.value='offline'
+        restoreOverlay()
+        applyMode()
+      }
+      previousProfile=bili.map(([field])=>[field,field.value])
+      for(const [field,value] of bili)field.value=value
+      if(!end.value)whole()
+    }else if(previousProfile){
+      mode.value=previousMode
+      leaveProfile()
+      restoreOverlay()
+      applyMode()
+    }
+    interval()
+    describe()
   }
   const fields = [control,peak,cq,mbps,kbps,sync,get('movie-choose'),fps, sound, source, size, width, height, container, encoder, mode, begin, end, markIn, markOut, all]
   function interval() {
@@ -261,6 +303,7 @@ export function initMovie(request,onSaved) {
   restore()
   restoreOverlay()
   applyMode()
+  fast.onchange=describe
   peak.oninput=cq.oninput=mbps.oninput=()=>{remember();estimate()}
   width.oninput=height.oninput=()=>{remember();estimate()}
   describe()
@@ -393,6 +436,8 @@ export function initMovie(request,onSaved) {
     nav.classList.toggle('movie-running', active)
     work.classList.toggle('is-recording', live)
     still.disabled = active
+    profile.disabled=active
+    if(active)profile.value=s.nvencP7?'bili':'custom'
     for (const field of fields) field.disabled = active
     applyMode()
     action.disabled = ending
@@ -443,6 +488,7 @@ export function initMovie(request,onSaved) {
         Object.assign(points,{range:true,inPoint:a,outPoint:b})
         if(offline()){
           if(!stage)throw new Error('请先接入 Live。')
+          if(usingBili())points.nvencP7=true
           Object.assign(points,{offline:true,fast:!sampling&&fast.checked,syncPlay:true})
           await request('stage.native.transport',{stageId:stage,operation:'seek',seconds:a,pause:true})
         }

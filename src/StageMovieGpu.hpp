@@ -249,7 +249,7 @@ class MovieGpu {
         if(!Nv(nv.nvEncOpenEncodeSessionEx(&open,&encoder),"session"))return false;
         NV_ENC_INITIALIZE_PARAMS init{NV_ENC_INITIALIZE_PARAMS_VER};
         init.encodeGUID=hevc?NV_ENC_CODEC_HEVC_GUID:NV_ENC_CODEC_H264_GUID;
-        init.presetGUID=NV_ENC_PRESET_P3_GUID;
+        init.presetGUID=useP7?NV_ENC_PRESET_P7_GUID:NV_ENC_PRESET_P3_GUID;
         init.tuningInfo=lookahead?NV_ENC_TUNING_INFO_HIGH_QUALITY:NV_ENC_TUNING_INFO_LOW_LATENCY;
         init.encodeWidth=init.darWidth=w;init.encodeHeight=init.darHeight=h;
         init.frameRateNum=fps;init.frameRateDen=1;init.enablePTD=1;
@@ -313,6 +313,7 @@ class MovieGpu {
     }
 public:
     std::string error;
+    bool useP7{};
     unsigned peakPending{},lookahead{},peakMbps{};
     MovieGpu()=default;
     MovieGpu(const MovieGpu&)=delete;
@@ -330,9 +331,11 @@ public:
         }
         if(library)FreeLibrary(library);
     }
-    bool Open(ID3D11Texture2D* texture,unsigned width,unsigned height,unsigned rate,bool hevc,int cq,bool window=false,unsigned mbps=0,bool fit=false,bool offline=false,unsigned peak=0){
+    bool Open(ID3D11Texture2D* texture,unsigned width,unsigned height,unsigned rate,bool hevc,int cq,bool window=false,unsigned mbps=0,bool fit=false,bool offline=false,unsigned peak=0,bool p7=false){
         peakMbps=peak;
-        lookahead=offline?16:0;
+        useP7=offline && hevc && p7;
+        // NVENC limits lookahead to 31 minus B frames (frameIntervalP = 1).
+        lookahead=useP7?31:offline?16:0;
         windowInput=window;fitClean=fit && !window;
         source.copy_from(texture);w=width;h=height;fps=rate;
         Ptr<ID3D11Device> game;texture->GetDevice(game.put());

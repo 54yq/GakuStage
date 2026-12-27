@@ -81,7 +81,7 @@ namespace VideoExporter
 		std::string pixelFormat{"yuv420p"};
 		int crf{18};
         unsigned bitrateMbps{};
-        bool offlineNvenc{};
+        bool offlineNvenc{},nvencP7{};
         unsigned peakMbps{};
 		std::filesystem::path tempVideoPath;
 		std::string ffmpegPathOverride;
@@ -380,7 +380,7 @@ namespace VideoExporter
 		}
 
 		static void AppendVideoEncoderArgs(std::vector<std::wstring>& args, const std::string& codec,
-			const std::string& pixelFormat, int crf, unsigned bitrateMbps=0,bool offlineNvenc=false,unsigned peakMbps=0)
+			const std::string& pixelFormat, int crf, unsigned bitrateMbps=0,bool offlineNvenc=false,unsigned peakMbps=0,bool nvencP7=false)
 		{
 			const std::wstring crfStr = std::to_wstring(codec.ends_with("_nvenc")?std::clamp(crf,1,51):std::clamp(crf,kMinCrf,kMaxCrf));
 			const std::wstring pixFmt = util::Utf8ToWide(IsValidPixelFormat(pixelFormat) ? pixelFormat : "yuv420p");
@@ -411,7 +411,7 @@ namespace VideoExporter
             {
                 const auto rate=std::to_wstring(bitrateMbps)+L"M";
                 const auto peak=peakMbps?std::to_wstring(peakMbps)+L"M":rate;
-                args.insert(args.end(), {L"-c:v",util::Utf8ToWide(codec),L"-preset",L"p3",
+                args.insert(args.end(), {L"-c:v",util::Utf8ToWide(codec),L"-preset",nvencP7?L"p7":L"p3",
                     L"-rc",peakMbps?L"vbr":L"cbr",L"-b:v",rate,L"-maxrate",peak,L"-bufsize",peak,L"-pix_fmt",pixFmt});
             }
             else if (codec == "h264_nvenc")
@@ -421,7 +421,7 @@ namespace VideoExporter
 			}
 			else if (codec == "hevc_nvenc")
 			{
-				args.insert(args.end(), {L"-c:v", L"hevc_nvenc", L"-preset", L"p3", L"-rc", L"vbr",
+				args.insert(args.end(), {L"-c:v", L"hevc_nvenc", L"-preset", nvencP7?L"p7":L"p3", L"-rc", L"vbr",
 					L"-cq", crfStr, L"-b:v", L"0", L"-pix_fmt", pixFmt});
 			}
 			else if (codec == "libx265")
@@ -449,7 +449,7 @@ namespace VideoExporter
 					L"-crf", crfStr, L"-pix_fmt", pixFmt});
 			}
             if(offlineNvenc && (codec=="h264_nvenc" || codec=="hevc_nvenc"))
-                args.insert(args.end(),{L"-tune",L"hq",L"-rc-lookahead",L"16",L"-multipass",L"fullres",L"-bf",L"0"});
+                args.insert(args.end(),{L"-tune",L"hq",L"-rc-lookahead",nvencP7?L"31":L"16",L"-multipass",L"fullres",L"-bf",L"0"});
 		}
 
 		// ---- Stage A: Live Streaming Capture Pipe --------------------------
@@ -521,7 +521,7 @@ namespace VideoExporter
                 args={L"-n",L"-hide_banner",L"-loglevel",L"error",L"-nostdin",L"-fflags",L"+genpts",
                       L"-r",std::to_wstring(opts.fpsNum),L"-f",outResolvedCodec=="hevc_nvenc"?L"hevc":L"h264",
                       L"-i",L"pipe:0",L"-c:v",L"copy"};
-            }else AppendVideoEncoderArgs(args, outResolvedCodec, opts.pixelFormat, opts.crf, opts.bitrateMbps, opts.offlineNvenc, opts.peakMbps);
+            }else AppendVideoEncoderArgs(args, outResolvedCodec, opts.pixelFormat, opts.crf, opts.bitrateMbps, opts.offlineNvenc, opts.peakMbps, opts.nvencP7);
 			if ((ext==".mp4" || ext==".mov") && (outResolvedCodec.starts_with("hevc_") || outResolvedCodec=="libx265"))
                 args.insert(args.end(),{L"-tag:v",L"hvc1"});
             if (ext == ".mp4" || ext == ".mov")

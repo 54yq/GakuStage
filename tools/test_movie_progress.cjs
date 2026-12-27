@@ -33,6 +33,16 @@ await page.evaluate(()=>{
 })
 const text=id=>page.locator('#movie-'+id).textContent()
 const select=(id,value)=>page.selectOption('#movie-'+id,value)
+await select('profile','bili')
+for(const [key,value] of Object.entries({mode:'offline',size:'2160',rate:'120',encoder:'hevc_nvenc',control:'vbr',mbps:'80',peak:'120',kbps:'alac'}))
+ assert.equal(await page.inputValue('#movie-'+key),value)
+for(const width of [930,385,320]){
+ await page.setViewportSize({width,height:1300})
+ assert(await page.locator('#movie-profile').evaluate(e=>e.getBoundingClientRect().right<=innerWidth))
+ if(width===930)await page.locator('#movie-work').screenshot({path:path.join(process.argv[2],'..','bili.png')})
+}
+await select('profile','custom')
+assert.equal(await page.inputValue('#movie-mode'),'manual')
 await select('encoder','hevc_nvenc')
 await select('size','2160')
 await select('rate','120')

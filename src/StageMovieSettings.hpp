@@ -3,6 +3,7 @@ namespace GakuStage {
 struct MovieSettings {
     std::string format="mp4", encoder="auto", size="fit1080";
     std::string audioCodec="aac";
+    bool nvencP7=false;
     bool bars=false,lyrics=false;
     bool Overlay()const{return clean && (bars || lyrics);}
     bool fast=false,offline=false,clean=false,range=false,window=true;
@@ -42,6 +43,8 @@ struct MovieSettings {
         if(audioCodec!="aac" && audioCodec!="alac")return "音频编码仅支持 AAC 或 ALAC。";
         if(audioCodec=="alac" && format!="mp4")return "使用 ALAC 无损音频请选择 MP4。";
         encoder=args.StringPath("encoder","auto");
+        nvencP7=args.BoolPath("nvencP7",false);
+        if(nvencP7 && (encoder!="hevc_nvenc" || !args.BoolPath("offline",false)))return "P7 仅用于 HEVC NVENC 离线导出。";
         size=args.StringPath("size","fit1080");
         auto video=args.FloatPath("bitrateMbps",0);
         auto sound=args.FloatPath("audioKbps",256);

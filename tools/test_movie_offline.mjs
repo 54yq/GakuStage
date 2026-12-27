@@ -107,4 +107,33 @@ for(const control of ['target','vbr','cq','quality']){
     assert.equal(requests.length,before)
   }
 }
+change('mode','offline')
+field('in').value='1.125'
+field('out').value='8.5'
+field('fast').checked=true
+change('profile','bili')
+await field('toggle').onclick()
+assert(!sent.fast)
+assert(sent.offline && sent.clean && sent.nvencP7 && sent.fps===120 && sent.size==='2160')
+assert(sent.encoder==='hevc_nvenc' && sent.format==='mp4' && sent.audioCodec==='alac')
+assert(sent.rateControl==='vbr' && sent.bitrateMbps===80 && sent.peakMbps===120)
+assert(sent.inPoint===1.125 && sent.outPoint===8.5)
+change('profile','custom')
+assert.equal(field('control').value,'quality')
+change('mode','manual')
+change('encoder','libx264')
+change('size','1080')
+field('out').value=''
+change('profile','bili')
+assert.equal(field('profile').value,'bili')
+assert.equal(field('out').value,'100.000')
+assert.equal(field('mode').value,'offline')
+change('mode','manual')
+assert.equal(field('encoder').value,'libx264')
+assert.equal(field('size').value,'1080')
+change('profile','bili')
+field('pick-1').onclick()
+assert.equal(field('profile').value,'custom')
+await field('toggle').onclick()
+assert(!sent.nvencP7 && sent.bitrateMbps===60)
 console.log(ids.length,'stage IDs, 60/120 FPS,',encoders.length,'encoder options, offline UI requests OK')

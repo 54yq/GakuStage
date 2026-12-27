@@ -9,11 +9,13 @@ int main(){
         D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
     auto clip=_wgetenv(L"STAGE_GPU_CLIP");
     const bool offline=_wgetenv(L"STAGE_GPU_OFFLINE")!=nullptr;
-    const unsigned peak=_wgetenv(L"STAGE_GPU_VBR")?100:0;
-    const unsigned mbps=peak || _wgetenv(L"STAGE_GPU_CBR")?60:0;
+    const bool bili=_wgetenv(L"STAGE_GPU_BILI")!=nullptr;
+    const unsigned peak=bili?120:_wgetenv(L"STAGE_GPU_VBR")?100:0;
+    const unsigned mbps=bili?80:peak || _wgetenv(L"STAGE_GPU_CBR")?60:0;
     const int custom=_wgetenv(L"STAGE_GPU_CQ")?11:0;
     const bool fourK=_wgetenv(L"STAGE_GPU_4K")!=nullptr;
     for(bool local:{false,true})for(bool hevc:{true,false}){
+        if(bili && (!hevc || local))continue;
         D3D11_TEXTURE2D_DESC d{};
         d.Width=(local||fourK)?3840:2560;d.Height=(local||fourK)?2160:1440;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
         d.Format=hevc?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -42,7 +44,7 @@ int main(){
             for(unsigned frames:{0u,1u,5u,7u,13u}){
                 GakuStage::MovieGpu shortJob;
                 unsigned packets=0;
-                if(!shortJob.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak))return 6;
+                if(!shortJob.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili))return 6;
                 const bool fail=frames==13;
                 shortJob.StartOutput([&](const void*,size_t size){++packets;return size && !fail;});
                 for(unsigned i=0;i<frames;++i){
@@ -59,7 +61,7 @@ int main(){
         }
         std::ofstream output(std::string(clip?"scene":local?"window":"test")+(hevc?".hevc":".h264"),std::ios::binary);
         GakuStage::MovieGpu gpu;
-        if(!gpu.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak)){
+        if(!gpu.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili)){
             printf("open failed %s\n",gpu.error.c_str());return 2;
         }
         gpu.StartOutput([&](const void* bytes,size_t size){
@@ -75,7 +77,7 @@ int main(){
 
         }
         if(!gpu.Finish()){printf("flush: %s\n",gpu.error.c_str());return 5;}
-        if(gpu.lookahead!=(offline?16u:0u) || gpu.peakPending!=6+gpu.lookahead)return 9;
+        if(gpu.useP7!=bili || gpu.lookahead!=(bili?31u:offline?16u:0u) || gpu.peakPending!=6+gpu.lookahead)return 9;
         printf("pending=%u ",gpu.peakPending);
         printf("%s %d frames %llu ms\n",hevc?"hevc":"h264",clip?600:240,GetTickCount64()-start);
     }

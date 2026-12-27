@@ -20,6 +20,9 @@ int main(){
     assert(parse(R"({"rateControl":"cq","customCq":11})"));
     assert(!parse(R"({"rateControl":"cq","customCq":52})"));
     assert(!parse(R"({"rateControl":"cq","customCq":11,"bitrateMbps":60})"));
+    assert(!parse(R"({"nvencP7":true,"encoder":"hevc_nvenc"})"));
+    assert(!parse(R"({"nvencP7":true,"offline":true,"encoder":"h264_nvenc"})"));
+    assert(parse(R"({"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":80,"peakMbps":120})"));
     MovieSettings settings;
     const std::wstring tags[]={L"H264-NVENC",L"HEVC-NVENC",L"H264-AMF",L"HEVC-AMF",L"H264-QSV",L"HEVC-QSV",L"H264-x264",L"HEVC-x265"};
     for(size_t i=0;i<order.size();++i){
@@ -68,6 +71,12 @@ int main(){
                 assert(arg(L"-b:v")==L"60M" && arg(L"-maxrate")==L"100M");
                 if(codec.ends_with("_nvenc")){
                     assert(arg(L"-rc")==L"vbr");
+                    if(offline && codec=="hevc_nvenc"){
+                        args.clear();
+                        FfmpegPipeline::AppendVideoEncoderArgs(args,codec,"yuv420p",14,80,true,120,true);
+                        assert(arg(L"-preset")==L"p7" && arg(L"-rc-lookahead")==L"31");
+                        assert(arg(L"-b:v")==L"80M" && arg(L"-maxrate")==L"120M" && arg(L"-multipass")==L"fullres");
+                    }
                     for(int cq:{1,11,31,51}){
                         args.clear();
                         FfmpegPipeline::AppendVideoEncoderArgs(args,codec,"yuv420p",cq,0,offline);
