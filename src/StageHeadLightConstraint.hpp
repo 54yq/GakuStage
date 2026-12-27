@@ -17,7 +17,7 @@ class StageHeadLightConstraint {
         float weight{};
     };
     void *constraint{}, *replacement{};
-    void *count{}, *get{}, *set{}, *active{}, *enabled{}, *weight{}, *offset{};
+    void *count{}, *get{}, *set{}, *active{}, *enabled{}, *weight{}, *axes{}, *offset{};
 
     static void Free(UnityIl2CppBridge& il, void*& handle) {
         if (handle) il.gcFree(handle);
@@ -34,6 +34,13 @@ class StageHeadLightConstraint {
         if (!il.InvokeSetter(set, item, args)) return false;
         const auto result = Read(il, item);
         return result.transform == value.transform && result.weight == value.weight;
+    }
+    bool FullTranslation(UnityIl2CppBridge& il, void* item, Source source, float offsetY) const {
+        if (source.weight != 1.f || !std::isfinite(offsetY) ||
+            !il.ReadBool(active,item) || !il.ReadBool(enabled,item) ||
+            il.ReadValue<float>(weight,item) != 1.f || il.ReadValue<int>(axes,item) != 7) return false;
+        const auto delta = il.ReadValue<Vec>(offset,item,{NAN,NAN,NAN});
+        return delta[0] == 0.f && std::abs(delta[1]-offsetY) < .00001f && delta[2] == 0.f;
     }
 public:
     void Bind(UnityIl2CppBridge& il, void* owner) {
@@ -55,13 +62,24 @@ public:
         active = il.classGetMethod(type,"get_constraintActive",0);
         enabled = il.classGetMethod(type,"get_isActiveAndEnabled",0);
         weight = il.classGetMethod(type,"get_weight",0);
+        axes = il.classGetMethod(type,"get_translationAxis",0);
         offset = il.classGetMethod(type,"get_translationOffset",0);
-        if (count && get && set && active && enabled && weight && offset)
+        if (count && get && active && enabled && weight && axes && offset)
             constraint = il.gcNew(item,false);
     }
 
+    // A Stage-supplied source can also equal the displayed head. It must stay
+    // on the fallback path until the native actor takes ownership.
+    bool Native(UnityIl2CppBridge& il, void* head, float offsetY) const {
+        if (!head || !constraint || (replacement && il.gcTarget(replacement) == head)) return false;
+        auto* item = il.gcTarget(constraint);
+        if (!item || il.ReadValue<int>(count,item,-1) != 1) return false;
+        const auto source = Read(il,item);
+        return source.transform == head && FullTranslation(il,item,source,offsetY);
+    }
+
     bool Sync(UnityIl2CppBridge& il, void* head, float offsetY) {
-        if (!constraint) return false;
+        if (!constraint || !set) return false;
         auto* item = il.gcTarget(constraint);
         if (!item || il.ReadValue<int>(count,item,-1) != 1) return false;
         auto source = Read(il,item);
@@ -70,13 +88,7 @@ public:
         const bool ours = previous && source.transform == previous;
         if (!ours) Free(il,replacement);
         if (source.transform && !ours) return false;
-        bool follow = head && std::isfinite(offsetY) && source.weight == 1.f &&
-            il.ReadBool(active,item) && il.ReadBool(enabled,item) &&
-            il.ReadValue<float>(weight,item) == 1.f;
-        if (follow) {
-            const auto delta = il.ReadValue<Vec>(offset,item,{NAN,NAN,NAN});
-            follow = delta[0] == 0.f && std::abs(delta[1]-offsetY) < .00001f && delta[2] == 0.f;
-        }
+        const bool follow = head && FullTranslation(il,item,source,offsetY);
         if (follow && ours && previous == head) return true;
         if (ours) {
             // Restore only our own transform, preserving any animated source weight.

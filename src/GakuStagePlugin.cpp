@@ -2454,6 +2454,11 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"actorLightAnchorsReady":)" + std::to_string(st.roarPerformance.ActorLightAnchorsReady()) +
             R"(,"actorLightAnchorsFollowing":)" + std::to_string(st.roarPerformance.ActorLightAnchorsFollowing()) +
             R"(,"headLightSourcesBound":)" + std::to_string(st.roarPerformance.HeadLightSourcesBound()) +
+            R"(,"virtualCast":)" + st.roarPerformance.VirtualCastStatus() +
+            R"(,"nativeHeadMask":)" + std::to_string(st.roarPerformance.NativeHeadMask()) +
+            R"(,"headCorrections":)" + std::to_string(st.roarPerformance.HeadCorrections()) +
+            R"(,"directNativeSkips":)" + std::to_string(st.roarPerformance.DirectNativeSkips()) +
+            R"(,"directManualWrites":)" + std::to_string(st.roarPerformance.DirectManualWrites()) +
             R"(,"actorLightLookAtReady":)" + std::to_string(st.roarPerformance.ActorLightLookAtReady()) +
             R"(,"actorLightLookAtFollowing":)" + std::to_string(st.roarPerformance.ActorLightLookAtFollowing()) +
             R"(,"actorLightLookAtFailures":)" + std::to_string(st.roarPerformance.ActorLightLookAtFailures()) +
@@ -3151,10 +3156,10 @@ static uint32_t ReleaseStagePerformance(uint32_t mask) noexcept {
         if (mask & Pose) {
             st.requestMotionPose = false;
             st.motionOwnsActorPose = st.poseYielded = true;
-            if (st.roarPerformance.ActorReady()) {
+            if (st.roarPerformance.ActorReady() || st.roarPerformance.VirtualReleasePending()) {
                 st.roarPerformance.ReleaseActorWriters(il, true);
                 st.roarPerformance.TickActorVisibility(il, false);
-                if (st.roarPerformance.ActorsActive()) mask &= ~Pose;
+                if (st.roarPerformance.ActorsActive() || st.roarPerformance.VirtualReleasePending()) mask &= ~Pose;
             }
             st.performanceCast = {};
             st.hifActor.autoCastPending = false;
@@ -4368,6 +4373,8 @@ static void StageTick(void*, float deltaTime) {
                     }
                     if(!st.roarPerformance.Actors().empty()) st.externalAutoCast=false;
                 }
+                if (!st.motionOwnsActorPose && input.photography &&
+                    st.roarPerformance.DropRemovedActors(st.il2cpp,st.performanceCast)) actorSeek=true;
                 const auto cast = st.motionOwnsActorPose ? decltype(st.performanceCast){} : st.performanceCast;
                 if (st.motionOwnsActorPose) {
                     st.roarPerformance.TickActors(st.il2cpp, input, cast, actorTime,

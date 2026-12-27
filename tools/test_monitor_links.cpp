@@ -94,8 +94,10 @@ int main(){
     assert(cam[0].pos[0]==-5.f);
     links.Bind(il,[&](size_t){return &b;});
     assert(root.bound==&b);
+    cam[2].pos[0]=101.f;
     links.Clear(il);
     assert(!il.pins && !root.bound && !root.active && cam[0].pos[0]==0);
+    assert(cam[2].pos[0]==101.f);
     links.Resolve(il,7);
     root.active=true;root.bound=&b;
     Node look,primary;
@@ -107,5 +109,14 @@ int main(){
     assert(root.bound==&a && il.pins==2);
     links.Clear(il);
     assert(root.active && root.bound==&b && !il.pins);
+    links.Resolve(il,7);
+    links.Discover(il,&primary,&look,{});
+    links.DelegateTo(il,[&](void* actor){return actor==&root;});
+    links.Bind(il,[&](size_t){return &a;});
+    assert(root.bound==&b);
+    root.bound=&a;
+    links.Bind(il,[&](size_t){return &a;});
+    links.Clear(il);
+    assert(root.active && root.bound==&a && !il.pins);
     puts("PASS: 4 sources / seek / paused / mixed weight / recast / release / LookAt / direct deduplication");
 }

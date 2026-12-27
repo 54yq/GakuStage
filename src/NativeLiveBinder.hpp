@@ -10,6 +10,7 @@ namespace GakuStage {
 // No Unity calls from the UI thread. Scene retirement waits for GetResult.
 class NativeLiveBinder {
     friend struct NativeLiveBinderTest;
+    friend class StageVirtualCast;
     friend struct ExamPhotoTrial;
     using IL = UnityIl2CppBridge;
     struct Api {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhotographyLighting.hpp"
+#include <cstdint>
 #include <span>
 
 namespace GakuStage {
@@ -45,8 +46,9 @@ class StageCameraSpotlights {
     };
     std::array<void*,3> headTargets{};
     std::vector<DirectFixture> directFixtures;
+    uint64_t directNativeSkips{}, directManualWrites{};
     void *setPosition{}, *isActive{};
-    void ApplyDirect(UnityIl2CppBridge& il, const std::array<void*,3>& heads) {
+    void ApplyDirect(UnityIl2CppBridge& il, const std::array<void*,3>& heads, unsigned nativeHeadMask = 0) {
         const Vec invalid{NAN,NAN,NAN};
         std::array<Vec,3> pivots{};
         std::array<bool,3> sampled{};
@@ -56,6 +58,7 @@ class StageCameraSpotlights {
             if (!transform) { lamp.leased=false; continue; }
             auto actual = il.ReadValue<Vec>(getPosition,transform,invalid);
             const bool ours = lamp.leased && lamp.written == actual;
+            bool native = false;
             const auto update = [&]() {
                 if (!heads[0] && !heads[1] && !heads[2]) return false;
                 bool active=false, camera=false;
@@ -70,6 +73,13 @@ class StageCameraSpotlights {
                 if (!anchor) return false;
                 for (size_t i=0;i<heads.size();++i) {
                     if (!heads[i] || !headTargets[i] || il.gcTarget(headTargets[i]) != anchor) continue;
+                    if (distance > 0.f && (nativeHeadMask & (1u << i))) {
+                        // Hand off in place. Restoring the old parked position here
+                        // would overwrite a native pose that matches our last write.
+                        native = true;
+                        ++directNativeSkips;
+                        return false;
+                    }
                     if (!sampled[i]) {
                         pivots[i] = il.ReadValue<Vec>(getPosition,heads[i],invalid);
                         sampled[i] = true;
@@ -92,6 +102,7 @@ class StageCameraSpotlights {
                     if (delta <= .0001f) return ours;
                     void* args[]{desired.data()};
                     if (!il.InvokeSetter(setPosition,transform,args)) return false;
+                    ++directManualWrites;
                     if (!ours) lamp.original=actual;
                     lamp.written=il.ReadValue<Vec>(getPosition,transform,invalid);
                     return true;
@@ -99,7 +110,7 @@ class StageCameraSpotlights {
                 return false;
             };
             lamp.leased=update();
-            if (ours && !lamp.leased) {
+            if (ours && !lamp.leased && !native) {
                 void* args[]{lamp.original.data()};
                 il.InvokeSetter(setPosition,transform,args);
             }
@@ -216,6 +227,9 @@ public:
         return std::find(timelines.begin(), timelines.end(), timeline) != timelines.end();
     }
     bool Bound() const { return !fixtures.empty() || !directFixtures.empty(); }
+    // Per-scene counts of individual lamp decisions across both camera callbacks.
+    uint64_t DirectNativeSkips() const { return directNativeSkips; }
+    uint64_t DirectManualWrites() const { return directManualWrites; }
 
     void Bind(UnityIl2CppBridge& il, int scene, std::string_view timeline) {
         cameraCues = Supports(timeline);
@@ -355,8 +369,9 @@ public:
         });
     }
 
-    void Apply(UnityIl2CppBridge& il, void* camera, const std::array<void*,3>& heads = {}, double time = -1.) {
-        ApplyDirect(il,heads);
+    void Apply(UnityIl2CppBridge& il, void* camera, const std::array<void*,3>& heads = {}, double time = -1.,
+               unsigned nativeHeadMask = 0) {
+        ApplyDirect(il,heads,nativeHeadMask);
         for (auto& link:controllers) link.sampled=false;
         auto* head=heads[0];
         auto* cameraTransform = camera && head && getTransform ? il.Invoke(getTransform, camera) : nullptr;
@@ -476,6 +491,7 @@ public:
         sourceCount=getSource=nullptr;
         for(auto& lamp:directFixtures) il.gcFree(lamp.component);
         directFixtures.clear();
+        directNativeSkips = directManualWrites = 0;
         for(auto& h:headTargets) { if(h) il.gcFree(h); h=nullptr; }
         virtualHead = nullptr;
     }

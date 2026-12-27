@@ -13,12 +13,13 @@ class StageMonitorLinks {
     struct Link {
         void *root{}, *previous{};
         size_t slot{};
-        bool activated{}, assigned{};
+        bool activated{}, assigned{}, delegated{};
     };
     struct Follow {
         void *transform{}, *headConstraint{}, *cameraConstraint{};
         size_t slot{};
         Vec original{};
+        Vec written{};
         bool moved{};
     };
     std::vector<Link> links;
@@ -152,6 +153,12 @@ public:
         }
         if (direct<0 && linked) ++indirect;
     }
+    // Monitor and effect discovery can point to the same native Live slot.
+    // Keep the camera links, but leave binding and release to its single owner.
+    template<class Managed>
+    void DelegateTo(IL& il,Managed managed) {
+        for (auto& link:links) link.delegated=managed(il.gcTarget(link.root));
+    }
     template<class Lookup>
     void Bind(IL& il, Lookup actor) {
         for (auto& link:links) {
@@ -159,6 +166,10 @@ public:
             auto* go=root?il.Invoke(il.mComponentGetGo,root):nullptr;
             if (!go) continue;
             auto* next=actor(link.slot);
+            if (link.delegated) {
+                link.assigned=next && il.Invoke(getActor,root)==next;
+                continue;
+            }
             if (next && !il.ReadBool(getActive,go)) {
                 bool on=true;void* args[]{&on};
                 if (!il.InvokeSetter(setActive,go,args)) continue;
@@ -180,6 +191,9 @@ public:
     void Sync(IL& il, Lookup headPosition) {
         synced=0;
         for (auto& f:follows) {
+            if (std::any_of(links.begin(),links.end(),[&](const Link& l){
+                return l.slot==f.slot && l.delegated && !l.assigned;
+            })) continue;
             auto* camera=il.gcTarget(f.cameraConstraint);
             auto* head=il.gcTarget(f.headConstraint);
             auto* tr=il.gcTarget(f.transform);
@@ -190,8 +204,20 @@ public:
             if (local[0]!=0.f || local[2]!=0.f) continue;
             for (size_t i=0;i<3;++i) position[i]+=local[i]+offset[i];
             if (!Finite(position) || !Finite(f.original)) continue;
+            const auto current=il.ReadValue<Vec>(getPosition,tr,{NAN,NAN,NAN});
+            if (!Finite(current)) continue;
+            if (f.moved && current!=f.written) f.moved=false;
+            if (std::hypot(current[0]-position[0],current[1]-position[1],current[2]-position[2])<=.0001f) {
+                ++synced;
+                continue;
+            }
             void* args[]{position.data()};
-            if (il.InvokeSetter(setPosition,tr,args)) { f.moved=true; ++synced; }
+            if (il.InvokeSetter(setPosition,tr,args)) {
+                if (!f.moved) f.original=current;
+                f.written=il.ReadValue<Vec>(getPosition,tr,{NAN,NAN,NAN});
+                f.moved=Finite(f.written);
+                ++synced;
+            }
         }
     }
     static bool Finite(const Vec& v) {return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);}
@@ -206,7 +232,9 @@ public:
         for (auto& l:links) {Free(il,l.root);Free(il,l.previous);}
         for (auto& f:follows) {
             auto* tr=il.gcTarget(f.transform);
-            if (tr && f.moved) {void* args[]{f.original.data()};il.InvokeSetter(setPosition,tr,args);}
+            if (tr && f.moved && il.ReadValue<Vec>(getPosition,tr,{NAN,NAN,NAN})==f.written) {
+                void* args[]{f.original.data()};il.InvokeSetter(setPosition,tr,args);
+            }
             Free(il,f.transform);Free(il,f.headConstraint);Free(il,f.cameraConstraint);
         }
         *this={};

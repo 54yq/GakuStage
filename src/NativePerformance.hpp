@@ -23,6 +23,7 @@
 #include "RoarTimeline.hpp"
 #include "LiveWarmup.hpp"
 #include "NativeLiveBinder.hpp"
+#include "StageVirtualCast.hpp"
 #include "StagePhotographySettling.hpp"
 #include "StageSwingTime.hpp"
 #include "UnityStageRuntime.hpp"
@@ -751,6 +752,11 @@ class NativePerformance {
     bool useVirtualActorEffect{true}, virtualActorEffectDirty{};
     StageVirtualActorEffect virtualActorEffect;
     StageMonitorLinks monitorLinks;
+    StageVirtualCast virtualCast;
+    unsigned nativeHeadMask{};
+    unsigned alignedHeadMask{};
+    uint64_t headCorrections{};
+    bool refreshVirtualCast{};
     StageWaterEffects waterEffects;
     void* monitorFovField{};
     bool monitorUsesPhysicalLens{};
@@ -2830,9 +2836,42 @@ class NativePerformance {
         return true;
     }
 
+    StageVirtualCast::Cast VirtualActorFor(UnityIl2CppBridge& il,int id) const {
+        if (id) for (const auto& a:actors) if (a.id==id && a.controller && a.player)
+            return {il.gcTarget(a.controller),il.gcTarget(a.player),a.head?il.gcTarget(a.head):nullptr};
+        return {};
+    }
+    void SyncVirtualActors(UnityIl2CppBridge& il,const std::array<int,nativeActorSlots>& selected) {
+        if (!virtualCast.Enabled()) return;
+        StageVirtualCast::Roster roster{};
+        for (size_t i=0;i<selected.size();++i) {
+            roster[i]=VirtualActorFor(il,selected[i]);
+            if (selected[i] && selected[i]==bound[i] && virtualCast.Matches(il,i,roster[i])) continue;
+            nativeHeadMask&=~(1u<<i);
+            alignedHeadMask&=~(1u<<i);
+            if (actorSweat[i].target) RestoreSweat(il,actorSweat[i]);
+            for (auto& anchor:actorLightAnchors) if (anchor.slot==i && anchor.headConstraint.Bound())
+                anchor.headConstraint.Sync(il,nullptr,0.f);
+        }
+        virtualCast.Sync(il,roster);
+        refreshVirtualCast=false;
+    }
     bool ConfigureActors(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected) {
         auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
-        if (!director || !ActorReady() || !setBinding || !clearBinding) return false;
+        if (!director || !ActorReady() || !setBinding || !clearBinding) {
+            SyncVirtualActors(il,{});
+            return false;
+        }
+        if (virtualCast.Enabled() && bindingValid && selected==bound) {
+            for (size_t i=0;i<selected.size();++i) if (selected[i]) {
+                const auto actor=VirtualActorFor(il,selected[i]);
+                if (!ActorObjectAlive(il,actor.controller) || (refreshVirtualCast && !virtualCast.Matches(il,i,actor))) {
+                    bindingValid=false;
+                    break;
+                }
+            }
+            if (bindingValid && (refreshVirtualCast || virtualCast.PendingRelease())) SyncVirtualActors(il,selected);
+        }
         // A pure vocal weight change does not require stopping the actor director or resetting physics.
         if (engineLive && bindingValid && selected == bound && selected[0] && HasActor(selected[0]) &&
             forceAuthoredMotion == boundAuthoredMotion && selectedFaces == boundFaces && boundFaces[0] == L"auto" &&
@@ -2936,6 +2975,7 @@ class NativePerformance {
                      actorPhysicsHandoffs[slot] == PhysicsHandoff::Idle)
                 actorPhysicsHandoffs[slot] = PhysicsHandoff::Pending;
         }
+        SyncVirtualActors(il,bindingValid ? selected : std::array<int,nativeActorSlots>{});
         bound = selected;
         if (!monitorLinks.Empty() || !monitorSources.empty()) {
             monitorLinks.Bind(il,[&](size_t slot)->void* {
@@ -4267,7 +4307,8 @@ public:
     }
     size_t ActorLightAnchorsFollowing() const {
         return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
-                             [](const auto& anchor) { return anchor.moved; });
+                             [&](const auto& a) { return a.moved || (std::isfinite(a.headPositionOffsetY) &&
+                                  (alignedHeadMask & (1u<<a.slot))); });
     }
     size_t HeadLightSourcesBound() const {
         return std::count_if(actorLightAnchors.begin(), actorLightAnchors.end(),
@@ -4277,13 +4318,14 @@ public:
     size_t ActorLightLookAtFollowing() const { return actorLightLookAt.Following(); }
     unsigned ActorLightLookAtFailures() const { return actorLightLookAt.Failures(); }
     bool SyncActorLightAnchors(UnityIl2CppBridge& il, bool enabled) {
+        alignedHeadMask=0;
         if (actorLightLookAt.Ready()) {
             std::array<void*, nativeActorSlots> heads{};
             if (enabled && bindingValid) {
                 for (const auto& actor : actors) {
                     if (!actor.head) continue;
                     for (size_t slot = 0; slot < bound.size(); ++slot)
-                        if (actor.id == bound[slot]) heads[slot] = il.gcTarget(actor.head);
+                        if (actor.id == bound[slot] && !virtualCast.Foreign(slot)) heads[slot] = il.gcTarget(actor.head);
                 }
             }
             actorLightLookAt.Update(il, heads);
@@ -4292,6 +4334,7 @@ public:
         for (auto& anchor : actorLightAnchors) {
             auto* target = anchor.target ? il.gcTarget(anchor.target) : nullptr;
             if (!target) continue;
+            if (virtualCast.Foreign(anchor.slot)) {anchor.moved=false;continue;}
             const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& candidate) {
                 return enabled && bindingValid && candidate.id == bound[anchor.slot];
             });
@@ -4331,17 +4374,25 @@ public:
                 // The native head attachment follows translation without inheriting bone rotation.
                 position[1] += anchor.headPositionOffsetY;
                 if (!std::all_of(position.begin(), position.end(), [](float x) { return std::isfinite(x); })) continue;
-                // Keep the synchronous seek path for the first frame. On later
-                // frames a settled native constraint needs no transform write.
-                anchor.headConstraint.Sync(il,source,anchor.headPositionOffsetY);
+                const bool native=virtualCast.Ready(il,anchor.slot) &&
+                    anchor.headConstraint.Native(il,source,anchor.headPositionOffsetY);
+                if (virtualCast.Foreign(anchor.slot)) {anchor.moved=false;continue;}
+                if (!native || anchor.headConstraint.Bound())
+                    anchor.headConstraint.Sync(il,source,anchor.headPositionOffsetY);
                 const auto actual = il.ReadValue<Vec>(getPosition, target, {NAN,NAN,NAN});
                 const float distance = std::hypot(actual[0] - position[0], actual[1] - position[1], actual[2] - position[2]);
                 if (distance <= 0.0001f) {
-                    anchor.moved = true;
+                    if (native) anchor.moved=false;
+                    alignedHeadMask|=1u<<anchor.slot;
                     continue;
                 }
+                // A seek, cut or new performer can precede Unity's constraint pass.
                 void* args[]{position.data()};
-                if (il.InvokeSetter(actorLightSetPosition, target, args)) changed = anchor.moved = true;
+                if (il.InvokeSetter(actorLightSetPosition, target, args)) {
+                    ++headCorrections;
+                    changed=true;
+                    anchor.moved=!native;
+                }
                 continue;
             }
             auto rotation = il.ReadValue<Quat>(getRotation, projectHips ? root : source, {NAN,NAN,NAN,NAN});
@@ -4736,10 +4787,37 @@ public:
             for (const auto& actor : actors) {
                 if (!actor.head || !actor.id) continue;
                 for (size_t i=0;i<heads.size() && i<bound.size();++i)
-                    if (bound[i]==actor.id) heads[i]=il.gcTarget(actor.head);
+                    if (bound[i]==actor.id && !virtualCast.Foreign(i)) heads[i]=il.gcTarget(actor.head);
             }
-        cameraSpotlights.Apply(il,camera,heads,cameraSpotlightTime);
+        nativeHeadMask=0;
+        for (auto& a:actorLightAnchors) {
+            const size_t i=a.slot;
+            if (!heads[i] || !std::isfinite(a.headPositionOffsetY) || !a.target ||
+                !(alignedHeadMask&(1u<<i)) || !virtualCast.Ready(il,i) ||
+                !a.headConstraint.Native(il,heads[i],a.headPositionOffsetY)) continue;
+            // Recheck after the animation pass. A controller alone proves no pose.
+            auto* target=il.gcTarget(a.target);
+            if (!target) continue;
+            const auto actual=il.ReadValue<Vec>(getPosition,target,{NAN,NAN,NAN});
+            const auto p=il.ReadValue<Vec>(getPosition,heads[i],{NAN,NAN,NAN});
+            if (std::hypot(actual[0]-p[0],actual[1]-p[1]-a.headPositionOffsetY,actual[2]-p[2])<=.0001f)
+                nativeHeadMask|=1u<<i;
+        }
+        cameraSpotlights.Apply(il,camera,heads,cameraSpotlightTime,nativeHeadMask);
     }
+    bool VirtualReleasePending() const {return virtualCast.PendingRelease();}
+    bool DropRemovedActors(UnityIl2CppBridge& il,std::array<int,nativeActorSlots>& selected) {
+        if (!bindingValid || !virtualCast.Enabled()) return false;
+        if (!virtualCast.DropRemoved(il,bound,selected,[&](int id){return VirtualActorFor(il,id).controller;}))
+            return false;
+        probeTicks=0;
+        return true;
+    }
+    std::string VirtualCastStatus() const {return virtualCast.Status();}
+    unsigned NativeHeadMask() const {return nativeHeadMask;}
+    uint64_t HeadCorrections() const {return headCorrections;}
+    uint64_t DirectNativeSkips() const {return cameraSpotlights.DirectNativeSkips();}
+    uint64_t DirectManualWrites() const {return cameraSpotlights.DirectManualWrites();}
     bool StartLightingProbe(UnityIl2CppBridge& il, const GakuHostApi& host, int frames, bool nativeCamera,
                             bool watchSpotlights, int lightingScene, std::string_view fixtureMode, int fixture,
                             const std::vector<int>& otherIds) {
@@ -5031,6 +5109,7 @@ public:
             // The photo graph computes constraints before Stage's manual actor sample.
             // Refresh only supported attachment chains before updating the monitor state.
             monitorLinks.Sync(il,[&](size_t slot)->Vec {
+                if (virtualCast.Foreign(slot)) return {NAN,NAN,NAN};
                 if (bindingValid && bound[slot]) for (const auto& a:actors)
                     if (a.id==bound[slot] && a.head) return FocusPosition(il,a.head);
                 return {NAN,NAN,NAN};
@@ -5801,6 +5880,11 @@ public:
             Release(il, anchor.target);
         }
         actorLightAnchors.clear();
+        for (auto& slot:actorSweat) if (slot.target) RestoreSweat(il,slot);
+        virtualCast.Reset(il);
+        nativeHeadMask=alignedHeadMask=0;
+        headCorrections=0;
+        refreshVirtualCast=false;
         faceProbe = {};
         faceProbeFrame = nullptr;
         swingProbe.Stop(il, "stage_reset");
@@ -6112,6 +6196,10 @@ public:
                 BindCameraSource(il,source,scene,reflect,monitorSources);
                 monitorLinks.Discover(il,image,source,reflect);
             }, true);
+        }
+        if (engineLive && profile.BoolPath("nativeVocalSources",false)) {
+            virtualCast.Resolve(il,*liveBinder,scene);
+            monitorLinks.DelegateTo(il,[&](void* root){return virtualCast.Manages(il,root);});
         }
         const auto overlay = profile.StringPath("nativeOverlayCanvas", "");
         if (!overlay.empty()) {
@@ -6567,6 +6655,7 @@ public:
         }
         if (probeTicks && --probeTicks) return;
         probeTicks = 30;
+        refreshVirtualCast=true;
         ClearActors(il);
         auto* klass = il.FindClass("Campus.Common", "CampusActorAnimation");
         auto* playerClass = il.FindClass("VL.Animation", "MotionDefinePlayer");
@@ -6784,6 +6873,7 @@ public:
         liveWind.Clear(il);
         swingProbe.Stop(il, "stage_pose_inactive");
         ConfigureActors(il, {});
+        if (virtualCast.PendingRelease()) SyncVirtualActors(il,{});
         for (auto& lease : placementLeases) ReleasePlacement(il, lease);
     }
 

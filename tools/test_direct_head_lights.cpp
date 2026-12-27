@@ -93,7 +93,7 @@ struct DirectHeadLightTest {
     struct Source { void* transform{}; float weight{1}; };
     struct Constraint {
         Source source;
-        int count{1}, writes{};
+        int count{1}, writes{}, axes{7};
         bool active{true}, enabled{true}, readable{true};
         float weight{1};
         Vec offset{0,.2f,0};
@@ -106,6 +106,7 @@ struct DirectHeadLightTest {
         if (key == "active") return &pc.active;
         if (key == "enabled") return &pc.enabled;
         if (key == "weight") return &pc.weight;
+        if (key == "axes") return &pc.axes;
         if (key == "offset") return &pc.offset;
         assert(args && args[0] && *static_cast<int*>(args[0]) == 0 && pc.count > 0);
         if (key == "get") return pc.readable ? &pc.source : nullptr;
@@ -131,11 +132,14 @@ struct DirectHeadLightTest {
             c.active = Id("active");
             c.enabled = Id("enabled");
             c.weight = Id("weight");
+            c.axes = Id("axes");
             c.offset = Id("offset");
         };
         bind();
+        assert(!c.Native(il, &first, .2f) && !c.Native(il, nullptr, .2f));
         assert(c.Sync(il, &first, .2f));
         assert(pc.source.transform == &first && pc.source.weight == 1 && pc.writes == 1);
+        assert(!c.Native(il, &first, .2f));
         assert(c.Sync(il, &first, .2f) && pc.writes == 1);
         assert(c.Sync(il, &second, .2f));
         assert(pc.source.transform == &second && pc.source.weight == 1);
@@ -150,6 +154,7 @@ struct DirectHeadLightTest {
         assert(c.Sync(il, &first, .2f));
         pc.source.transform = &external;
         const int writes = pc.writes;
+        assert(!c.Native(il, &first, .2f) && c.Native(il, &external, .2f));
         assert(!c.Sync(il, &second, .2f));
         c.Reset(il);
         assert(pc.source.transform == &external && pc.writes == writes && !c.replacement);
@@ -164,15 +169,80 @@ struct DirectHeadLightTest {
             assert(pc.writes == 0 && pc.source.transform == original && !c.replacement);
         };
         reject([&](Constraint& p) { p.source.transform = &external; });
-        reject([](Constraint& p) { p.count = 0; });
-        reject([](Constraint& p) { p.count = 2; });
-        reject([](Constraint& p) { p.active = false; });
-        reject([](Constraint& p) { p.enabled = false; });
-        reject([](Constraint& p) { p.weight = .5f; });
-        reject([](Constraint& p) { p.source.weight = .5f; });
-        reject([](Constraint& p) { p.offset[0] = .1f; });
-        reject([](Constraint& p) { p.offset[1] = 0; });
-        reject([](Constraint& p) { p.readable = false; });
+        auto rejectBoth = [&](auto invalidate) {
+            reject(invalidate);
+            bind();
+            pc.source.transform = &first;
+            assert(!c.Native(il, &first, .2f));
+            c.Reset(il);
+            assert(!pc.writes && pc.source.transform == &first);
+        };
+        rejectBoth([](Constraint& p) { p.count = 0; });
+        rejectBoth([](Constraint& p) { p.count = 2; });
+        rejectBoth([](Constraint& p) { p.active = false; });
+        rejectBoth([](Constraint& p) { p.enabled = false; });
+        rejectBoth([](Constraint& p) { p.weight = .5f; });
+        rejectBoth([](Constraint& p) { p.source.weight = .5f; });
+        rejectBoth([](Constraint& p) { p.axes = 5; });
+        rejectBoth([](Constraint& p) { p.offset[0] = .1f; });
+        rejectBoth([](Constraint& p) { p.offset[1] = 0; });
+        rejectBoth([](Constraint& p) { p.offset[2] = NAN; });
+        rejectBoth([](Constraint& p) { p.readable = false; });
+
+        pc = Constraint{};
+        pc.source.transform = &first;
+        bind();
+        assert(c.Native(il, &first, .2f) && !c.Bound());
+        assert(!c.Native(il, &second, .2f) && !c.Native(il, &first, NAN));
+        assert(!c.Sync(il, &first, .2f) && !c.Bound());
+        c.set = nullptr;
+        assert(c.Native(il, &first, .2f));
+        c.Reset(il);
+        assert(pc.source.transform == &first && pc.writes == 0);
+    }
+
+    static void NativeHandoff() {
+        DirectHeadLightTest t(3);
+        auto& a = t.lamps[0];
+        auto& b = t.lamps[1];
+        auto& point = t.lamps[2];
+        b.anchor = &t.virtualHeads[1];
+        point.anchor = &t.virtualHeads[2];
+        point.distance = 0;
+        t.actors[2].position = {2,3,4};
+        const Vec parked{7,8,9}, native{4,5,6};
+        a.pose.position = parked;
+        b.pose.position = native;
+        auto apply = [&](unsigned mask) { t.lights.Apply(t.il, nullptr, t.heads, 0., mask); };
+        apply(6u);
+        Check(a.pose.position, {0,0,-10});
+        Check(b.pose.position, native);
+        Check(point.pose.position, t.actors[2].position);
+        assert(a.pose.writes == 1 && b.pose.writes == 0 && point.pose.writes == 1);
+        assert(t.lights.DirectNativeSkips() == 1 && t.lights.DirectManualWrites() == 2);
+
+        // The first camera pass corrected A. Native ownership arrives before
+        // the second, while the position still equals Stage's last write.
+        apply(7u);
+        assert(!t.lights.directFixtures[0].leased && a.pose.writes == 1);
+        Check(a.pose.position, {0,0,-10});
+        a.pose.position = native;
+        b.camera = true;
+        apply(7u);
+        Check(a.pose.position, native);
+        assert(t.lights.DirectNativeSkips() == 4 && t.lights.DirectManualWrites() == 2);
+
+        // After a lost native binding, take a fresh baseline. No old parked
+        // transform may be restored when the slot is cleared.
+        apply(0u);
+        Check(a.pose.position, {0,0,-10});
+        t.heads[0] = nullptr;
+        apply(7u);
+        Check(a.pose.position, native);
+        assert(a.pose.writes == 3 && b.pose.writes == 0);
+        assert(t.lights.DirectNativeSkips() == 4 && t.lights.DirectManualWrites() == 3);
+        t.lights.Reset(t.il);
+        assert(t.lights.DirectNativeSkips() == 0 && t.lights.DirectManualWrites() == 0);
     }
 
     static void RecordedTrio() {
@@ -204,6 +274,7 @@ struct DirectHeadLightTest {
             }
         }
         for (const auto& lamp : t.lamps) assert(lamp.pose.writes == 293);
+        assert(t.lights.DirectManualWrites() == 3u*293u && !t.lights.DirectNativeSkips());
         t.lights.Reset(t.il);
         for (int i = 0; i < 3; ++i) Check(t.lamps[i].pose.position, parked[i]);
     }
@@ -290,6 +361,7 @@ struct DirectHeadLightTest {
 int main() {
     using Test = GakuStage::DirectHeadLightTest;
     Test::HeadConstraint();
+    Test::NativeHandoff();
     Test::RecordedTrio();
     Test::RetargetAndRelease();
     Test::InvalidInputs();
