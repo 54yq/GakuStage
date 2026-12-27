@@ -1188,7 +1188,7 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if (thumb) {
       thumb.classList.toggle('externalThumb',!!(external||next.externalProfile))
       if (native && catalogItem?.id) {
-        const item = {id:catalogItem.id,art:stageArt[catalogItem.id]?.art}
+        const item = {id:catalogItem.id,art:catalogItem.art ?? stageArt[catalogItem.id]?.art}
         const singer = catalogItem.ending?.actor || vocalCoverCharacter(next.performanceVersion,next.performanceSinger)
         const cover = liveArt(item,singer,'jacket')
         const url = cover.url || './covers/'+item.id+'_jacket.webp'

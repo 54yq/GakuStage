@@ -8,6 +8,7 @@
 
 namespace GakuStage {
 class StagePhoto {
+    friend class StageCoverUpdates;
     friend struct PhotoTest;
     friend class MotionCapture;
     const wchar_t* filePrefix=L"Stage";

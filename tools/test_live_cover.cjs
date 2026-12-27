@@ -10,6 +10,8 @@ page.setDefaultTimeout(2600)
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
 await page.route('**/*',r=>{
  const url=new URL(r.request().url()), f=decodeURIComponent(url.pathname)
+ if(f==='/covers/octo-'+ 'a'.repeat(32)+'.png')
+   return r.fulfill({path:installed+'/covers/img_general_live_music-all-hski-001_a.png'})
  const p=[root,installed].map(x=>x+f).find(x=>fs.existsSync(x)&&fs.statSync(x).isFile())
  return p?r.fulfill({path:p}):r.abort()
 })
@@ -69,6 +71,22 @@ await thumb.locator('button').click()
 assert(!(await thumb.getAttribute('style')).includes('hski_jacket'))
 await thumb.locator('button').click()
 assert((await thumb.getAttribute('style')).includes('hski_jacket'))
+await page.evaluate(()=>window.setState({coverUpdates:{'env_3d_live_all001-00-noon_hski_jacket':'a'.repeat(32)}}))
+await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('octo-'))
+await page.evaluate(()=>window.setState({coverUpdates:{}}))
+await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('hski_jacket'))
+for(const code of ['amao','ssmk']){
+ const index=data.stages.findIndex(x=>x.musicId==='music-all-016-inst')
+ const entry=data.endings.flatMap(x=>x.endingChoices).find(x=>x.artId===data.stages[index].id&&x.actor===code)
+ assert.equal(entry.thumbnailAssetId,'img_general_live_music-all-'+code+'-016_a')
+ const sizes=await page.evaluate(async ([id,actor,end])=>Promise.all(
+   [id+'_'+actor+'_jacket.webp',id+'_'+actor+'_live.webp',end+'.png'].map(async name=>{
+     const img=new Image(); img.src='./covers/'+name; await img.decode()
+     return [img.naturalWidth,img.naturalHeight]
+   })),[data.stages[index].id,code,entry.thumbnailAssetId])
+ assert.deepEqual(sizes,[[1024,1024],[1024,512],[256,128]])
+}
+console.log('PASS live Octo override, rollback and Rev116 six images')
 await page.evaluate(()=>window.setState({mountStatus:0,sourceKind:0,activeStageId:''}))
 await page.waitForFunction(()=>!document.querySelector('#console-thumb button'))
 assert.deepEqual(errors,[])

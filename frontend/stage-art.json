@@ -516,6 +516,7 @@
   },
   "env_3d_live_all016-00-noon": {
     "art": [
+      "amao_jacket",
       "amao_live",
       "atbm_jacket",
       "atbm_live",
@@ -540,6 +541,7 @@
       "live",
       "shro_jacket",
       "shro_live",
+      "ssmk_jacket",
       "ssmk_live",
       "ttmr_jacket",
       "ttmr_live"

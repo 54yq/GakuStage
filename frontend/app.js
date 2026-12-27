@@ -356,6 +356,7 @@ function renderResourceVersion(version) {
 }
 
 function applyMountStatus(snapshot) {
+ syncCovers(snapshot.coverUpdates, stages, queueStageRender)
  if(snapshot.sourceKind===2||snapshot.externalProfile){
   const id=snapshot.externalProfile?.split('/')[0]||(snapshot.meni?'meni-shuki-rush':snapshot.activeStageId?.split('/')[0])
   snapshot={...snapshot,externalPackageName:packageLabels.get(id)}
@@ -589,7 +590,7 @@ async function downloadStage(item) {
 }
 
 import { I } from './icons.js'
-import { liveArt, toggleLiveArt, resetLiveArt } from './live-art.js'
+import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverUrl } from './live-art.js'
 import media from './stage-art.json'
 import { stageCharacters } from './stage-console.js'
 
@@ -624,7 +625,7 @@ const art=(i,kind='live')=>{
  const key=x.autoEnding?'':x.ending.actor
  if(x.ending&&kind==='live')return endingCover(x.ending)
  if(!x.art?.includes(kind))return ''
- return './covers/'+x.id+'_'+(key&&x.art.includes(key+'_'+kind)?key+'_':'')+kind+'.webp'
+ return coverUrl(x.id+'_'+(key&&x.art.includes(key+'_'+kind)?key+'_':'')+kind)
 }
 const picture=(i,k='live')=>art(i,k)?`<img alt="${esc(endingTitle(stages[i]))}" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" src="${art(i,k)}">`:`<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
 document.addEventListener('stage-cover-change',()=>{

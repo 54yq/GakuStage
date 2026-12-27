@@ -42,6 +42,7 @@
 #include "ExamPhotoTrial.hpp"
 #endif
 #include "StagePhoto.hpp"
+#include "StageCoverUpdates.hpp"
 #include "StageMovie.hpp"
 #include "MotionCapture.hpp"
 #include "PhotographyLighting.hpp"
@@ -146,6 +147,7 @@ struct StageRuntimeState {
     std::string activeAssetKey;
     UnityIl2CppBridge il2cpp;
     StageResourceVersion resourceVersion;
+    StageCoverUpdates coverUpdates;
     void* exitSweep{};
     LiveBundleMountRunner runner;
     LiveBundleMountRunner roarRunner;
@@ -2395,6 +2397,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
             R"(,"frameRate":)" + st.frameRate.Status() +
             R"(,"gameRunId":")" + GameRunId() + "\"" +
             R"(,"resourceVersion":)" + st.resourceVersion.Json() +
+            R"(,"coverUpdates":)" + st.coverUpdates.Json() +
             R"(,"swingRuntime":)" + st.roarPerformance.SwingStatus() +
             R"(,"antialiasing":)" + st.antialiasing.Status() +
             R"(,"taaSettings":)" + (st.show.output.Visible() ? st.show.output.TaaStatus() : st.roarPerformance.TaaStatus()) +
@@ -3476,6 +3479,9 @@ static void StageTick(void*, float deltaTime) {
         if (st.examAudio.Poll(st.il2cpp,audioLog)) st.ResetMusicClock();
     }
     if (!st.exportingOffline) st.resourceVersion.Tick(st.il2cpp, now);
+    if (!st.exportingOffline && !st.roarPlaying && !st.hifActor.playing && !st.meniPlaying &&
+        !st.cacheRepair.Preparing() && !st.initialAudioDownload)
+        st.coverUpdates.Tick(st.il2cpp,st.resourceVersion,st.uiDir,now,st.hasLogService?&st.logService:nullptr);
     st.cacheRepair.Tick(st.il2cpp);
     if (st.awaitingOriginal && !st.cacheRepair.Preparing()) {
         auto request=std::move(*st.awaitingOriginal);
@@ -4757,6 +4763,7 @@ static void StageShutdown(void*) {
         auto& st=State();
         std::lock_guard lock(st.mutex);
         st.captureShutdown=true;
+        st.coverUpdates.Shutdown();
     }
     State().motionCapture.Close(State().host);
     standaloneActorAO.Close();

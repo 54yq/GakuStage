@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
+import { stageCharacters } from '../frontend/stage-characters.js'
 
 const stage = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2).filter(arg => arg !== '--skip-covers')
@@ -36,6 +37,13 @@ const { readFile, writeFile } = await import('node:fs/promises')
 const catalogFile = path.join(outDir,'native_live_stages.json')
 const catalog = JSON.parse(await readFile(catalogFile))
 catalog.endings = JSON.parse(await readFile(path.join(stage,'data/ending-cards.json')))
+catalog.coverSingers = Object.keys(stageCharacters)
+catalog.defaultCoverSingers = Object.fromEntries(catalog.stages.flatMap(s => {
+  const label = s.coverOptions?.find(option => !option.id)?.label
+  const singer = catalog.coverSingers.find(code => stageCharacters[code] === label)
+  return singer ? [[s.id,singer]] : []
+}))
+catalog.coverSources = JSON.parse(await readFile(path.join(stage,'data/cover-sources.json')))
 const songIds = new Set(catalog.stages.map(s=>s.id))
 for(const {endingChoices} of catalog.endings)for(const choice of endingChoices){
   if(!songIds.has(choice.artId))throw new Error('Missing Live for '+choice.version)
