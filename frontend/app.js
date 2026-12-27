@@ -356,7 +356,7 @@ function renderResourceVersion(version) {
 }
 
 function applyMountStatus(snapshot) {
- syncCovers(snapshot.coverUpdates, stages, queueStageRender)
+ syncCovers(snapshot.coverUpdates, stages, queueStageRender, snapshot.resourceVersion)
  if(snapshot.sourceKind===2||snapshot.externalProfile){
   const id=snapshot.externalProfile?.split('/')[0]||(snapshot.meni?'meni-shuki-rush':snapshot.activeStageId?.split('/')[0])
   snapshot={...snapshot,externalPackageName:packageLabels.get(id)}
@@ -552,7 +552,7 @@ function refreshMountedCard() {
   if (!webview || busy || statusPending) return
   statusPending = true
   const epoch = generation
-  requestStage('stage.status').then(snapshot => {
+  requestStage('stage.status',{coverKeys:visibleCovers()}).then(snapshot => {
     if (epoch === generation && !busy) applyMountStatus(snapshot)
   }).catch(() => {
     if (epoch !== generation || busy) return
@@ -590,7 +590,7 @@ async function downloadStage(item) {
 }
 
 import { I } from './icons.js'
-import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverUrl } from './live-art.js'
+import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverSrc, visibleCovers } from './live-art.js'
 import media from './stage-art.json'
 import { stageCharacters } from './stage-console.js'
 
@@ -621,13 +621,19 @@ function coverSwitch(i){
 const art=(i,kind='live')=>{
  const x=stages[i]
  if(x.examCover && kind==='live')return x.examCover
- if(!x.ending)return liveArt(x,coverSinger(i),kind).url
+ if(!x.ending)return liveArt(x,coverSinger(i),kind).key
  const key=x.autoEnding?'':x.ending.actor
  if(x.ending&&kind==='live')return endingCover(x.ending)
  if(!x.art?.includes(kind))return ''
- return coverUrl(x.id+'_'+(key&&x.art.includes(key+'_'+kind)?key+'_':'')+kind)
+ return x.id+'_'+(key&&x.art.includes(key+'_'+kind)?key+'_':'')+kind
 }
-const picture=(i,k='live')=>art(i,k)?`<img alt="${esc(endingTitle(stages[i]))}" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" src="${art(i,k)}">`:`<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
+function picture(i,k='live'){
+ const key=art(i,k)
+ if(!key)return `<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
+ const url=coverSrc(key)
+ const demand=key.startsWith('data:')?'':'data-cover-key="'+esc(key)+'"'
+ return `<img alt="${esc(endingTitle(stages[i]))}" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" ${demand} ${url?'src="'+esc(url)+'"':'style="opacity:0"'}>`
+}
 document.addEventListener('stage-cover-change',()=>{
  if(lastStatus)applyMountStatus(lastStatus)
  renderStages()
@@ -1528,11 +1534,15 @@ function syncStageArt(i){
  syncCoverButtons(i)
  for(const img of $$('img[data-art="'+i+'"]')){
   if(i!==S.active && img.closest('#hero'))continue
-  const url=art(i,img.dataset.kind)
-  if(url && img.getAttribute('src')!==url){
+  const key=art(i,img.dataset.kind)
+  if(!key.startsWith('data:'))img.dataset.coverKey=key
+  const url=coverSrc(key)
+  if(img.getAttribute('src')!==url){
    const downloadButton=img.closest('.stageArt')?.querySelector('.backgroundDownload')
    if(downloadButton)downloadButton.hidden=true
-   img.src=url
+   img.style.opacity=url?'':'0'
+   if(url)img.src=url
+   else img.removeAttribute('src')
   }
   img.alt=endingTitle(stages[i])
  }

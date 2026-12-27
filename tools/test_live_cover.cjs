@@ -10,11 +10,10 @@ page.setDefaultTimeout(2600)
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
 await page.route('**/*',r=>{
  const url=new URL(r.request().url()), f=decodeURIComponent(url.pathname)
- if(f==='/covers/octo-'+ 'a'.repeat(32)+'.png')
-   return r.fulfill({path:installed+'/covers/img_general_live_music-all-hski-001_a.png'})
  const p=[root,installed].map(x=>x+f).find(x=>fs.existsSync(x)&&fs.statSync(x).isFile())
  return p?r.fulfill({path:p}):r.abort()
 })
+const urlFor=await require('./mock_stage_covers.cjs')(page,data)
 await page.addInitScript(ids=>{
  let cb,state={mountStatus:0,sourceKind:0,timelinePreparation:false,performers:[]}
  window.calls=[]
@@ -40,6 +39,7 @@ await page.addInitScript(ids=>{
  }
  if(method==='stage.performance.set' && params.target==='endingCamera'){window.sel=params.index;state.endingCameraIndex=params.index}
  if(method==='stage.cache.prepare')window.calls.push('wrong-cache')
+ if(method==='stage.status' && params.coverKeys)state.coverUpdates=window.coverReply(params.coverKeys)
  const result=method==='stage.native.available'?{ids}:state
  setTimeout(()=>cb({data:{id,type:'response',ok:true,result}}),0)
  }}
@@ -50,43 +50,35 @@ await page.locator('#cards article .cardJacket').first().waitFor()
 const card=page.locator('#card0')
 const select=card.locator('select[data-key="voice:0"]')
 await select.selectOption('vocal-hski')
-const src=()=>card.locator('.pic img').first().getAttribute('src')
-console.log(await src(),errors)
-assert((await src()).includes('hski_live'))
+const id=data.stages[0].id
+async function waitForCover(key,thumb=false){
+ await page.waitForFunction(([url,thumb])=>thumb ?
+  document.querySelector('#console-thumb').style.backgroundImage.includes(url.slice(1)) :
+  document.querySelector('#card0 .pic img').getAttribute('src')===url,[urlFor(id+'_'+key),thumb])
+}
+await waitForCover('hski_live')
+const first=await page.evaluate(()=>window.coverRequests.flat())
+assert(!first.some(k=>k.includes('all019')||k.includes('ssmk')||k.startsWith('img_general_')))
+assert(first.length>0)
 await card.locator('.pic').hover()
 await card.locator('.artSwitch').click()
-assert(!(await src()).includes('hski_live'))
+await waitForCover('live')
 await select.selectOption('vocal-ttmr')
-assert((await src()).includes('ttmr_live'))
+await waitForCover('ttmr_live')
 await select.selectOption('')
-assert((await src()).endsWith('noon_live.webp'))
+await waitForCover('live')
 await select.selectOption('vocal-ttmr')
 await card.locator('.go').click()
-await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('ttmr_jacket'))
+await waitForCover('ttmr_jacket',true)
 await page.evaluate(()=>window.setState({performanceSinger:'hski',performanceVersion:'',automaticVocal:true}))
-await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('hski_jacket'))
+await waitForCover('hski_jacket',true)
 const thumb=page.locator('#console-thumb')
 await thumb.hover()
 await thumb.locator('button').click()
-assert(!(await thumb.getAttribute('style')).includes('hski_jacket'))
+await waitForCover('jacket',true)
 await thumb.locator('button').click()
-assert((await thumb.getAttribute('style')).includes('hski_jacket'))
-await page.evaluate(()=>window.setState({coverUpdates:{'env_3d_live_all001-00-noon_hski_jacket':'a'.repeat(32)}}))
-await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('octo-'))
-await page.evaluate(()=>window.setState({coverUpdates:{}}))
-await page.waitForFunction(()=>document.querySelector('#console-thumb').style.backgroundImage.includes('hski_jacket'))
-for(const code of ['amao','ssmk']){
- const index=data.stages.findIndex(x=>x.musicId==='music-all-016-inst')
- const entry=data.endings.flatMap(x=>x.endingChoices).find(x=>x.artId===data.stages[index].id&&x.actor===code)
- assert.equal(entry.thumbnailAssetId,'img_general_live_music-all-'+code+'-016_a')
- const sizes=await page.evaluate(async ([id,actor,end])=>Promise.all(
-   [id+'_'+actor+'_jacket.webp',id+'_'+actor+'_live.webp',end+'.png'].map(async name=>{
-     const img=new Image(); img.src='./covers/'+name; await img.decode()
-     return [img.naturalWidth,img.naturalHeight]
-   })),[data.stages[index].id,code,entry.thumbnailAssetId])
- assert.deepEqual(sizes,[[1024,1024],[1024,512],[256,128]])
-}
-console.log('PASS live Octo override, rollback and Rev116 six images')
+await waitForCover('hski_jacket',true)
+console.log('PASS visible-only requests, singer, common and console')
 await page.evaluate(()=>window.setState({mountStatus:0,sourceKind:0,activeStageId:''}))
 await page.waitForFunction(()=>!document.querySelector('#console-thumb button'))
 assert.deepEqual(errors,[])

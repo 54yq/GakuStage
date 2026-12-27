@@ -28,10 +28,6 @@ def panel_files(ui):
             yield ui/name
     if not (ui/'tracks.bin').exists():
         yield from ui.glob('env_3d_live_*.tracks.json')
-    from pathlib import Path
-    for p in (Path(__file__).resolve().parents[1]/'frontend/covers').iterdir():
-        if p.is_file() and (ui/'covers'/p.name).is_file():
-            yield ui/'covers'/p.name
 
 
 def track_copies(ui):

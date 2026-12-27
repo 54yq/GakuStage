@@ -18,7 +18,7 @@ await build({
   plugins: [react()],
   build: { outDir, emptyOutDir: true, target: 'chrome110' },
 })
-const { copyFile, cp, readdir } = await import('node:fs/promises')
+const { copyFile, readdir } = await import('node:fs/promises')
 await copyFile(path.join(stage, 'frontend/version.txt'), path.join(outDir, 'version.txt'))
 await copyFile(
   path.join(stage, 'frontend/native_live_stages.json'),
@@ -29,9 +29,6 @@ await copyFile(
   path.join(outDir, 'lyrics_zh.json'),
 ).catch(error => { if (error.code !== 'ENOENT') throw error })
 await copyFile(path.join(stage, 'include/GakuMotion-LICENSE.txt'), path.join(outDir, 'GakuMotion-LICENSE.txt'))
-if (!process.argv.includes('--skip-covers')) await cp(path.join(stage, 'frontend/covers'), path.join(outDir, 'covers'), { recursive: true }).catch(error => {
-  if (error.code !== 'ENOENT') throw error
-})
 
 const { readFile, writeFile } = await import('node:fs/promises')
 const catalogFile = path.join(outDir,'native_live_stages.json')
@@ -44,6 +41,14 @@ catalog.defaultCoverSingers = Object.fromEntries(catalog.stages.flatMap(s => {
   return singer ? [[s.id,singer]] : []
 }))
 catalog.coverSources = JSON.parse(await readFile(path.join(stage,'data/cover-sources.json')))
+const art = JSON.parse(await readFile(path.join(stage,'frontend/stage-art.json')))
+const required = new Set(Object.entries(art).flatMap(([id,s])=>(s.art||[]).map(k=>id+'_'+k)))
+for (const card of catalog.endings) for (const v of card.endingChoices) required.add(v.thumbnailAssetId)
+for (const key of required) {
+  if (!/^img_general_(music_jacket_|live_music-)[a-z0-9_-]+$/.test(catalog.coverSources[key]||''))
+    throw new Error('Missing Octo cover source: '+key)
+}
+if (required.size !== Object.keys(catalog.coverSources).length) throw new Error('Unused cover mappings')
 const songIds = new Set(catalog.stages.map(s=>s.id))
 for(const {endingChoices} of catalog.endings)for(const choice of endingChoices){
   if(!songIds.has(choice.artId))throw new Error('Missing Live for '+choice.version)

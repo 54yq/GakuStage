@@ -2165,6 +2165,7 @@ static GakuStatus WebPanel_HandleMessage(void*, const char* requestJson,
     else {
         auto& st = State();
         std::lock_guard lock(st.mutex);
+        if(method=="stage.status" && params) st.coverUpdates.Want(params->Find("coverKeys"));
         const auto downloadPercent = std::max(st.runner.DownloadPercent(), st.roarRunner.DownloadPercent());
         using MountStep = LiveBundleMountRunner::Step;
         const auto& cacheRunner = st.roarRunner.step == MountStep::CheckingCache ||
@@ -3479,7 +3480,7 @@ static void StageTick(void*, float deltaTime) {
         if (st.examAudio.Poll(st.il2cpp,audioLog)) st.ResetMusicClock();
     }
     if (!st.exportingOffline) st.resourceVersion.Tick(st.il2cpp, now);
-    if (!st.exportingOffline && !st.roarPlaying && !st.hifActor.playing && !st.meniPlaying &&
+    if (!st.exportingOffline && !st.movie.Busy() && !st.photo.Busy() && !st.motionCapture.Busy() &&
         !st.cacheRepair.Preparing() && !st.initialAudioDownload)
         st.coverUpdates.Tick(st.il2cpp,st.resourceVersion,st.uiDir,now,st.hasLogService?&st.logService:nullptr);
     st.cacheRepair.Tick(st.il2cpp);

@@ -28,6 +28,7 @@ await page.route('**/*',r=>{
  const p=[root,installed].map(x=>x+f).find(x=>fs.existsSync(x)&&fs.statSync(x).isFile())
  return p?r.fulfill({path:p}):r.abort()
 })
+const urlFor=await require('./mock_stage_covers.cjs')(page,data)
 await page.addInitScript(ids=>{
  let cb,state={mountStatus:0,sourceKind:0,timelinePreparation:true,performers:[]}
  window.calls=[]
@@ -56,6 +57,7 @@ await page.addInitScript(ids=>{
  }
  if(method==='stage.performance.set' && params.target==='endingCamera'){window.sel=params.index;state.endingCameraIndex=params.index}
  if(method==='stage.cache.prepare'){window.prepared=params;state.failed=[]}
+ if(method==='stage.status' && params.coverKeys)state.coverUpdates=window.coverReply(params.coverKeys)
  const result=method==='stage.native.available'?{ids}:state
  setTimeout(()=>cb({data:{id,type:'response',ok:true,result}}),0)
  }}
@@ -87,6 +89,7 @@ console.log('PASS duration sort')
 
 async function verifyCover(ext){
  const link=page.getByRole('button',{name:'下载背景图',exact:true})
+ await link.waitFor()
  const src=await page.locator('dialog .stageArt img').getAttribute('src')
  assert(src.endsWith(ext))
  const [file]=await Promise.all([page.waitForEvent('download'),link.click()])
@@ -102,7 +105,7 @@ async function verifyCover(ext){
 }
 const atbm=data.stages.findIndex(s=>s.id==='env_3d_live_atbm001-00-noon')
 await page.locator('#card'+atbm+' .cardDetail').click()
-await verifyCover('.webp')
+await verifyCover('.png')
 if(out)await page.locator('dialog.stageDetails').screenshot({path:path.join(out,'cover-detail.png')})
 await page.keyboard.press('Escape')
 await page.locator('[data-category="结局舞台"]').click()
@@ -141,7 +144,7 @@ const cover=v=>{
  const id=original.get(v.timeline+'|'+v.actor)
  assert(id && id===v.thumbnailAssetId)
  assert.equal(id.split('_').pop()[0],'abcd'[Number(v.version.slice(8,10))-1])
- return './covers/'+id+'.png'
+ return urlFor(id)
 }
 const choose=async v=>{
  const tile=card(v), number=v.version.slice(8,10)
@@ -155,6 +158,8 @@ const choose=async v=>{
  assert.equal(await tile.locator('strong').textContent(),song)
  assert.equal(await tile.locator('strong').getAttribute('title'),full)
  assert.equal(await image.getAttribute('alt'),full)
+ await image.scrollIntoViewIfNeeded()
+ await page.waitForFunction(([key,url])=>document.querySelector('img[data-cover-key="'+key+'"]')?.getAttribute('src')===url,[v.thumbnailAssetId,cover(v)])
  assert.equal(await image.getAttribute('src'),cover(v))
  await image.evaluate(async img=>{img.loading='eager';await img.decode()})
  assert.equal(await tile.locator('.asset').textContent(),v.timeline)
@@ -183,11 +188,11 @@ for(const id of exams){
 }
 await all()
 assert.equal(await page.locator('.fixedMode').count(),data.stages.filter(x=>x.musicTitle).length-17)
-const regularImage=await card(initial).locator('.pic img').getAttribute('src')
-assert(regularImage.endsWith('_live.webp'))
+const regularImage=await card(initial).locator('.pic img').getAttribute('data-cover-key')
+assert(regularImage.endsWith('_live'))
 await choose(initial)
 await mode(initial).selectOption('')
-assert.equal(await card(initial).locator('.pic img').getAttribute('src'),regularImage)
+assert.equal(await card(initial).locator('.pic img').getAttribute('data-cover-key'),regularImage)
 await choose(initial)
 await choose(choices.find(v=>v.version==='ending-001-hski-all-016'))
 await snap('all-live')
@@ -266,7 +271,7 @@ const result=await page.evaluate(()=>window.read())
 assert.equal(result.performanceVersion,alt)
 await page.waitForFunction(()=>!document.querySelector('#performance-vocal-version').disabled && document.querySelector('#performance-vocal-version').value==='ending-003-ttmr-all-001')
 assert.equal(await page.locator('#console-stage-name').textContent(),'初')
-assert((await page.locator('#console-thumb').evaluate(e=>e.style.backgroundImage)).includes('covers/'+initial.artId+'_ttmr_jacket.webp'))
+await page.waitForFunction(url=>document.querySelector('#console-thumb').style.backgroundImage.includes(url.slice(1)),urlFor(initial.artId+'_ttmr_jacket'))
 assert.equal(result.endingCameraIndex,4)
 assert.equal(result.enabledLightingGroups,5)
 assert.equal(result.enabledTracks,6)

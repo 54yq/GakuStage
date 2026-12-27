@@ -1,9 +1,8 @@
 import {examCover} from './exam-cover.js'
-import {coverUrl} from './live-art.js'
 // A song can share a scene with many other songs. Keep the authored version as the mount key.
 export const endingCategory='结局舞台'
 export function endingCover(entry){
- return entry.thumbnailAssetId ? coverUrl(entry.thumbnailAssetId,'png') : ''
+ return entry.thumbnailAssetId || ''
 }
 // Only these base profiles have a dedicated actor or venue track.
 // Never infer the playback mode from a shared ending scene.

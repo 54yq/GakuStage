@@ -5,7 +5,6 @@ from ending_native import ENVIRONMENTS,ROOM,PIPELINE
 import UnityPy
 warnings.simplefilter('ignore')
 UnityPy.config.FALLBACK_UNITY_VERSION='6000.0.77f1'
-from PIL import Image
 base=Path(sys.argv[1])
 ui=Path(sys.argv[2]) if len(sys.argv)>2 else base/'UI'
 assets=base/'Assets'
@@ -21,10 +20,7 @@ for i,c in enumerate(catalog['endings'],1):
   versions.add(v['version'])
   img=expected.pop((n,v['actor']))
   assert img==v['thumbnailAssetId'] and img.split('_')[-1].split('-')[0]=='abcd'[i-1]
-  with Image.open(ui/'covers'/(img+'.png')) as cover:
-   w,h=cover.size
-   assert (w,h)==(256,128) or abs(w/h-16/9)<.02
-   cover.verify()
+  assert catalog['coverSources'][img]==img.removesuffix('-before')
   p=json.loads((assets/(v['scene']+'-'+v['version']+'.performance.json')).read_text(encoding='utf8'))
   assert p['actorTracks']==['Actor_00'] and p['stage']==v['scene'] and p['timeline']==n+'-stage-performance.bundle'
   assert (assets/p['timeline']).is_file() and (assets/p['audio']).is_file()

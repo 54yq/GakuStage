@@ -29,7 +29,7 @@ def fingerprints(library, tracks, covers, versions):
 
 def reference(library, ui):
     with (ui / "tracks.bin").open("rb") as tracks:
-        covers = {p.name: sha(p.read_bytes()) for p in (ui / "covers").iterdir() if p.is_file()}
+        covers = json.loads((ui / "native_live_stages.json").read_bytes())["coverSources"]
         return fingerprints(library.read_bytes(), tracks, covers,
                             (ui / "native_performance_versions.json").read_bytes())
 
@@ -40,21 +40,24 @@ def check_resources(package, approval=APPROVED):
         names = archive.namelist()
         if len(set(n.casefold() for n in names)) != len(names):
             raise ValueError("Duplicate Stage package entries")
-        prefix = "GakuStage/UI/covers/"
-        covers = {n[len(prefix):]: sha(archive.read(n)) for n in names if n.startswith(prefix)}
+        if any(n.replace(chr(92), "/").casefold().startswith(("gakustage/ui/covers/","gakustage.ui/covers/")) for n in names):
+            raise ValueError("Stage cover cache must not be packaged")
+        catalog = json.loads(archive.read("GakuStage/UI/native_live_stages.json"))
+        covers = catalog.get("coverSources")
+        if not covers:
+            raise ValueError("Missing Octo cover mappings")
         with archive.open("GakuStage/UI/tracks.bin") as tracks:
             actual = fingerprints(archive.read("GakuStage/Assets/StageResources.gsr"), tracks, covers,
                                   archive.read("GakuStage/UI/native_performance_versions.json"))
         if actual != expected:
             changed = [key for key in actual if actual[key] != expected.get(key)]
             raise ValueError("Review Stage release resources: " + ", ".join(changed))
-        catalog = json.loads(archive.read("GakuStage/UI/native_live_stages.json"))
         songs = {row["id"] for row in catalog["stages"] if row.get("timelineAssetKey")}
         with archive.open("GakuStage/UI/tracks.bin") as tracks:
             indexed = set(json.loads(tracks.read(16384))["entries"])
         if songs != indexed:
             raise ValueError("Live track catalog mismatch: " + ", ".join(sorted(songs ^ indexed)))
-        print(f"Verified Live library, {len(songs)} track catalogs and {len(covers)} covers")
+        print(f"Verified Live library, {len(songs)} track catalogs and {len(covers)} Octo cover mappings")
 
 
 if __name__ == "__main__":

@@ -88,10 +88,13 @@ assert len(set(v['timeline'] for c in cards for v in c['endingChoices']))==101
 ui=work/'native/UI'
 ui.mkdir(exist_ok=True)
 catalog=read(root/'frontend/native_live_stages.json')
-from extract_ending_covers import ending_covers, OUT_DIR
-(ui/'covers').mkdir(exist_ok=True)
-for thumbnail in ending_covers(cards,game):
-    shutil.copy2(OUT_DIR/(thumbnail+'.png'),ui/'covers')
+catalog['coverSources']=read(root/'data/cover-sources.json')
+sources={(timeline,name.split('-')[2]):name for timeline,name in read(root/'data/ending-thumbnails.json')}
+for card in cards:
+    for choice in card['endingChoices']:
+        name=sources[choice['timeline'],choice['actor']]
+        assert name in catalog['coverSources']
+        choice['thumbnailAssetId']=name
 from pack_ending_tracks import pack_ending_tracks
 pack_ending_tracks(cards,work/'packages')
 shutil.copy2(root/'data/ending-tracks.bin',ui)

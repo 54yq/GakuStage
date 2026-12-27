@@ -15,14 +15,18 @@ class StageCoverUpdates {
     using Path = std::filesystem::path;
     using Value = GakuMotion::jsonlite::Value;
     struct Check {
-        std::string resource, key, bundled;
+        std::string resource, key;
         int attempts{};
     };
     struct Source {
         Path path;
         std::string digest;
     };
-    std::deque<Check> pending;
+    std::deque<Check> pending, discovery;
+    std::map<std::string,std::string> resources;
+    std::vector<std::string> visible;
+    std::set<std::string> extras, unavailable;
+    bool dirty=true;
     std::map<std::string,std::string> published;
     NativeOctoDownload::Ticket ticket;
     Source source;
@@ -60,32 +64,21 @@ class StageCoverUpdates {
             auto voice=v.StringPath("id","");
             if(voice.starts_with("vocal-") && Code(voice.substr(6))) singers.insert(voice.substr(6));
         }
-        std::map<std::string,std::string> base;
-        for(auto& [name,v]:sources->objectMembers) base[name]=v.stringValue;
-        std::set<std::string> keys;
+        resources.clear(); extras.clear(); unavailable.clear(); discovery.clear();
+        for(auto& [key,value]:sources->objectMembers) {
+            auto& name=value.stringValue;
+            if(!Safe(key) || !Safe(name) ||
+               !(name.starts_with("img_general_music_jacket_") || name.starts_with("img_general_live_music-")))
+                return false;
+            resources.emplace(key,name);
+        }
+        // Probe names only for singers not yet represented in the catalog.
         auto add=[&](std::string resource,std::string key) {
-            if(!Safe(resource)||!Safe(key)||!keys.insert(key).second) return;
-            pending.push_back({resource,key,base[resource]});
+            if(Safe(resource) && Safe(key) && !resources.contains(key))
+                discovery.push_back({resource,key});
         };
-        if(auto* cards=catalog.Find("endings")) for(auto& card:cards->arrayItems)
-            if(auto* choices=card.Find("endingChoices")) for(auto& v:choices->arrayItems) {
-                auto name=v.StringPath("thumbnailAssetId","");
-                auto actor=v.StringPath("actor","");
-                if(Code(actor)) singers.insert(actor);
-                if(name.starts_with("img_general_live_music-")) {
-                    auto formal=name;
-                    if(formal.ends_with("-before")) formal.resize(formal.size()-7);
-                    add(formal,name);
-                }
-            }
         for(auto& stage:stages->arrayItems) {
             auto id=stage.StringPath("id","");
-            auto music=stage.StringPath("musicId","");
-            if(music.starts_with("music-char-") || music.starts_with("music-unit-")) {
-                add("img_general_music_jacket_"+music.substr(6),id+"_jacket");
-                if(music.starts_with("music-char-"))
-                    add("img_general_live_"+music+"_true-end",id+"_live");
-            }
             auto primary=catalog.StringPath("defaultCoverSingers."+id,"");
             for(std::string group:{"all","unit"}) {
                 auto prefix="env_3d_live_"+group;
@@ -100,7 +93,7 @@ class StageCoverUpdates {
             }
         }
         folder=ui/L"covers";
-        return !pending.empty();
+        return !resources.empty();
     }
 
     // Same storage lookup as StageOctoCacheRepair. A missing future singer is normal.
@@ -212,23 +205,41 @@ class StageCoverUpdates {
         return true;
     }
 
-    void Publish(const std::string& key,const std::string& digest) {
-        if(digest.empty()) {
-            if(!published.erase(key)) return;
-        } else published[key]=digest;
+    void Refresh() {
         json="{";
-        for(auto& [name,value]:published) {
+        auto append=[&](const std::string& name,const std::string& value){
             if(json.size()>1) json+=",";
             json+="\""+name+"\":\""+value+"\"";
-        }
+        };
+        for(auto& key:visible) if(published.contains(key)) append(key,published.at(key));
+        for(auto& key:extras)
+            if(!published.contains(key) || std::find(visible.begin(),visible.end(),key)==visible.end())
+                append(key,"available");
         json+="}";
     }
-    static bool Present(const Path& file,bool png) {
-        std::ifstream in(file,std::ios::binary);
-        char head[12];
-        if(!in.read(head,12)) return false;
-        return png ? !std::memcmp(head,"\x89PNG\r\n\x1a\n",8) :
-            !std::memcmp(head,"RIFF",4) && !std::memcmp(head+8,"WEBP",4);
+    void Publish(const std::string& key,const std::string& digest) {
+        if(digest.empty()) published.erase(key);
+        else published[key]=digest;
+        Refresh();
+    }
+    static bool Present(const Path& file) {
+        char head[8]{};
+        return std::ifstream(file,std::ios::binary).read(head,8) && !std::memcmp(head,"\x89PNG\r\n\x1a\n",8);
+    }
+    void Schedule() {
+        // Keep the in-flight job pinned. Drop scrolled-away work before starting another transfer.
+        std::deque<Check> queue;
+        if(!pending.empty() && (ticket || writer.valid())) queue.push_back(pending.front());
+        for(auto& key:visible) {
+            if(!resources.contains(key) || unavailable.contains(key) || published.contains(key) ||
+               (!queue.empty() && queue.front().key==key)) continue;
+            auto old=std::find_if(pending.begin(),pending.end(),[&](auto& item){return item.key==key;});
+            queue.push_back(old==pending.end()?Check{resources.at(key),key}:*old);
+        }
+        pending.swap(queue);
+        dirty=false;
+        finished=pending.empty();
+        Refresh();
     }
     void Complete(bool ok,uint64_t now,GakuLogService* log) {
         auto check=std::move(pending.front());
@@ -240,12 +251,23 @@ class StageCoverUpdates {
         }
         if(!ok) {
             if(++check.attempts<3) pending.push_back(std::move(check));
-            else retryScan=now+300000;
+            else { unavailable.insert(check.key); retryScan=now+300000; }
         }
         source={};
         next=now+(ok?100:1000);
     }
 public:
+    void Want(const Value* keys) {
+        if(!keys || !keys->IsArray()) return;
+        std::vector<std::string> list;
+        std::set<std::string> seen;
+        for(auto& value:keys->arrayItems) {
+            auto& key=value.stringValue;
+            if(Safe(key) && seen.insert(key).second) list.push_back(key);
+            if(list.size()==160) break;
+        }
+        if(list!=visible) { visible=std::move(list); dirty=true; }
+    }
     const std::string& Json() const { return json; }
     void Shutdown() {
         if(writer.valid()) writer.wait();
@@ -266,24 +288,36 @@ public:
             if(database!=version.database || revision!=version.revision ||
                (pending.empty() && retryScan && now>=retryScan)) {
                 ticket.reset(); source={}; pending.clear();
-                retryScan=0; finished=false;
+                retryScan=0; finished=false; dirty=true; published.clear(); json="{}";
                 if(!Plan(ui)) { next=now+30000; return; }
                 database=version.database; revision=version.revision;
                 if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
-                    ("[GakuStage] Cover scan Rev "+std::to_string(revision)+" candidates="+std::to_string(pending.size())).c_str());
+                    ("[GakuStage] Cover scan Rev "+std::to_string(revision)+" candidates="+std::to_string(resources.size())).c_str());
+            }
+            if(dirty) Schedule();
+            for(int budget=0;budget<3 && !discovery.empty();++budget) {
+                auto& item=discovery.front();
+                Source hit;
+                if(!Lookup(il,item.resource,hit)) break;
+                if(!hit.digest.empty()) {
+                    resources.emplace(item.key,item.resource);
+                    extras.insert(item.key);
+                    dirty=true;
+                }
+                discovery.pop_front();
             }
             for(int budget=0;budget<4 && !pending.empty();++budget) {
                 auto& check=pending.front();
                 if(!ticket) {
                     source={};
                     if(!Lookup(il,check.resource,source)) { Complete(false,now,log); return; }
-                    if(source.digest.empty()) { Publish(check.key,""); pending.pop_front(); continue; }
-                    bool ending=check.key.starts_with("img_general_");
-                    if(check.bundled==source.digest && Present(folder/(check.key+(ending?".png":".webp")),ending)) {
-                        Publish(check.key,"");
+                    if(source.digest.empty()) {
+                        unavailable.insert(check.key);
+                        if(log && log->write) log->write(log->context,GAKU_LOG_WARNING,
+                            ("[GakuStage] Cover unavailable: "+check.resource).c_str());
                         pending.pop_front(); continue;
                     }
-                    if(Present(folder/("octo-"+source.digest+".png"),true)) {
+                    if(Present(folder/("octo-"+source.digest+".png"))) {
                         Publish(check.key,source.digest);
                         pending.pop_front(); continue;
                     }
@@ -296,7 +330,7 @@ public:
             }
             if(pending.empty() && !finished) {
                 if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
-                    ("[GakuStage] Cover scan finished, active="+std::to_string(published.size())+
+                    ("[GakuStage] Cover demand finished, cached="+std::to_string(published.size())+
                      (retryScan?", retry scheduled":"")).c_str());
                 finished=true;
             }

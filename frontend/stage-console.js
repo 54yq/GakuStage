@@ -6,7 +6,7 @@ import { identity, endingActor, matchEndingSinger, sharesEndingPerformance } fro
 import { initSubtitleStyle } from './subtitle-style.js'
 import { createTrackInspector } from "./track-inspector.js"
 import { I } from './icons.js'
-import { liveArt, toggleLiveArt } from './live-art.js'
+import { liveArt, toggleLiveArt, coverSrc } from './live-art.js'
 import stageArt from './stage-art.json'
 import { performerOptions, performerName, faceName, characterName } from './stage-characters.js'
 export { stageCharacters } from './stage-characters.js'
@@ -1191,10 +1191,11 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
         const item = {id:catalogItem.id,art:catalogItem.art ?? stageArt[catalogItem.id]?.art}
         const singer = catalogItem.ending?.actor || vocalCoverCharacter(next.performanceVersion,next.performanceSinger)
         const cover = liveArt(item,singer,'jacket')
-        const url = cover.url || './covers/'+item.id+'_jacket.webp'
+        thumb.dataset.coverKey = cover.key
+        const url = coverSrc(cover.key)
         if (thumb.dataset.cover !== url || !thumb.style.backgroundImage) {
           thumb.dataset.cover = url
-          thumb.style.backgroundImage = `url('${url}'), linear-gradient(135deg, #3b82f6, #8b5cf6)`
+          thumb.style.backgroundImage = (url ? `url('${url}'), ` : '')+'linear-gradient(135deg, #3b82f6, #8b5cf6)'
         }
         let swap = thumb.querySelector('button')
         if (cover.alternate && catalogItem.timelineAssetKey && !catalogItem.ending) {
@@ -1212,9 +1213,11 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
           }
         } else if (thumb.firstChild) thumb.replaceChildren()
       } else if (mounted) {
+        delete thumb.dataset.coverKey
         thumb.style.backgroundImage = ''
         thumb.innerHTML = external || next.externalProfile ? I('layers',28) : STAGE_ICON_SVG
       } else {
+        delete thumb.dataset.coverKey
         thumb.style.backgroundImage = ''
         thumb.innerHTML = STAGE_ICON_SVG
       }

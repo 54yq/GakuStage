@@ -65,7 +65,7 @@ def assemble(args, replacements, index, panel_files, locations, partial):
                     or "/Generated/" in target
                     or target.casefold().startswith("gakustage/externalstage/")
                     or (target.endswith(".tracks.json") and (args.ui/"tracks.bin").exists())
-                    or target.startswith("GakuStage/UI/assets/")):
+                    or target.casefold().startswith(("gakustage/ui/assets/", "gakustage/ui/covers/"))):
                 continue
             if target.startswith("GakuStage/UI/") and (args.ui / target.removeprefix("GakuStage/UI/")).is_file():
                 continue

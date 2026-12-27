@@ -31,12 +31,13 @@ def main():
         versions = json.dumps({songs[0]: [{"id": "singer"}]})
         (root / "native_performance_versions.json").write_text(versions)
         approval = root / "resource.json"
+        sources = {"example_live":"img_general_live_music-char-example-001_true-end"}
+        (root / "native_live_stages.json").write_text(json.dumps(dict(coverSources=sources)))
         approval.write_text(json.dumps(reference(library, root)))
         stages = [dict(id=s, timelineAssetKey="timeline") for s in songs]
         files = {"Assets/StageResources.gsr": library.read_bytes(),
-                 "UI/native_live_stages.json": json.dumps(dict(stages=stages)),
+                 "UI/native_live_stages.json": json.dumps(dict(stages=stages,coverSources=sources)),
                  "UI/native_performance_versions.json": versions,
-                 "UI/covers/live.webp": b"updated",
                  "UI/tracks.bin": catalog(songs)}
         package = root / "package.zip"
 
@@ -51,7 +52,8 @@ def main():
                          ("UI/covers/live.webp", b"old"),
                          ("UI/native_performance_versions.json", "{}"),
                          ("UI/tracks.bin", catalog(songs[:-1])),
-                         ("UI/native_live_stages.json", json.dumps(dict(stages=stages[:-1])))):
+                         ("UI/native_live_stages.json", json.dumps(dict(stages=stages,coverSources={"old":"stale"}))),
+                         ("UI/native_live_stages.json", json.dumps(dict(stages=stages[:-1],coverSources=sources)))):
             try:
                 verify({**files, key: old})
             except ValueError:
