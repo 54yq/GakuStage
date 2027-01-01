@@ -13,27 +13,54 @@ struct HiddenActorShadowTest {
         struct MockGraph {
             decltype(clock.identity) identity{};
             int mode=1;
-            bool playing=true, fail=false;
+            bool playing=true, fail=false, failPlay=false;
+            int plays=0;
             int UpdateMode() const {return mode;}
             bool Playing() const {return playing;}
-            bool SetMode(int value) {if(fail)return false; mode=value; return true;}
+            bool SetMode(int value) {
+                if(fail) return false;
+                mode=value;
+                if(value==3) playing=false; // Unity 6000.0.77f1
+                return true;
+            }
+            bool Resume(int value) {
+                assert(value==mode);
+                if(playing) return true;
+                ++plays;
+                return playing=!failPlay;
+            }
         } graph;
         assert(!clock.Hold(graph,3));
         graph.identity.handle=&graph;
         graph.playing=false;
         assert(!clock.Hold(graph,3));
         graph.playing=true;
-        assert(clock.Hold(graph,3) && graph.mode==3 && graph.playing);
+        assert(clock.Hold(graph,3) && graph.mode==3 && !graph.playing);
         graph.fail=true;
         assert(!clock.Restore(graph));
         graph.fail=false;
         assert(clock.Restore(graph) && graph.mode==1 && graph.playing);
         assert(clock.Hold(graph,3));
+        graph.failPlay=true;
+        assert(!clock.Restore(graph) && graph.mode==1 && !graph.playing && clock.playPending);
+        graph.failPlay=false;
+        assert(clock.Restore(graph) && graph.playing && !clock.playPending && graph.plays==3);
+        for(int i=0;i<8;++i) {
+            assert(clock.Hold(graph,3) && !graph.playing);
+            assert(clock.Restore(graph) && graph.playing && graph.mode==1);
+        }
+        assert(clock.Hold(graph,3));
+        const int plays=graph.plays;
         graph.mode=2;
-        assert(clock.Restore(graph) && graph.mode==2);
+        assert(clock.Restore(graph) && graph.mode==2 && !graph.playing && graph.plays==plays);
+        graph.playing=true;
         assert(clock.Hold(graph,3));
         ++graph.identity.version;
-        assert(clock.Restore(graph) && graph.mode==3);
+        assert(clock.Restore(graph) && graph.mode==3 && !graph.playing && graph.plays==plays);
+        bool pending=false;
+        assert(StagePhotographyPlayback::RestoreClock(graph,3,3,true,pending) && !graph.playing);
+        assert(StagePhotographyPlayback::RestoreClock(graph,3,1,false,pending) && !graph.playing);
+        assert(graph.mode==1 && graph.plays==plays);
         assert(!clock.Hold(graph,3));
         UnityIl2CppBridge il;
         il.cRenderer = Name("Renderer");

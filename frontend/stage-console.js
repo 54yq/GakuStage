@@ -1156,7 +1156,8 @@ export function createStageConsole({ requestStage, applyMountStatus, changeStage
     if(!changing&&!endingSong){manualEndingActor=undefined;syncEndingActor=true}
     const native = mounted && next.sourceKind === 1
     const hifStage = native && (Boolean(next.hifActor?.ready) ||
-      next.activeStageId === 'env_3d_prod_hifstage-00-00-noon')
+      next.activeStageId === 'env_3d_prod_hifstage-00-00-noon' ||
+      next.activeStageId === 'env_3d_prod_hifstage-00-00-noon-exam-final02')
     const endingStage = native && !catalogItem?.ending && catalogItem?.category === '结局舞台'
     const standalone = native && (hifStage || endingStage || catalogItem?.category === '考试舞台')
     const roar = native && Boolean(next.nativeTimeline)

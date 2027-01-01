@@ -13,6 +13,14 @@ struct StageVenueSession {
     int owner{}, room{};
     bool wasActive{};
     int environment{};
+    struct ProbeState {
+        int count{-1}, cellsBefore{-1}, cellsAfter{-1};
+        bool rebuilt{};
+        const char* Status() const {
+            if (!count) return "venue_empty";
+            return rebuilt ? "venue_rebuilt" : "venue_unavailable";
+        }
+    } probes;
     static bool AcceptVisibility(bool independent, bool layers, bool known, bool hits) {
         // At this point the Live camera is not bound yet.
         return layers && (independent || !known || hits);
@@ -97,6 +105,9 @@ struct StageVenueSession {
             venue == owner || !host.OnlyEnvironment(venue) || !host.Activate(venue)) return false;
         phase = Phase::Environment;
         environment = venue;
+        // The original room has been unloaded. Refresh Unity's combined probes,
+        // never install the old room's probe object over the active venue.
+        probes = host.RefreshProbes(venue);
         return true;
     }
 
@@ -132,6 +143,7 @@ struct StageVenueSession {
                 return Result::Failed;
             }
             if (phase == Phase::Restoring && !host.RoomReady(restored)) return Result::Wait;
+            if (phase == Phase::Restoring) host.RefreshProbes(restored);
             Finish(host);
             return Result::Done;
         }

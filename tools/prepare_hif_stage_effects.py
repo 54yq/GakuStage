@@ -1,4 +1,4 @@
-"""Extract H.I.F. final 001's stage effects for the standalone daytime stage."""
+"""Prepare the two H.I.F. final performances independently."""
 import argparse
 import hashlib
 import json
@@ -11,11 +11,12 @@ from prepare_roar_timeline import live_monitor_camera, live_monitor_canvas
 from audit_native_lives import rows_from_catalog
 from native_stage_import import inspect_master, read_master, select_supported_branches, target_name, track_inventory
 from prepared_bundle_source import bundle_input
+from exam_profiles import HIF, SECOND, source_name
 from prepare_roar_timeline import prop_constant_source_weights, streamed_keys
 
 STAGE = "env_3d_live_hifstage-00-00-noon"
-EXAM_STAGE = "env_3d_prod_hifstage-00-00-noon"
-SOURCE = "tln_hif_final-001_battle"
+EXAM_STAGE = HIF
+SOURCE = source_name(HIF)
 MASTER_TRACKS = {
     "BPM": ["CampusBpmTimelineTrack"],
     "BPM Marker": ["CampusBpmMarkerTrack"],
@@ -106,11 +107,17 @@ def bind_exam_directors(scene):
     return actor
 
 
-def prepare(game_root, output, report_path, actor_lane=False):
+def prepare(game_root, output, report_path, actor_lane=False, *, second_mark=None):
+    second = second_mark is not None
+    if second and not actor_lane:
+        raise ValueError("Second battle requires a verified examination layout")
+    performance = SECOND if second else EXAM_STAGE if actor_lane else STAGE
+    source = source_name(SECOND) if second else SOURCE
+    motion_set = "final02" if second else "final01"
     UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.77f1"
     rows = rows_from_catalog()
     by_name = {row["name"]: key for key, row in rows.items()}
-    source_key, = (key for key, row in rows.items() if row["name"] == SOURCE)
+    source_key, = (key for key, row in rows.items() if row["name"] == source)
 
     def original(key):
         row = rows[key]
@@ -131,7 +138,7 @@ def prepare(game_root, output, report_path, actor_lane=False):
     directors = DIRECTORS
     if actor_lane:
         for label in MOTION_LABELS:
-            name = f"mot_aud_chr_cmmn_cmmn-hif-final01-idle-{label.lower()}-001_lp"
+            name = f"mot_aud_chr_cmmn_cmmn-hif-{motion_set}-idle-{label.lower()}-001_lp"
             actor_assets[name] = original(by_name[name])
         destination = bind_exam_directors(scene)
         actor_duration = min(authored_motion_duration(source) for source in actor_assets.values())
@@ -205,7 +212,7 @@ def prepare(game_root, output, report_path, actor_lane=False):
     if actor_lane:
         dependencies[MICROPHONE] = original(by_name[MICROPHONE])
     stage = EXAM_STAGE if actor_lane else STAGE
-    filename = stage + ("-actor-stage-timeline.bundle" if actor_lane else "-stage-timeline.bundle")
+    filename = performance + ("-actor-stage-timeline.bundle" if actor_lane else "-stage-timeline.bundle")
     output.mkdir(parents=True, exist_ok=True)
     for name, content in dependencies.items():
         (output / (name + ".bundle")).write_bytes(content)
@@ -213,21 +220,26 @@ def prepare(game_root, output, report_path, actor_lane=False):
         "".join(name + ".bundle\n" for name in sorted(dependencies)), encoding="utf-8")
     (output / filename).write_bytes(prepared)
     if actor_lane:
-        marks, floor_height = actor_mark_layouts(reloaded)
-        cameras = [authored_camera(original(by_name[f"mot_aud_cmmn-hif-final01-idle-{label.lower()}-001_lp_cam"]))
+        if second:
+            # 002 has no ActorLayout. The solo mark comes from the production layout.
+            marks = [[[[[0, 0, 0, 0, v]] for v in (*second_mark, 0, 0, 0)]]]
+            floor_height = second_mark[1]
+        else:
+            marks, floor_height = actor_mark_layouts(reloaded)
+        cameras = [authored_camera(original(by_name[f"mot_aud_cmmn-hif-{motion_set}-idle-{label.lower()}-001_lp_cam"]))
                    for label in MOTION_LABELS]
         microphone = {"slot": 0, "prefab": MICROPHONE, "prefabBundle": MICROPHONE,
                       "clips": [microphone_clip(source, name, index, actor_duration)
                                 for index, (name, source) in enumerate(actor_assets.items())]}
-        (output / (stage + ".performance.json")).write_text(json.dumps({
-            "version": 1, "stage": stage, "timeline": filename, "durationSeconds": 22.066666666666666,
+        (output / (performance + ".performance.json")).write_text(json.dumps({
+            "version": 1, "stage": stage, "timeline": filename, "durationSeconds": master_tracks["Light"]["windows"][0]["duration"],
             "offscreenMonitor": True, "cameraRenderShadows": True, "nativeLightingMaster": True, "hifActorDuration": actor_duration,
             "hifActorMotions": list(actor_assets),
             "hifActorMarks": marks, "hifCameras": cameras, "actorProps": [microphone],
         }, indent=2) + "\n", encoding="utf-8")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps({
-        "stage": stage, "source": SOURCE, "sourceOctoMd5": rows[source_key]["md5"],
+        "stage": stage, "source": source, "sourceOctoMd5": rows[source_key]["md5"],
         "sourceSha256": hashlib.sha256(original_bytes).hexdigest(),
         "preparedSha256": hashlib.sha256(prepared).hexdigest(),
         "dependencies": sorted(dependencies),

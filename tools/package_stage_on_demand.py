@@ -50,6 +50,9 @@ def package(plugins, panel, dll, output):
     overrides = {}
     for rel in RUNTIME:
         path = source / rel
+        if rel == "NativeAudio.json":
+            files["GakuStage/" + rel] = Path(__file__).resolve().parents[1] / "data/native_audio_index.json"
+            continue
         if rel == "StageOctoObjects.tsv":
             files["GakuStage/" + rel] = Path(__file__).resolve().parents[1] / "data/stage_octo_objects.tsv"
             continue
@@ -72,7 +75,7 @@ def package(plugins, panel, dll, output):
     # Do not re-include expanded vocal profiles alongside their patches.
     patches = {Path(key).name: data for key,data in overrides.items()}
     overrides = {"GakuStage/Assets/"+NAME: library.build(patches)}
-    for script in ("stage_corrections.py", "stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py",
+    for script in ("stage_corrections.py", "stage_resources.py", "stage_prepare_worker.py", "stage_ui_resources.py", "stage_update.py",
                    "stage_cache_package.py", "stage_asset_store.py", "stage_timeline_delta.py", "stage_native_layout.py"):
         files["GakuStage/Prepare/"+script] = Path(__file__).with_name(script)
     if not list(track_copies(panel)):

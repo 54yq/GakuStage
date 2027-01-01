@@ -23,6 +23,12 @@ int main(){
     assert(!parse(R"({"nvencP7":true,"encoder":"hevc_nvenc"})"));
     assert(!parse(R"({"nvencP7":true,"offline":true,"encoder":"h264_nvenc"})"));
     assert(parse(R"({"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":80,"peakMbps":120})"));
+    assert(!parse(R"({"lightSharpen":true})"));
+    assert(!parse(R"({"lightSharpen":true,"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":80,"peakMbps":120,"clean":true,"size":"2160","fps":60})"));
+    assert(parse(R"({"lightSharpen":true,"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":80,"peakMbps":120,"clean":true,"size":"2160","fps":120})"));
+    assert(parse(R"({"lightSharpen":true,"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":60,"peakMbps":90,"clean":true,"size":"2160","fps":120})"));
+    assert(!parse(R"({"lightSharpen":true,"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":60,"peakMbps":120,"clean":true,"size":"2160","fps":120})"));
+    assert(!parse(R"({"lightSharpen":true,"nvencP7":true,"offline":true,"encoder":"hevc_nvenc","rateControl":"vbr","bitrateMbps":80,"peakMbps":90,"clean":true,"size":"2160","fps":120})"));
     MovieSettings settings;
     const std::wstring tags[]={L"H264-NVENC",L"HEVC-NVENC",L"H264-AMF",L"HEVC-AMF",L"H264-QSV",L"HEVC-QSV",L"H264-x264",L"HEVC-x265"};
     for(size_t i=0;i<order.size();++i){

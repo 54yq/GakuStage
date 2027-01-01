@@ -26,8 +26,6 @@ def main():
     if args.prepare:
         for name in ("timelines.zip", "versions.tsv", "requests.tsv"):
             replacements["GakuStage/Prepare/" + name] = args.prepare/name
-    replacements["GakuStage/Prepare/stage_corrections.py"] = Path(__file__).with_name("stage_corrections.py")
-    replacements["GakuStage/Prepare/stage_ui_resources.py"] = Path(__file__).with_name("stage_ui_resources.py")
     if args.corrections:
         for name in ("corrections.zip", "corrections.tsv"):
             replacements["GakuStage/Prepare/" + name] = args.corrections / name
@@ -56,6 +54,10 @@ def main():
 
 
 def assemble(args, replacements, index, panel_files, locations, partial):
+    # Updated exam selectors and reconstruction must ship with their worker.
+    replacements = dict(replacements)
+    for script in ("stage_corrections.py", "stage_ui_resources.py", "stage_update.py", "stage_timeline_delta.py"):
+        replacements["GakuStage/Prepare/" + script] = Path(__file__).with_name(script)
     with ZipFile(args.previous) as previous, ZipFile(partial, "w", ZIP_DEFLATED, compresslevel=4) as out:
         for name in previous.namelist():
             target = name if name.startswith("GakuStage/") else next(

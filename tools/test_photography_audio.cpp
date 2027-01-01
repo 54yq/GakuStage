@@ -49,13 +49,14 @@ struct PhotographyAudioTest {
             if(name=="playback")return &p.id;
             if(name=="playing")return &p.playing;
             if(name=="paused")return &p.paused;
+            if(name=="stop"){p.playing=false;return nullptr;}
             if(name=="pause" || name=="resume")p.paused=name=="pause";
             else assert(false);
             return nullptr;
         };
         PhotographyAudioIsolation audio;
 #define SET(n) audio.n=const_cast<char*>(#n)
-        SET(player);SET(info);SET(playback);SET(playing);SET(paused);SET(pause);SET(resume);
+        SET(player);SET(info);SET(playback);SET(playing);SET(paused);SET(pause);SET(resume);SET(stop);
 #undef SET
         audio.Tick(il,true,nullptr);
         assert(music.paused && env.paused && external.paused && audio.Count()==2);
@@ -85,6 +86,40 @@ struct PhotographyAudioTest {
         assert(room.paused);
         audio.Tick(il,false,nullptr);
         assert(!room.paused && !other.paused && external.paused && !refs);
+        Player idle{L"sud_vo_system_photo_hmsz_cmmn_0-0-wait-02",10};
+        Player second{L"sud_vo_system_photo_other_cmmn_0-0-wait-05",11,true};
+        Player reaction{L"sud_vo_system_photo_hmsz_cmmn_0-0-reaction-01",12};
+        list={{},{&idle,&second,&reaction,&exam,&click,&external}};
+        audio.Tick(il,true,nullptr);
+        assert(!idle.playing && !idle.paused && second.paused && second.playing && reaction.playing);
+        assert(audio.Count()==0 && audio.stopped==1 && exam.playing && click.playing);
+        using A=PhotographyAudioIsolation;
+        static int forwarded=0,callbacks=0;
+        A::original=[](void* actor,void*,int32_t delay,void*,void* ct,void* method)->A::Task {
+            assert(delay==42 && ct==actor && method==actor);
+            ++forwarded;return {actor,7};
+        };
+        audio.bridge=&il; A::current=&audio; A::ownerThread.store(GetCurrentThreadId());
+        audio.lastWait=&idle;
+        audio.readField=[](void*,void* f,void* out){*static_cast<void**>(out)=&static_cast<Player*>(f)->cue;};
+        auto request=[&](Text& id,void* done=nullptr){return A::Voice(&idle,&id,42,done,&idle,&idle);};
+        assert(!request(second.cue).source && !request(idle.cue).source && forwarded==0);
+        Player picked{L"opaque-id",13};
+        audio.lastWait=&picked;
+        Text sameId{L"opaque-id"};
+        assert(!request(sameId).source && forwarded==0 && audio.blocked==3);
+        assert(request(reaction.cue).token==7 && forwarded==1 && audio.passed==1);
+        audio.Tick(il,false,nullptr);
+        assert(!idle.playing && !refs);
+        auto runtime=il.runtimeInvoke;
+        il.runtimeInvoke=[](void*,void*,void**,void**)->void*{++callbacks;return nullptr;};
+        audio.invokeAction=&idle;
+        assert(!request(idle.cue,&idle).source && callbacks==1 && forwarded==1);
+        il.runtimeInvoke=runtime;
+        audio.VoiceGate(il,{},false,nullptr);
+        assert(request(idle.cue).source==&idle && forwarded==2);
+        std::puts("PASS idle requests never reach playback, opaque ID, completion, interaction and release");
+        std::puts("PASS photography idle voice at entry, new playback, unrelated voices and release");
         std::puts("PASS photography room background pause, reassert and release");
         std::puts("PASS concurrent BGM, environment, exam cues, voice, shutter, reused and externally paused players");
         return true;

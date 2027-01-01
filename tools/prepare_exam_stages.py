@@ -5,6 +5,7 @@ import sqlite3
 import UnityPy
 from prepared_bundle_source import CATALOG, bundle_input
 from stage_dependency_index import NativeIndex
+from exam_profiles import COURTS, HIF, SECOND, LOCATIONS, NIA, NIA_MOVIES, NIA_OUTDOOR, ROOMS, request_key, source_name
 
 
 def prepare(game, output):
@@ -19,12 +20,13 @@ def prepare(game, output):
     def original(name):
         return UnityPy.load(bundle_input(dict(id=name, path='', octoMd5=index.rows[name+'.bundle'][1]), game))
 
-    def idle(layout):
+    def idle(layout, node=None):
         scene = original(layout)
-        root, = [o.read() for o in scene.objects if o.type.name=='GameObject' and o.read().m_Name.endswith('_idle-001')]
+        root, = [o.read() for o in scene.objects if o.type.name=='GameObject' and (
+            o.read().m_Name == node if node else o.read().m_Name.endswith('_idle-001'))]
         transform = root.m_Component[0].component.read()
         group, = [p.read() for p in transform.m_Children if p.read().m_GameObject.read().m_Name=='ActorLayout']
-        actor = group.m_Children[0].read()
+        actor, = [p.read() for p in group.m_Children if p.read().m_GameObject.read().m_Name == 'Actor_00']
         point = actor.m_LocalPosition
         assert abs(actor.m_LocalRotation.w-1)<1e-5
         return [round(v,5) for v in (point.x,point.y,point.z)]
@@ -63,15 +65,36 @@ def prepare(game, output):
         (output/(name+'.bundle.octo.tsv')).write_text(''.join(resolve(f)+'\n' for f in files),encoding='utf8')
         print(name,len(files)-1)
 
-    scene_index("env_3d_prod_hifstage-00-00-noon")
-    from prepare_hif_stage_effects import prepare as prepare_hif, EXAM_STAGE
-    from prepare_standalone_venues import prepare as prepare_nia
+    scene_index(HIF)
+    from prepare_hif_stage_effects import prepare as prepare_hif
+    from prepare_standalone_venues import prepare as prepare_nia, prepare_effects, NIA_MOVIE
     from live_warmup import bake
-    donor = 'env_3d_live_audition-00-00-noon'
     prepare_nia(game, output.parent, output, output.parent/'nia.json', 'audition-00-00-noon')
     prepare_hif(game, output, output.parent/'hif.json', True)
+    hif_layout = 'scl_produce-03_audition_normal-00'
+    prepare_hif(game, output, output.parent/'hif-final02.json', True,
+                second_mark=idle(hif_layout, 'produce-03_audition-01_idle-001'))
+
+    # NIA supplies the screen video at runtime. Bind just the chosen video for
+    # each profile so changing the screen never requires loading all four.
+    normal = json.loads((output/(NIA+'.performance.json')).read_bytes())
+    normal_deps = (output/(normal['timeline']+'.deps')).read_text().splitlines()
+    for venue, movie in NIA_MOVIES.items():
+        if venue == NIA:
+            assert movie == NIA_MOVIE and movie+'.bundle' in normal_deps
+            continue
+        def raw(name):
+            return bundle_input(dict(id=name, path='', octoMd5=index.rows[name+'.bundle'][1]), game)
+        prepared, duration, _ = prepare_effects(raw(source_name(venue)), True, raw(movie), movie_name=movie)
+        track = venue+'-venue-effects.bundle'
+        (output/track).write_bytes(prepared)
+        deps = [d for d in normal_deps if d != NIA_MOVIE+'.bundle']
+        deps = list(dict.fromkeys(deps + dependencies(movie)))
+        (output/(track+'.deps')).write_text(''.join(d+'\n' for d in deps), encoding='utf8')
+        (output/(venue+'.performance.json')).write_text(
+            json.dumps(dict(normal, timeline=track, durationSeconds=duration)), encoding='utf8')
     prepared_timelines = set()
-    for venue in (EXAM_STAGE, donor):
+    for venue in (HIF, SECOND, *NIA_MOVIES):
         path = output/(venue+'.performance.json')
         profile = json.loads(path.read_bytes())
         old = profile['timeline']
@@ -81,8 +104,24 @@ def prepare(game, output):
         deps = (output/(old+'.deps')).read_text().splitlines()
         (output/(old+'.octo.tsv')).write_text(''.join(resolve(k)+'\n' for k in deps),encoding='utf8')
 
-    # Reuse only the actor director in rooms with no battle timeline.
-    profile = json.loads((output/(donor+'.performance.json')).read_bytes())
+    for name in ROOMS:
+        scene_index(name)
+    layout = [idle('scl_produce-02_audition_normal-0'+str(i)) for i in range(2)]
+
+    def marks(point):
+        x, y, z = point
+        return [[[[[0, 0, 0, 0, a]] for a in (x+dx, y, z, 0, 0, 0)]] for dx in (0, -1.2, 1.2)]
+
+    # Keep each production scene and its own warmup. Share the fully prepared
+    # battle track (including equipment and the matching video) with the Live venue.
+    for key, screen in NIA_OUTDOOR.items():
+        config = json.loads((output/(screen+'.performance.json')).read_bytes())
+        config.update(stage=LOCATIONS[key], hifActorMarks=marks(layout[1]))
+        bake(config, output/config['timeline'])
+        (output/(key+'.performance.json')).write_text(json.dumps(config,separators=(',',':')),encoding='utf8')
+
+    # Only the indoor rounds and courtyards use the actor director alone.
+    profile = json.loads((output/(NIA+'.performance.json')).read_bytes())
     old = profile['timeline']
     scene = UnityPy.load(str(output/old))
     for o in scene.objects:
@@ -106,58 +145,45 @@ def prepare(game, output):
                 direct.m_PlayableAsset.m_PathID=0
                 direct.m_PlayableAsset.m_FileID=0
                 direct.save()
-    timeline='exam-actor-only.bundle'
     bundle,=scene.files.values()
     data=bundle.save(packer='lz4')
     check=UnityPy.load(data)
     assert [o.read().m_GameObject.read().m_Name for o in check.objects if o.type.name=='PlayableDirector' and o.read().m_Enabled]==['Actor']
-    (output/timeline).write_bytes(data)
-    for suffix in ('.deps','.octo.tsv'):
-        # Keep the existing actor-only dependency closure free of movie and crowd bundles.
-        lines=(output/(old+suffix)).read_text().splitlines()
-        (output/(timeline+suffix)).write_text(''.join(k+'\n' for k in lines if not k.startswith(('crw_', 'eff_cav_mov_'))),encoding='utf8')
-    layout=[idle('scl_produce-02_audition_normal-0'+str(i)) for i in range(2)]
-    layout.append(idle('scl_audition_normal-00'))
-    print('idle positions',layout)
-    for i in range(5):
-        courtyard=i==4
-        name='env_3d_live_courtyard-00-00-noon' if courtyard else f'env_3d_prod_audition-0{i}-00-noon'
-        if not courtyard:
-            scene_index(name)
-        x,y,z=layout[2 if courtyard else i//2]
-        marks=[[[[[0,0,0,0,a]] for a in (x+dx,y,z,0,0,0)]] for dx in (0,-1.2,1.2)]
-        config=dict(profile,stage=name,timeline=timeline, nativeLightingMaster=False, offscreenMonitor=False, cameraRenderShadows=True,
-                    durationSeconds=profile['hifActorDuration'], hifActorMarks=marks)
-        # These layouts are separate prefabs. Keep the variants mutually exclusive.
-        group = 'mid-00' if courtyard else ('nia-0'+str(i) if i < 2 else None)
-        if group:
-            prefab = 'mdl_env_grp_audition-00_'+group
-            track = 'exam-actor-'+group+'.bundle'
-            deps = (output/(timeline+'.deps')).read_text().splitlines()
-            deps = list(dict.fromkeys(deps + dependencies(prefab)))
-            (output/track).write_bytes(data)
-            (output/(track+'.deps')).write_text(''.join(k+'\n' for k in deps),encoding='utf8')
-            (output/(track+'.octo.tsv')).write_text(''.join(resolve(k)+'\n' for k in deps),encoding='utf8')
-            config.update(timeline=track, environmentPrefab=prefab)
+    actor_deps = [k for k in (output/(old+'.deps')).read_text().splitlines()
+                  if not k.startswith(('crw_', 'eff_cav_mov_'))]
+    court = idle('scl_audition_normal-00')
+    hif_court = idle(hif_layout, 'produce-03_audition-00_idle-001')
+    for i, name in enumerate([*ROOMS[:2], *COURTS]):
+        courtyard = name in COURTS
+        point = hif_court if COURTS.get(name) == 'hif-00' else court if courtyard else layout[0]
+        group = COURTS[name] if courtyard else 'nia-0'+str(i)
+        prefab = 'mdl_env_grp_audition-00_'+group
+        track = 'exam-actor-'+group+'.bundle'
+        deps = list(dict.fromkeys(actor_deps + dependencies(prefab)))
+        (output/track).write_bytes(data)
+        (output/(track+'.deps')).write_text(''.join(k+'\n' for k in deps),encoding='utf8')
+        (output/(track+'.octo.tsv')).write_text(''.join(resolve(k)+'\n' for k in deps),encoding='utf8')
+        config=dict(profile, stage=name, timeline=track, nativeLightingMaster=False, offscreenMonitor=False,
+                    cameraRenderShadows=True, durationSeconds=profile['hifActorDuration'],
+                    hifActorMarks=marks(point), environmentPrefab=prefab)
         prepared_timelines.add(config['timeline'])
         bake(config, output/config['timeline'])
         key=name+('-exam' if courtyard else '')
         (output/(key+'.performance.json')).write_text(json.dumps(config,separators=(',',':')),encoding='utf8')
     from build_corrections import refresh_corrections
-    from prepare_hif_stage_effects import SOURCE
     bindings = {}
-    for scene in (EXAM_STAGE, donor, 'env_3d_live_courtyard-00-00-noon-exam',
-                  *(f'env_3d_prod_audition-0{i}-00-noon' for i in range(4))):
+    for scene in LOCATIONS:
         profile = json.loads((output/(scene+'.performance.json')).read_bytes())
-        source = (SOURCE if scene == EXAM_STAGE else 'tln_audition_final-001_battle')+'.bundle'
+        source = source_name(scene)+'.bundle'
         name, ref, size, sha = index.resolve(source).split()
         src = dict(name=name, relative=ref.removeprefix('masked:'), bytes=int(size),
                    sha256=sha, masked=ref.startswith('masked:'))
         selectors, previous = bindings.setdefault(profile['timeline'], (set(), src))
         if src != previous:
             raise ValueError('Conflicting timeline inputs: '+scene)
-        selectors.add(profile['stage']+'.bundle')
-    refresh_corrections(stage, game/'octo/v1/400', output, prepared_timelines, bindings)
+        selectors.add(request_key(scene)+'.bundle')
+    retired = {(scene+'.bundle', 'exam-actor-only.bundle') for scene in ROOMS[2:]}
+    refresh_corrections(stage, game/'octo/v1/400', output, prepared_timelines, bindings, retired=retired)
     (output.parent/'StageOctoObjects.tsv').write_bytes(index.encode())
 
 

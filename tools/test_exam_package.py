@@ -23,7 +23,9 @@ def main():
             except ValueError:
                 continue
             raise AssertionError(path)
+        worker = "GakuStage/Prepare/stage_timeline_delta.py"
         with ZipFile(old, 'w') as archive:
+            archive.writestr(worker, b"old timeline selectors")
             for path in forbidden + ['GakuStage/Assets/other.wav']:
                 archive.writestr(path, b'fixture')
         (tmp / "version.txt").write_text("2.1.0")
@@ -32,6 +34,9 @@ def main():
                  {'GakuStage.Assets/': 'GakuStage/Assets/'}, new)
         with ZipFile(new) as archive:
             check_exam_payload(archive.namelist())
+            assert archive.namelist().count(worker) == 1
+            assert archive.read("GakuStage/Prepare/stage_update.py") == Path(__file__).with_name("stage_update.py").read_bytes()
+            assert archive.read(worker) == Path(__file__).with_name("stage_timeline_delta.py").read_bytes()
             assert b"blob/v2.1.0/README.md" in archive.read("GakuStage/安装实例.md")
             assert 'GakuStage/Assets/other.wav' in archive.namelist()
         print('PASS exam payload rejection and legacy ZIP upgrade')

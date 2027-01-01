@@ -13,7 +13,7 @@ from stage_resources import Library
 from stage_dependency_index import NativeIndex
 
 
-def refresh_corrections(installed, cache, assets, names, bindings=None):
+def refresh_corrections(installed, cache, assets, names, bindings=None, *, retired=()):
     """Refresh existing corrections or register explicit scene-to-source bindings."""
     source = installed / "Prepare"
     dest = assets.parent / "Prepare"
@@ -33,6 +33,11 @@ def refresh_corrections(installed, cache, assets, names, bindings=None):
         if bindings:
             if set(bindings) != set(names):
                 raise ValueError("Incomplete timeline bindings")
+            # Only retire explicit old selector/target pairs after a migration.
+            # Other selectors may still need the same target and patch.
+            rows = [r for r in rows if tuple(r[:2]) not in retired]
+            for key in {key for _, key in retired} - {r[1] for r in rows}:
+                targets.pop(key, None)
             rows = [r for r in rows if r[1] not in bindings]
             for key, (selectors, src) in sorted(bindings.items()):
                 targets[key] = dict(sources=[src])

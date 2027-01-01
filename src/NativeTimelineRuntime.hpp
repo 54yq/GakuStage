@@ -15,6 +15,7 @@ class NativeTimelineRuntime {
     };
     std::vector<Change> changes;
     NativeLiveOverride adjustment;
+    unsigned appearanceTracks{};
     int32_t owner{};
     void *getEnabled{}, *setEnabled{}, *getMuted{}, *setMuted{};
     void *getAsset{}, *getRoots{}, *getRoot{};
@@ -60,7 +61,39 @@ class NativeTimelineRuntime {
         return ok;
     }
 
-    bool AssignTracks(UnityIl2CppBridge& il, void* director, bool master) {
+    // Other/Actor is a mixed group. Its virtual Animators animate both
+    // _color and _outlineColor. Muting the group freezes the serialized tint.
+    // Leave the native curves on the presentation clock, with their own mute
+    // flags. Stage still owns prop branches and explicit sweat overrides.
+    bool AppearanceGroup(UnityIl2CppBridge& il, void* director, void* group, int scene) {
+        if (!il.objectGetClass || il.ReadBool(getMuted,group)) return false;
+        auto* animation = il.FindClass("UnityEngine.Timeline","AnimationTrack");
+        auto* animator = il.FindClass("UnityEngine","Animator");
+        auto* actor = il.FindClass("Campus.Common","CampusVirtualActorController");
+        auto* goType = il.FindClass("UnityEngine","GameObject");
+        auto* component = il.FindMethodWithParams(goType,"GetComponent",1,"System.Type");
+        auto* binding = il.classGetMethod(il.objectGetClass(director),"GetGenericBinding",1);
+        if (!animation || !animator || !actor || !component || !binding) return false;
+        std::vector<void*> others;
+        unsigned matched = 0;
+        const bool complete = adjustment.VisitChildren(il,group,[&](void* track) {
+            void* args[]{track};
+            auto* target = il.objectGetClass(track)==animation ? il.Invoke(binding,director,args) : nullptr;
+            auto* go = target && il.objectGetClass(target)==animator ? il.Invoke(il.mComponentGetGo,target) : nullptr;
+            void* type[]{il.typeGetObject(il.classGetType(actor))};
+            if (go && il.ReadSceneHandle(go)==scene && type[0] && il.Invoke(component,go,type))
+                ++matched;
+            else others.push_back(track);
+            return true;
+        });
+        if (!complete || !matched) return false;
+        for (auto* track : others)
+            if (!Apply(il,track,getMuted,setMuted,true)) return false;
+        appearanceTracks += matched;
+        return true;
+    }
+
+    bool AssignTracks(UnityIl2CppBridge& il, void* director, bool master, int scene) {
         auto* asset = il.Invoke(getAsset, director);
         const auto count = asset ? il.ReadValue<int>(getRoots, asset, -1) : -1;
         if (count < 0 || count > 512) return false;
@@ -70,6 +103,7 @@ class NativeTimelineRuntime {
             if (!track) return false;
             const auto name = Name(il, track);
             if (SeparateTrack(master, name)) {
+                if (!master && AppearanceGroup(il,director,track,scene)) continue;
                 if (!Apply(il, track, getMuted, setMuted, true)) return false;
             } else if (master && Switchable(name)) {
                 // The lighting and presentation toggles can also change this
@@ -84,8 +118,7 @@ class NativeTimelineRuntime {
 public:
     static constexpr bool SeparateTrack(bool master, std::wstring_view name) {
         // Actor and camera run on the native, independently seekable Stage
-        // transports. The audio and lyrics have their own clocks. The Actor
-        // group inside Other owns the prop/sweat writes handled by Stage.
+        // transports. Other/Actor is separated child by child when possible.
         return name == L"Actor" || (master && (name == L"Camera" || name == L"Audio" ||
             name == L"Subtitle" || name == L"Monitor" || name == L"Titan"));
     }
@@ -116,6 +149,7 @@ public:
         }
         changes.clear();
         owner = 0;
+        appearanceTracks = 0;
     }
 
     bool Prepare(UnityIl2CppBridge& il, int32_t scene, const GakuMotion::jsonlite::Value& profile,
@@ -160,7 +194,7 @@ public:
             if (!adjustment.Bind(il, item, name, getAsset, getRoots, getRoot, [&](void* target, bool muted) {
                     return Apply(il, target, getMuted, setMuted, muted);
                 })) return false;
-            return !(parent || Presentation(name)) || AssignTracks(il, item, parent);
+            return !(parent || Presentation(name)) || AssignTracks(il, item, parent, scene);
         };
         bool ok = adjustment.Load(il, dependencies, variant) &&
                   Visit(il, scene, director, [&](void* item, void* go) { return take(item, go, true); }) &&
@@ -205,7 +239,8 @@ public:
             log->write(log->context, ok ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
                 (std::string("[GakuStage] original timeline scene=") + std::to_string(scene) +
                  " directors=" + std::to_string(directors) + " autoStarted=" + std::to_string(stopped) +
-                 " leases=" + std::to_string(changes.size()) + " variant=" + std::to_string(variant) +
+                 " leases=" + std::to_string(changes.size()) + " appearanceTracks=" + std::to_string(appearanceTracks) +
+                 " variant=" + std::to_string(variant) +
                  (ok ? " ready" : " failed")).c_str());
         if (!ok) Release(il);
         else owner = scene;

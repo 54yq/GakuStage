@@ -356,7 +356,7 @@ function renderResourceVersion(version) {
 }
 
 function applyMountStatus(snapshot) {
- syncCovers(snapshot.coverUpdates, stages, queueStageRender, snapshot.resourceVersion)
+ syncCovers(snapshot.coverUpdates, stages, queueStageRender, snapshot.resourceVersion, snapshot.coverIndex)
  if(snapshot.sourceKind===2||snapshot.externalProfile){
   const id=snapshot.externalProfile?.split('/')[0]||(snapshot.meni?'meni-shuki-rush':snapshot.activeStageId?.split('/')[0])
   snapshot={...snapshot,externalPackageName:packageLabels.get(id)}
@@ -414,7 +414,8 @@ async function settledStatus(snapshot, showCacheNotice) {
     }
     await new Promise(resolve => window.setTimeout(resolve, 300))
     try {
-      snapshot = await requestStage('stage.status')
+      snapshot = await requestStage('stage.status',{coverIndex:needCoverIndex()})
+      if (snapshot.coverIndex) syncCovers(null, stages, queueStageRender, snapshot.resourceVersion, snapshot.coverIndex)
       timeouts = 0
     } catch (error) {
       if (error.code !== 'stage_response_timeout') throw error
@@ -552,7 +553,7 @@ function refreshMountedCard() {
   if (!webview || busy || statusPending) return
   statusPending = true
   const epoch = generation
-  requestStage('stage.status',{coverKeys:pageCovers()}).then(snapshot => {
+  requestStage('stage.status',{coverKeys:lastStatus?.mountStatus===2 ? [] : pageCovers(),coverIndex:needCoverIndex()}).then(snapshot => {
     if (epoch === generation && !busy) applyMountStatus(snapshot)
   }).catch(() => {
     if (epoch !== generation || busy) return
@@ -590,7 +591,7 @@ async function downloadStage(item) {
 }
 
 import { I } from './icons.js'
-import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverSrc, pageCovers } from './live-art.js'
+import { liveArt, toggleLiveArt, resetLiveArt, syncCovers, coverSrc, pageCovers, needCoverIndex } from './live-art.js'
 import media from './stage-art.json'
 import { stageCharacters } from './stage-console.js'
 
@@ -598,7 +599,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)]
 const S={active:-1, list:false, sort:'默认顺序',avail:'全部状态',view:'library'}
 const covers={},versions={},saved=new Set()
 try{for(const id of JSON.parse(localStorage.getItem('stage.saved')||'[]'))saved.add(id)}catch{}
-const needsDownload=i=>available&&!available.has(stages[i].ending?.scene??stages[i].id)
+const needsDownload=i=>available&&!available.has(stages[i].ending?.scene??stages[i].examScene??stages[i].id)
 const esc=t=>String(t??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const btn=(a,t,c='',title='')=>`<button data-do="${a}" class="${c}" ${title?'title="'+esc(title)+'" aria-label="'+esc(title)+'"':''}>${t}</button>`
 const ib=(a,k,title,c='')=>btn(a,I(k),'icon '+c,title)
@@ -632,7 +633,7 @@ function picture(i,k='live'){
  if(!key)return `<div class="placeholder p${i%3}">${I(stages[i].external?'layers':'sun',40)}</div>`
  const url=coverSrc(key)
  const demand=key.startsWith('data:')?'':'data-cover-key="'+esc(key)+'"'
- return `<img alt="${esc(endingTitle(stages[i]))}" loading="lazy" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" ${demand} ${url?'src="'+esc(url)+'"':'style="opacity:0"'}>`
+ return `<img alt="${esc(endingTitle(stages[i]))}" loading="${url && i<12?'eager':'lazy'}" decoding="async" data-art="${i}" data-kind="${k}" width="${k==='live'?16:1}" height="${k==='live'?9:1}" ${demand} ${url?'src="'+esc(url)+'"':'style="opacity:0"'}>`
 }
 document.addEventListener('stage-cover-change',()=>{
  if(lastStatus)applyMountStatus(lastStatus)
@@ -1763,6 +1764,8 @@ attachFreeCamera(webview ? requestStage : null, connecting => {
 })
 syncPlayer()
 
+import { offerRelease } from './upgrade.js'
+
 function parseSemver(tag) {
   return String(tag || '').replace(/^v/i, '').split('.').map(n => Number.parseInt(n, 10) || 0)
 }
@@ -1781,7 +1784,7 @@ const releasePattern = /^v?\d+\.\d+\.\d+$/i
 const versionLink = document.getElementById('stage-version')
 const updateLink = document.getElementById('stage-update-badge')
 const checkButton = document.getElementById('stage-check-update')
-for (const link of [versionLink, updateLink, document.getElementById('stage-repository')]) {
+for (const link of [versionLink, document.getElementById('stage-repository')]) {
   link.addEventListener('click', async event => {
     if (!webview) return
     event.preventDefault()
@@ -1813,7 +1816,8 @@ async function checkLatestRelease(manual = false) {
       ...options, headers: {Accept:'application/vnd.github+json'}
     })
     if (!res.ok) throw new Error('release unavailable')
-    const {tag_name:tag} = await res.json()
+    const release = await res.json()
+    const tag = release.tag_name
     if (!releasePattern.test(tag)) throw new Error('invalid release')
     const newer = isNewerVersion(tag, current)
     checkButton.hidden = newer
@@ -1822,9 +1826,10 @@ async function checkLatestRelease(manual = false) {
     if (newer) {
       updateLink.href = 'https://github.com/54yq/GakuStage/releases/tag/' + tag
       const nextVersion = 'v' + tag.replace(/^v/i, '')
-      const hint = '当前版本 ' + versionLink.textContent + '\n新版本 ' + nextVersion + '\n点击前往更新 ↗'
+      const hint = '当前版本 ' + versionLink.textContent + '\n新版本 ' + nextVersion + '\n点击选择更新方式'
       updateLink.dataset.hint = hint
       updateLink.setAttribute('aria-label', '有新版本，' + hint)
+      offerRelease(release,versionLink.textContent,requestStage)
     } else if (manual) checkButton.textContent = '已是最新'
   } catch {
     if (manual) checkButton.textContent = '检查失败'

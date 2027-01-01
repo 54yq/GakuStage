@@ -37,7 +37,7 @@ INACTIVE_ROOTS = {"CameraRoot", "ActorLayout", "Environment", "Monitor", "Mob", 
 NIA_MOVIE = "eff_cav_mov_audition_finalnormal-001"
 
 
-def prepare_effects(raw, actor_lane=False, movie=None):
+def prepare_effects(raw, actor_lane=False, movie=None, *, movie_name=NIA_MOVIE):
     scene = UnityPy.load(raw)
     master = read_master(scene)
     select_supported_branches(master, MASTER_TRACKS)
@@ -56,7 +56,7 @@ def prepare_effects(raw, actor_lane=False, movie=None):
         clip, = (obj for obj in UnityPy.load(movie).objects if obj.type.name == "VideoClip")
         player, = (obj for obj in scene.objects if obj.type.name == "VideoPlayer")
         data = player.read_typetree()
-        if data["m_VideoClip"]["m_PathID"] or clip.read().m_Name != NIA_MOVIE:
+        if data["m_VideoClip"]["m_PathID"] or clip.read().m_Name != movie_name:
             raise ValueError("Unexpected NIA monitor binding")
         refs = player.assets_file.externals
         ref = copy(refs[-1])

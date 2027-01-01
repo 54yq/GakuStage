@@ -16,6 +16,7 @@ await page.route('**/*',r=>{
 const urlFor=await require('./mock_stage_covers.cjs')(page,data)
 await page.addInitScript(ids=>{
  let cb,state={mountStatus:0,sourceKind:0,timelinePreparation:false,performers:[]}
+ if(sessionStorage.loadingTest) Object.assign(state,JSON.parse(sessionStorage.loadingTest))
  window.calls=[]
  window.ops=[]
  window.read=()=>state
@@ -111,6 +112,29 @@ await waitForCover('hski_jacket',true)
 console.log('PASS page requests, singer, common and console')
 await page.evaluate(()=>window.setState({mountStatus:0,sourceKind:0,activeStageId:''}))
 await page.waitForFunction(()=>!document.querySelector('#console-thumb button'))
+// Open during a mount, first with the idle native index, then with only the
+// WebView's persisted mapping. No missing cover may be queued while loading.
+const hit=demand.keys[0], missing=demand.keys[1]
+const seed={mountStatus:2,resourceVersion:{database:705100,revision:116}}
+const cached={...seed,coverIndex:{[hit]:urlFor(hit).slice(-36,-4),[missing]:'../invalid'}}
+async function reopen(state) {
+ await page.evaluate(value=>{sessionStorage.clear();sessionStorage.loadingTest=JSON.stringify(value)},state)
+ await page.reload()
+ await page.waitForFunction(()=>window.coverRequests.length>=2)
+}
+for(const state of [cached,seed]){
+ await reopen(state)
+ await page.waitForFunction(key=>document.querySelector('img[data-cover-key="'+key+'"]')?.naturalWidth>0,hit)
+ assert.equal(await page.locator('img[data-cover-key="'+missing+'"]').first().getAttribute('src'),null)
+ assert(await page.evaluate(()=>window.coverRequests.slice(1).every(keys=>!keys.length)))
+ await page.waitForFunction(()=>localStorage.getItem('stage.coverIndex.v1'))
+}
+await page.evaluate(()=>{window.releaseCovers=true;window.setState({mountStatus:1})})
+await page.waitForFunction(key=>window.coverRequests.slice(1).some(keys=>keys.includes(key)),missing)
+await page.waitForFunction(key=>!!document.querySelector('img[data-cover-key="'+key+'"][src]'),missing)
+await reopen({...seed,resourceVersion:{database:705100,revision:117}})
+assert.equal(await page.locator('img[data-cover-key="'+hit+'"]').first().getAttribute('src'),null)
+console.log('PASS cached mount, warm reload, deferred misses and revision change')
 assert.deepEqual(errors,[])
 console.log('PASS')
 }finally{await browser.close()}

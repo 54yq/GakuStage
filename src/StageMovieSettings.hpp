@@ -3,7 +3,7 @@ namespace GakuStage {
 struct MovieSettings {
     std::string format="mp4", encoder="auto", size="fit1080";
     std::string audioCodec="aac";
-    bool nvencP7=false;
+    bool nvencP7=false,lightSharpen=false;
     bool bars=false,lyrics=false;
     bool Overlay()const{return clean && (bars || lyrics);}
     bool fast=false,offline=false,clean=false,range=false,window=true;
@@ -65,6 +65,11 @@ struct MovieSettings {
            (rateControl=="cq" ? (cq<1 || cq>51) : cq!=0))return "CQ 须为 1 至 51 的整数。";
         peakMbps=unsigned(peak);customCq=unsigned(cq);
         clean=args.BoolPath("clean",false);
+        lightSharpen=args.BoolPath("lightSharpen",false);
+        const bool lightRate=(bitrateMbps==80 && peakMbps==120) || (bitrateMbps==60 && peakMbps==90);
+        if(lightSharpen && (!nvencP7 || !clean || size!="2160" || args.IntPath("fps",0)!=120 ||
+           rateControl!="vbr" || !lightRate || args.BoolPath("fast",false)))
+            return "轻锐化仅用于 B站 4K120 的 60/90 或 80/120 Mbps 增强预设。";
         bars=clean && args.BoolPath("bars",false);
         lyrics=clean && args.BoolPath("lyrics",false);
         window=!clean && !args.BoolPath("legacyPresent",false);

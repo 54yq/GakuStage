@@ -25,6 +25,8 @@ def sample(content, at_end):
 class TimelineTest(unittest.TestCase):
     def test_sources(self):
         self.assertEqual(delta.source_name("env_3d_prod_hifstage-00-00-noon-actor-stage-timeline.bundle"), "tln_hif_final-001_battle")
+        self.assertEqual(delta.source_name("env_3d_prod_hifstage-00-00-noon-exam-final02-actor-stage-timeline.bundle"),
+                         "tln_hif_final-002_battle")
         for mode in ("", "-actor"):
             key = f"env_3d_live_hifstage-00-00-noon{mode}-stage-timeline.bundle"
             self.assertEqual(delta.source_name(key), "tln_hif_final-001_battle")

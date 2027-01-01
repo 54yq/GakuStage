@@ -62,6 +62,9 @@ await page.addInitScript(ids=>{
  setTimeout(()=>cb({data:{id,type:'response',ok:true,result}}),0)
  }}
 },data.stages.map(v=>v.id).concat(data.endings.flatMap(c=>c.endingChoices.map(v=>v.scene))))
+// Native availability lists physical scenes. Card indices include the virtual exam entries.
+const {songCatalog}=await import('../frontend/ending-songs.js')
+data.stages=songCatalog(data)
 await page.goto('https://local.test/index.html')
 
 await page.locator('#cards article .cardJacket').first().waitFor()
@@ -171,19 +174,24 @@ await choose(initial)
 await all()
 await defaults('')
 assert.equal(await page.locator('#cards article .meta').first().textContent(),initialInfo)
-assert.equal(await page.locator('#cards article').count(),74)
-assert.equal(await page.locator('#cnt-all').textContent(),'74')
-assert.equal(await page.locator('#cnt-standalone').textContent(),'7')
+assert.equal(await page.locator('#cards article').count(),82)
+assert.equal(await page.locator('#cnt-all').textContent(),'82')
+assert.equal(await page.locator('#cnt-standalone').textContent(),'15')
 assert.equal(await page.locator('option[value=venue]').count(),0)
 await tab('考试舞台')
-const exams=['audition','courtyard'].map(k=>'env_3d_live_'+k+'-00-00-noon').concat('env_3d_prod_hifstage-00-00-noon',rooms)
+const hif='env_3d_prod_hifstage-00-00-noon'
+const exams=[...['','-exam-easy','-exam-hard','-exam-veryhard'].map(s=>'env_3d_live_audition-00-00-noon'+s),
+ ...['00-evening','00-noon','01-noon'].map(s=>'env_3d_live_courtyard-00-'+s),hif,hif+'-exam-final02',...rooms.slice(0,3),
+ rooms[2]+'-exam-easy',rooms[2]+'-exam-hard',rooms[3]]
 assert.deepEqual(await page.locator('#cards .asset').allTextContents(),exams)
 assert.equal(await modes.count(),0)
 for(const id of exams){
  const tile=card({artId:id})
  assert.equal(await tile.locator('.go').count(),1)
  await tile.locator('.cardDetail').click()
- assert.match(await page.locator('dialog .detailName p').textContent(),/站位/)
+ const detail=await page.locator('dialog .detailName p').textContent()
+ assert.match(detail,/站位/)
+ if(id.startsWith(rooms[2])||id===rooms[3])assert.match(detail,/决赛 · 原版灯光与大屏/)
  await page.keyboard.press('Escape')
 }
 await all()
@@ -340,10 +348,13 @@ await page.locator('[data-page=library]').click()
 await tab('考试舞台')
 for (const id of exams){
  const bgm=card({artId:id}).locator('select[data-key^="examMusic:"]')
- if(id.includes('courtyard'))await bgm.selectOption('sud_bgm_produce_audition-02')
+ if(id.includes('courtyard')){
+  assert.equal(await bgm.inputValue(),id.includes('00-01-noon')?'sud_bgm_produce_3rd-selection-audition-01':'')
+  await bgm.selectOption('sud_bgm_produce_audition-02')
+ }
  await card({artId:id}).locator('img[data-kind=live]').first().evaluate(img=>img.decode())
  const expected=await bgm.inputValue()
- assert.equal(expected,'sud_bgm_produce_'+(id.includes('courtyard')?'audition-02':id.includes('hifstage')?'3rd-final-audition-01':'2nd-audition-001'))
+ assert.equal(expected,'sud_bgm_produce_'+(id.includes('courtyard')?'audition-02':id.endsWith('final02')?'3rd-final-audition-09':id===hif?'3rd-final-audition-01':'2nd-audition-001'))
  await card({artId:id}).locator('.go').click()
  await page.waitForFunction(id=>window.calls.at(-1)?.id===id,id)
  assert.equal(await page.evaluate(()=>window.calls.at(-1).version),'')
@@ -359,8 +370,9 @@ for (const id of exams){
  await page.waitForFunction(()=>window.read().audioTime===120)
  assert.equal(await page.evaluate(()=>window.read().time),0)
  const count=await page.evaluate(()=>window.calls.length)
- await dispatch(singer,'sud_bgm_produce_3rd-final-audition-09')
- await page.waitForFunction(()=>window.read().examMusic==='sud_bgm_produce_3rd-final-audition-09')
+ const alternate='sud_bgm_produce_3rd-final-audition-'+(id.endsWith('final02')?'01':'09')
+ await dispatch(singer,alternate)
+ await page.waitForFunction(v=>window.read().examMusic===v,alternate)
  await page.waitForFunction(()=>document.querySelector('#transport-position').max==='135')
  assert.equal(await bar.inputValue(),'0')
  await dispatch(singer,'')

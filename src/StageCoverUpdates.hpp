@@ -17,6 +17,7 @@ class StageCoverUpdates {
     struct Check {
         std::string resource, key;
         int attempts{};
+        bool checked{};
     };
     struct Source {
         Path path;
@@ -37,6 +38,16 @@ class StageCoverUpdates {
     Path folder;
     std::deque<std::string> audit;
     std::set<std::wstring> retained;
+    // Reuse the bounded idle audit. Never walk the cache from a status call.
+    std::map<std::string,std::vector<std::string>> aliases;
+    std::map<std::wstring,std::vector<std::string>> byDigest;
+    std::string localIndex;
+    std::map<std::string,std::string> diskHits;
+    std::future<void> saving;
+    uint64_t saveAfter{};
+    bool indexDirty{};
+    std::deque<std::string> probe;
+    bool indexReady{};
     std::filesystem::directory_iterator files;
     bool auditing{}, auditStarted{};
     size_t removed{}, skipped{};
@@ -137,10 +148,18 @@ class StageCoverUpdates {
             bool(flags&FILE_ATTRIBUTE_DIRECTORY)==directory;
     }
     void BeginAudit() {
+        aliases.clear();
+        byDigest.clear();
+        localIndex="{";
+        diskHits.clear();
+        indexReady=false;
         // Include discovered singers before deciding that a digest is orphaned.
         if(!Plain(folder,true)) return;
         std::set<std::string> unique;
-        for(auto& [key,name]:resources) unique.insert(name);
+        for(auto& [key,name]:resources) {
+            unique.insert(name);
+            aliases[name].push_back(key);
+        }
         audit.assign(unique.begin(),unique.end());
         auditing=!audit.empty();
     }
@@ -164,6 +183,9 @@ class StageCoverUpdates {
                     return;
                 }
                 retained.emplace(hit.digest.begin(),hit.digest.end());
+                auto& keys=byDigest[std::wstring(hit.digest.begin(),hit.digest.end())];
+                auto& names=aliases.at(audit.front());
+                keys.insert(keys.end(),names.begin(),names.end());
                 audit.pop_front();
                 if(audit.empty() && Plain(folder,true)) files=std::filesystem::directory_iterator(folder);
             }
@@ -172,6 +194,19 @@ class StageCoverUpdates {
             for(int n=0;n<3 && files!=end;++n) {
                 auto file=files->path();
                 ++files;
+                const auto name=file.filename().wstring();
+                if(name.size()==41 && name.starts_with(L"octo-") && name.ends_with(L".png")) {
+                    const auto id=name.substr(5,32);
+                    if(auto found=byDigest.find(id); found!=byDigest.end() && Plain(file,false) && Present(file)) {
+                        for(auto& key:found->second) {
+                            diskHits[key]=file.filename().string().substr(5,32);
+                            if(localIndex.size()>1) localIndex+=",";
+                            localIndex+="\""+key+"\":\""+file.filename().string().substr(5,32)+"\"";
+                        }
+                        byDigest.erase(found);
+                        continue;
+                    }
+                }
                 if(!Obsolete(file)) continue;
                 std::error_code ec;
                 if(Plain(folder,true) && Plain(file,false) && std::filesystem::hard_link_count(file,ec)==1 &&
@@ -180,6 +215,10 @@ class StageCoverUpdates {
             }
             if(files!=end) return;
             auditing=false;
+            localIndex+="}";
+            indexReady=indexDirty=true;
+            aliases.clear();
+            byDigest.clear();
             if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
                 ("[GakuStage] Cover cleanup digests="+std::to_string(retained.size())+
                  " removed="+std::to_string(removed)+" skipped="+std::to_string(skipped)).c_str());
@@ -283,10 +322,57 @@ class StageCoverUpdates {
                 append(key,"available");
         json+="}";
     }
+    // Cache metadata lives beside the UI, outside the release ZIP. Saving it
+    // never blocks the render thread or changes any PNG / user configuration.
+    void SaveIndex(uint64_t now) {
+        if (!indexDirty || !indexReady || now<saveAfter ||
+            (saving.valid() && saving.wait_for(std::chrono::seconds(0))!=std::future_status::ready)) return;
+        for (const auto& [key,hash]:published) diskHits[key]=hash;
+        std::string data=R"({"revision":")"+std::to_string(database)+"-"+std::to_string(revision)+R"(","entries":{)";
+        bool first=true;
+        for (const auto& [key,hash]:diskHits) {
+            if (!first) data+=',';
+            first=false;
+            data+='"'+key+"\":\""+hash+'"';
+        }
+        data+="}}";
+        auto path=folder.parent_path()/L"stage-cover-index.json";
+        saving=std::async(std::launch::async,[path,data=std::move(data)]{
+            if (!Plain(path.parent_path(),true)) return;
+            auto tmp=path.wstring()+L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";
+            HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (h==INVALID_HANDLE_VALUE) return;
+            DWORD n{};
+            bool ok=WriteFile(h,data.data(),DWORD(data.size()),&n,nullptr) && n==data.size();
+            CloseHandle(h);
+            if (!ok || !MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
+        });
+        indexDirty=false;
+        saveAfter=now+1500;
+    }
+
     void Publish(const std::string& key,const std::string& digest) {
         if(digest.empty()) published.erase(key);
-        else published[key]=digest;
+        else {
+            published[key]=digest;
+            auto hit=diskHits.find(key);
+            if(hit==diskHits.end() || hit->second!=digest) indexDirty=true;
+        }
         Refresh();
+    }
+    // An outstanding network request must not hide cached hits after a scroll,
+    // cover switch or panel reload. Never start a download from this pass.
+    template<class Resolve>
+    void ProbeCached(Resolve resolve) {
+        for(int i=0;i<8 && !probe.empty();++i) {
+            auto key=std::move(probe.front());
+            probe.pop_front();
+            if(published.contains(key) || !resources.contains(key)) continue;
+            Source hit;
+            if(!resolve(resources.at(key),hit) || hit.digest.empty()) continue;
+            const auto path=folder/("octo-"+hit.digest+".png");
+            if(Plain(folder,true) && Plain(path,false) && Present(path)) Publish(key,hit.digest);
+        }
     }
     static bool Present(const Path& file) {
         char head[8]{};
@@ -332,17 +418,34 @@ public:
             if(Safe(key) && seen.insert(key).second) list.push_back(key);
             if(list.size()==160) break;
         }
-        if(list!=visible) { visible=std::move(list); dirty=true; }
+        if(list!=visible) {
+            visible=std::move(list);
+            dirty=true;
+            if(ticket || writer.valid()) probe.assign(visible.begin(),visible.end());
+        }
     }
     const std::string& Json() const { return json; }
+    const std::string& Json(const StageResourceVersion& version) const {
+        static const std::string empty="{}";
+        return database==version.database && revision==version.revision ? json : empty;
+    }
+    const std::string* LocalIndex(const StageResourceVersion& version) const {
+        return indexReady && database==version.database && revision==version.revision ? &localIndex : nullptr;
+    }
     void Shutdown() {
         if(writer.valid()) writer.wait();
+        if(saving.valid()) saving.wait();
         ticket.reset();
     }
     void Tick(UnityIl2CppBridge& il,const StageResourceVersion& version,const std::wstring& ui,
               uint64_t now,GakuLogService* log) {
-        if(!version.revision || !version.database || now<next || !il.ready) return;
+        if(!version.revision || !version.database || !il.ready) return;
         try {
+            if(database==version.database && revision==version.revision) {
+                if (!probe.empty()) ProbeCached([&](auto& name,Source& hit){return Lookup(il,name,hit);});
+                SaveIndex(now);
+            }
+            if(now<next) return;
             if(writer.valid()) {
                 if(writer.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
                 bool ok=writer.get();
@@ -355,6 +458,8 @@ public:
                (pending.empty() && retryScan && now>=retryScan)) {
                 ticket.reset(); source={}; pending.clear();
                 retryScan=0; finished=false; dirty=true; published.clear(); json="{}";
+                indexReady=indexDirty=false;
+                probe.clear(); diskHits.clear();
                 if(!Plan(ui)) { database=revision=0; next=now+30000; return; }
                 database=version.database; revision=version.revision;
                 if(log && log->write) log->write(log->context,GAKU_LOG_INFO,
@@ -376,10 +481,11 @@ public:
                 auditStarted=true;
                 BeginAudit();
             }
-            if(pending.empty()) AuditStep([&](auto& name,Source& hit){return Lookup(il,name,hit);},log);
+            if(pending.empty() || ticket) AuditStep([&](auto& name,Source& hit){return Lookup(il,name,hit);},log);
             for(int budget=0;budget<4 && !pending.empty();++budget) {
                 auto& check=pending.front();
                 if(!ticket) {
+                    if(published.contains(check.key)) { pending.pop_front(); continue; }
                     source={};
                     if(!Lookup(il,check.resource,source)) { Complete(false,now,log); return; }
                     if(source.digest.empty()) {
@@ -391,6 +497,13 @@ public:
                     if(Present(folder/("octo-"+source.digest+".png"))) {
                         Publish(check.key,source.digest);
                         pending.pop_front(); continue;
+                    }
+                    // Probe the rest of this page before starting a slow transfer.
+                    if(!check.checked && pending.size()>1) {
+                        check.checked=true;
+                        pending.push_back(std::move(check));
+                        pending.pop_front();
+                        continue;
                     }
                     ticket=NativeOctoDownload::Start(il,{check.resource},true);
                 }

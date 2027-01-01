@@ -266,7 +266,9 @@ private:
                 throw std::runtime_error("本地修正索引无效。");
             if (NativeTimelineSource::Replaced(result.name)) continue;
             const auto scene = selector.substr(0,selector.size()-7);
-            if (!request.empty() && selector != timeline && request != scene && !request.starts_with(scene+"-"))
+            // Exam variants have independent selectors, even on the same environment.
+            const bool inherit = request.find("-exam-") == std::string::npos && request.starts_with(scene+"-");
+            if (!request.empty() && selector != timeline && request != scene && !inherit)
                 continue;
             if (outputs.try_emplace(result.name,result).second && std::filesystem::exists(assets/result.name) &&
                 !LiveBundleMountRunner::VerifyOctoFile(assets/result.name,result.size,result.sha256,false))

@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from stage_resources import Library, NAME
+from exam_profiles import HIF, NIA, LOCATIONS, NIA_OUTDOOR, request_key, source_name
 
 
-def check(package, reference, game):
+def check(package, reference, game, native_test=None):
     with TemporaryDirectory(dir=package.parent) as tmp, ZipFile(package) as z:
         root = Path(tmp)
         plugins = root / "GakuLoader/plugins"
@@ -28,7 +29,7 @@ def check(package, reference, game):
         library.dll = Library(game/"GakuLoader/plugins/GakuStage/Assets").zstd()
         bindings = [line.split() for line in (prepare/"corrections.tsv").read_text().splitlines()]
         profiles = list(reference.glob("*.performance.json"))
-        assert len(profiles) == 7
+        assert {p.name.removesuffix(".performance.json") for p in profiles} == set(LOCATIONS)
         targets = set()
         for path in profiles:
             assert library.unpack(path.name) == path.read_bytes()
@@ -40,13 +41,19 @@ def check(package, reference, game):
                     side = reference/(bundle+suffix)
                     if side.exists():
                         assert library.unpack(side.name) == side.read_bytes()
-            selected = [row for row in bindings if row[:2] == [profile["stage"]+".bundle", target]]
+            key = path.name.removesuffix(".performance.json")
+            selected = [row for row in bindings if row[:2] == [request_key(key)+".bundle", target]]
+            assert all(row[4] == source_name(key)+".bundle" for row in selected)
             assert selected, path
+            if key in NIA_OUTDOOR:
+                assert {row[1] for row in bindings if row[0] == key+".bundle"} == {target}
+                shared = json.loads(library.unpack(NIA_OUTDOOR[key]+".performance.json"))
+                assert shared["timeline"] == target
             for row in selected:
                 relative = Path("octo/v1/400")/row[5]
                 (root/relative).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(game/relative, root/relative)
-        assert len(targets) == 6
+        assert len(targets) == 11 and "exam-actor-only.bundle" not in targets
         cmd = [str((prepare/"python.exe").resolve()), "-B", "stage_corrections.py"]
         def run(*args):
             return subprocess.run(cmd+list(args), cwd=prepare, capture_output=True)
@@ -55,10 +62,16 @@ def check(package, reference, game):
             assert not result.returncode, result.stderr
             for name in targets:
                 assert (assets/name).read_bytes() == (reference/name).read_bytes(), name
+        if native_test:
+            for key in (HIF, NIA):
+                original = json.loads(library.unpack(key+".performance.json"))["timeline"]
+                (assets/original).write_bytes(b"user variant")
+            subprocess.run([str(native_test.resolve()), "--exam-selectors",
+                            str(assets.relative_to(root))], cwd=root, check=True)
         name = min(targets)
         (assets/name).write_bytes(b"user variant")
         assert run(name).returncode and (assets/name).read_bytes() == b"user variant"
-        print("PASS 7 profiles, 6 exact timelines, repeat preparation and custom file protection")
+        print(f"PASS {len(profiles)} profiles, {len(targets)} exact timelines, repeat preparation and custom file protection")
 
 
 if __name__ == "__main__":

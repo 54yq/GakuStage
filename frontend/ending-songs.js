@@ -18,11 +18,26 @@ hif.push(music('3rd-selection-audition-01','HIF · 选拔赛'),muted)
 const tracksFor=preferred=>Array.from(new Map([...preferred,...nia,...first,...hif]))
 const rooms=['室内选拔厅','隔音试演室','露天会场 A','露天会场 B']
 const produce=rooms.map((_,i)=>'env_3d_prod_audition-0'+i+'-00-noon')
+const niaFinal='env_3d_live_audition-00-00-noon'
+const hifFinal='env_3d_prod_hifstage-00-00-noon'
+const screens=[['','普通'],['-exam-easy','简单'],['-exam-hard','困难'],['-exam-veryhard','极难']]
+const variants=new Map([
+ [niaFinal,screens.slice(1).map(([suffix])=>niaFinal+suffix)],
+ [produce[2],screens.slice(1,3).map(([suffix])=>produce[2]+suffix)],
+ [hifFinal,[hifFinal+'-exam-final02']]
+])
 const exams=new Map([
- ['env_3d_live_audition-00-00-noon',['NIA · 决赛主舞台','N.I.A · 选拔赛对战轴 · 3 个站位',nia]],
- ['env_3d_live_courtyard-00-00-noon',['初 · 学园中庭','期中考试 · 通用待机动作 · 3 个站位 · 配乐可手选',first]],
- ['env_3d_prod_hifstage-00-00-noon',['H.I.F · 决赛主舞台','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
- ...produce.map((id,i)=>[id,['NIA · '+rooms[i],'N.I.A · '+(i<2?'室内选拔':'户外选拔')+' · 3 个站位 · 暂未确定轮次',nia]])
+ ...screens.map(([suffix,label])=>[niaFinal+suffix,['NIA · 决赛 · '+label,'Live 场地 · '+label+'难度大屏 · 3 个站位',nia]]),
+ ['env_3d_live_courtyard-00-00-noon',['初 · 期中考试','学园中庭 · 白天 · 3 个站位 · 配乐可手选',first]],
+ ['env_3d_live_courtyard-00-00-evening',['初 · 期末考试','学园中庭 · 傍晚 · 3 个站位 · 配乐可手选',first]],
+ ['env_3d_live_courtyard-00-01-noon',['H.I.F · 选拔赛','学园中庭 · 选拔赛布景 · 3 个站位',[hif[9],...hif]]],
+ [hifFinal,['H.I.F · 决赛第一战','HIF · 第一战动作轴 · 5 个站位 · 配乐可手选',hif]],
+ [hifFinal+'-exam-final02',['H.I.F · 决赛第二战','HIF · 第二战动作轴 · 1 个站位 · 配乐可手选',[hif[8],...hif]]],
+ ...produce.slice(0,2).map((id,i)=>[id,['NIA · '+rooms[i],'N.I.A · 第'+(i+1)+'轮选拔 · 3 个站位',nia]]),
+ ...screens.map(([suffix,label],i)=>{
+  const room=i===3?3:2
+  return [produce[room]+(room===2?suffix:''),['NIA · '+rooms[room]+' · '+label,'决赛 · 原版灯光与大屏 · 3 个站位',nia]]
+ })
 ])
 export function songCatalog(data,media={}) {
  const songs=new Map()
@@ -33,8 +48,11 @@ export function songCatalog(data,media={}) {
    songs.set(entry.artId,choices)
   }
  }
- const stages=[...data.stages]
- for(const id of produce)if(!stages.some(s=>s.id===id))stages.push({id,timeOfDay:'白天',musicTitle:''})
+ const scenes=[...data.stages]
+ for(const id of produce)if(!scenes.some(s=>s.id===id))scenes.push({id,timeOfDay:'白天',musicTitle:''})
+ const stages=scenes.flatMap(stage=>[stage,...(variants.get(stage.id)??[])
+  .filter(id=>!scenes.some(s=>s.id===id))
+  .map(id=>({id,examScene:stage.id,timeOfDay:stage.timeOfDay,musicTitle:''}))])
  return stages.map(stage=>{
   const exam=exams.get(stage.id)
   const art=media[stage.id]

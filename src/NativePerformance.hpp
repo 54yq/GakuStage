@@ -1,4 +1,5 @@
 #pragma once
+#include "StageStall.hpp"
 #include "NativeActorProps.hpp"
 #include "StageLiveWind.hpp"
 #include "ActorMovementRoot.hpp"
@@ -58,6 +59,7 @@ class NativePerformance {
     friend struct PhotographyLayoutTest;
     friend struct HiddenActorShadowTest;
     GakuLogService actorReturnLog{};
+    ULONGLONG nextWakeTrace{};
     using Vec = std::array<float, 3>;
     using Quat = std::array<float, 4>;
     struct Actor { int id; std::wstring label; void* player; void* root; void* head; void* controller; void* animation; bool actorsAdded; unsigned eyeBoneMask; std::array<void*, 2> eyes; void* rightHand; void* leftHand; float humanScale; void* seatPelvis; std::string character; void* movementRoot{}; int controllerId{}; float modelScaleBase{}; };
@@ -1242,7 +1244,8 @@ class NativePerformance {
     const char* letterboxParent = "unbound";
     unsigned letterboxNativeSurfaces{};
     unsigned probeTicks{};
-    ULONGLONG cameraDeadline{};
+    CameraWriteWatchdog cameraWatchdog{};
+    ULONGLONG cameraBeginMs{}, cameraEndMs{};
     StageSwingProbe swingProbe;
     bool bindingValid{};
     bool cameraBound{};
@@ -2038,6 +2041,14 @@ class NativePerformance {
         photographyPlayback.ReleaseUnselected(il, bound);
     }
 
+    // Emit only on a cast transition or a failed operation. Never sample graphs on steady ticks.
+    void CastEvent(const char* phase, size_t slot, int id, const std::string& detail = {}) const {
+        if (engineLive || !actorReturnLog.write) return;
+        const auto msg = std::string("[GakuStage][PhotoCast] phase=") + phase +
+            " slot=" + std::to_string(slot) + " actor=" + std::to_string(id) + detail;
+        actorReturnLog.write(actorReturnLog.context, GAKU_LOG_INFO, msg.c_str());
+    }
+
     PhotographyPreparation PreparePhotographyPlacement(UnityIl2CppBridge& il,
             const std::array<int, nativeActorSlots>& incoming, double seconds,
             const std::array<PerformerPlacement, nativeActorSlots>& settings, const Vec& alignment) {
@@ -2056,8 +2067,13 @@ class NativePerformance {
                 });
                 auto* player = actor != actors.end() && actor->player ? il.gcTarget(actor->player) : nullptr;
                 auto* root = actor != actors.end() && actor->root ? il.gcTarget(actor->root) : nullptr;
-                if (!root || !StagePhotographyPlayback::IsPlaying(il, player) ||
-                    !settlingPhotography[slot].Capture(il, root)) {
+                const bool playing = root && StagePhotographyPlayback::IsPlaying(il, player);
+                int activeBones = -1;
+                const bool captured = playing && settlingPhotography[slot].Capture(il, root, &activeBones);
+                CastEvent(!root ? "root_missing" : !playing ? "player_unavailable" :
+                    !captured ? "physics_capture_failed" : "physics_captured", slot, incoming[slot],
+                    " activeBones=" + std::to_string(activeBones) + StagePhotographyPlayback::DescribeGraph(il,player));
+                if (!captured) {
                     swingOriginStatus = "photography_physics_unavailable";
                     return PhotographyPreparation::Failed;
                 }
@@ -2072,6 +2088,9 @@ class NativePerformance {
                 const auto& setting = settings[slot];
                 const bool moves = (setting.followLayout && layout.Has(slot)) ||
                     setting.offset != Vec{} || setting.yaw != 0;
+                CastEvent("placement", slot, incoming[slot], " required=" + std::to_string(moves) +
+                    " ready=" + std::to_string(PlacementReady()) + " layout=" + std::to_string(layout.Has(slot)) +
+                    " applied=" + std::to_string(preparingPlacements[slot].hasLastPosition));
                 if (moves && !preparingPlacements[slot].hasLastPosition) {
                     swingOriginStatus = "photography_placement_unavailable";
                     return PhotographyPreparation::Failed;
@@ -2089,8 +2108,9 @@ class NativePerformance {
             const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& value) {
                 return value.id == incoming[slot];
             });
-            if (actor == actors.end() || !actor->player ||
-                !StagePhotographyPlayback::IsPlaying(il, il.gcTarget(actor->player))) {
+            auto* player = actor != actors.end() && actor->player ? il.gcTarget(actor->player) : nullptr;
+            if (!player || !StagePhotographyPlayback::IsPlaying(il, player)) {
+                CastEvent("settle_player_lost",slot,incoming[slot],StagePhotographyPlayback::DescribeGraph(il,player));
                 swingOriginStatus = "photography_physics_unavailable";
                 return PhotographyPreparation::Failed;
             }
@@ -2098,11 +2118,15 @@ class NativePerformance {
         }
         if (!stable) {
             if (GetTickCount64() < photographyDeadline) return PhotographyPreparation::Waiting;
+            for (size_t i=0; i<incoming.size(); ++i) if (incoming[i])
+                CastEvent("settle_timeout",i,incoming[i]," frame=" + std::to_string(frame) +
+                    " stableFrames=" + std::to_string(settlingPhotography[i].StableFrames()));
             swingOriginStatus = "photography_settle_timeout";
             return PhotographyPreparation::Failed;
         }
 
         for (size_t slot = 0; slot < incoming.size(); ++slot) {
+            if (incoming[slot]) CastEvent("settled",slot,incoming[slot]);
             settlingPhotography[slot].Clear(il);
             if (!preparingPlacements[slot].root) continue;
             ReleasePlacement(il, placementLeases[slot]);
@@ -2859,6 +2883,9 @@ class NativePerformance {
     bool ConfigureActors(UnityIl2CppBridge& il, const std::array<int, nativeActorSlots>& selected) {
         auto* director = actorDirector ? il.gcTarget(actorDirector) : nullptr;
         if (!director || !ActorReady() || !setBinding || !clearBinding) {
+            CastEvent("director_unavailable",0,selected[0]," director=" + std::to_string(director!=nullptr) +
+                " ready=" + std::to_string(ActorReady()) + " set=" + std::to_string(setBinding!=nullptr) +
+                " clear=" + std::to_string(clearBinding!=nullptr));
             SyncVirtualActors(il,{});
             return false;
         }
@@ -2921,24 +2948,32 @@ class NativePerformance {
         }
         for (size_t i = 0; i < tracks.size(); ++i) {
             if (!ActorSlotReady(i)) {
+                if (selected[i]) CastEvent("slot_unavailable",i,selected[i]);
                 ok &= selected[i] == 0;
                 continue;
             }
             auto* track = il.gcTarget(tracks[i]);
             const auto actor = std::find_if(actors.begin(), actors.end(), [&](const Actor& a) { return a.id == selected[i]; });
             const bool useModelRig = actor != actors.end() && actor->actorsAdded && !forceAuthoredMotion[i];
-            ok &= actorFaceVariants.Select(il, i, {});
-            ok &= actorMotionVariants.Select(il, i, {});
-            if (actor == actors.end()) ok &= actorRigMotions.Select(il, i, false);
+            const auto check = [&](const char* operation, bool success) {
+                if (!success && !engineLive)
+                    CastEvent("binding_failed",i,selected[i],std::string(" operation=") + operation +
+                        " found=" + std::to_string(actor!=actors.end()) + " track=" + std::to_string(track!=nullptr) +
+                        " modelRig=" + std::to_string(useModelRig));
+                ok &= success;
+            };
+            check("face_reset", actorFaceVariants.Select(il, i, {}));
+            check("motion_reset", actorMotionVariants.Select(il, i, {}));
+            if (actor == actors.end()) check("rig_reset", actorRigMotions.Select(il, i, false));
             if (actor != actors.end()) {
                 const auto delimiter = actor->label.find(L" | ");
                 auto character = actor->label.substr(0, delimiter);
                 const auto modelPrefix = character.find(L"chr_");
                 if (modelPrefix != std::wstring::npos && character.size() >= modelPrefix + 8)
                     character = character.substr(modelPrefix + 4, 4);
-                ok &= actorRigMotions.Select(il, i, useModelRig, character);
-                ok &= actorMotionVariants.Select(il, i, character,
-                    !useModelRig && (selectedFaces[i] != L"auto" || nativeVocalFaces[i].empty()));
+                check("rig_select", actorRigMotions.Select(il, i, useModelRig, character));
+                check("motion_select", actorMotionVariants.Select(il, i, character,
+                    !useModelRig && (selectedFaces[i] != L"auto" || nativeVocalFaces[i].empty())));
                 // A face variant is composed over the common motion and is only
                 // used where no slot-specific secondary-bone adaptation owns it.
                 if (actorRigMotions.Status(i) != std::string_view("model_rig")) {
@@ -2947,19 +2982,20 @@ class NativePerformance {
                     const std::wstring automatic = !nativeVocalFaces[i].empty()
                         ? nativeVocalFaces[i]
                         : (multiSlotStage ? std::wstring{} : character);
-                    ok &= actorFaceVariants.Select(il, i, choice == L"auto" ? automatic : choice);
+                    check("face_select", actorFaceVariants.Select(il, i, choice == L"auto" ? automatic : choice));
                 }
             }
             if (actor == actors.end()) {
                 void* args[]{track};
-                ok &= il.InvokeSetter(clearBinding, director, args) && selected[i] == 0;
+                check("clear_binding", il.InvokeSetter(clearBinding, director, args) && selected[i] == 0);
             } else {
                 auto* target = engineLive ? (ok ? liveBinder->ActorTarget(il,track) : nullptr) : il.gcTarget(actor->player);
                 void* args[]{track,target};
-                ok &= target && il.InvokeSetter(setBinding, director, args);
+                check("set_binding", target && il.InvokeSetter(setBinding, director, args));
             }
         }
         bindingValid = ok && (engineLive || std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; }) || il.InvokeSetter(rebuild, director, nullptr));
+        if (ok && !bindingValid) CastEvent("rebuild_failed",0,selected[0]);
         directorTracks={};
         if(bindingValid){
             BindStageActorIk(il, selected);
@@ -3880,6 +3916,12 @@ private:
             return;
         }
         if (!self.stageOutput.OriginalSuspended(il)) return;
+        // CameraWritten is restricted to the Tick thread above.
+        self.cameraBeginMs=GetTickCount64();
+        struct CameraEndStamp {
+            ULONGLONG& end;
+            ~CameraEndStamp() { end=GetTickCount64(); }
+        } stamp{self.cameraEndMs};
         self.PresentMovie(il);
         if (!self.FinishOutput(il,camera,transform)) return;
         if (self.engineLive && self.bindingValid && !self.engineTransport.running)
@@ -3958,7 +4000,7 @@ private:
             std::abs(position[1] - expectedY) < .002f &&
             std::abs(position[2] - self.currentCamera.position[2]) < .002f) {
             ++self.cameraRenderWrites;
-            self.cameraDeadline = GetTickCount64() + 3000;
+            self.cameraWatchdog.Written(GetTickCount64());
             if ((!self.cameraOutputLogged || self.lastLoggedNativeSample != self.nativeCameraSample) && self.cameraLog.write) {
                 auto* klass = il.FindClass("UnityEngine", "Object");
                 auto* id = klass ? il.classGetMethod(klass, "GetInstanceID", 0) : nullptr;
@@ -5497,6 +5539,9 @@ public:
     uint64_t StageRenderFrames() const { return stageRenderFrames.load(std::memory_order_relaxed); }
     double OutputPoseTime() const { return cameraPoseSampleTime; }
     bool CanCountStageRenderFrames() const { return faceProbeFrame != nullptr; }
+    ULONGLONG CameraBeginMs() const { return cameraBeginMs; }
+    ULONGLONG CameraEndMs() const { return cameraEndMs; }
+    bool CameraRecoveryPending() const { return cameraWatchdog.grace; }
     int CameraShot() const { return cameraShot; }
     const char* PresetLensSource() const { return presetLensSource; }
     bool LetterboxActive() const { return presentationFit.Active() || letterbox.Active(); }
@@ -5849,7 +5894,8 @@ public:
         sampledFocusDistance = 0.f;
         Release(il, cameraHandle);
         Release(il, cameraTransform);
-        cameraDeadline = 0;
+        cameraWatchdog = {};
+        cameraBeginMs=cameraEndMs=0;
         cameraRenderWrites = 0;
         if ((outputBegins || sourceBegins) && cameraLog.write) {
             const auto msg = "[GakuStage] Camera audit outputBegins=" + std::to_string(outputBegins) +
@@ -6888,12 +6934,32 @@ public:
         const bool duplicate = std::any_of(selected.begin(), selected.end(), [&](int id) {
             return id != 0 && std::count(selected.begin(), selected.end(), id) > 1;
         });
+        const bool photoChange = !engineLive && !motionOwnsPose && selected != bound;
+        if (photoChange && GetTickCount64() >= nextWakeTrace && preparingCast == std::array<int,nativeActorSlots>{} && !duplicate) {
+            for (size_t i=0; i<selected.size(); ++i) if (selected[i] && selected[i]!=bound[i]) {
+                const auto a = std::find_if(actors.begin(),actors.end(),[&](const Actor& v){return v.id==selected[i];});
+                CastEvent("request",i,selected[i]," previous=" + std::to_string(bound[i]) +
+                    " time=" + std::to_string(seconds) + " paused=" + std::to_string(paused) +
+                    " slotReady=" + std::to_string(ActorSlotReady(i)) +
+                    (a==actors.end() ? std::string(" found=0") : " found=1 character=" + a->character +
+                        " added=" + std::to_string(a->actorsAdded) + " controller=" + std::to_string(a->controllerId) +
+                        StagePhotographyPlayback::DescribeGraph(il,a->player ? il.gcTarget(a->player) : nullptr)));
+            }
+        }
         if (!input.photography || motionOwnsPose || duplicate) {
+            if (duplicate && !motionOwnsPose) CastEvent("duplicate",0,selected[0]);
             ReleaseActorWriters(il);
             return std::all_of(selected.begin(), selected.end(), [](int id) { return id == 0; });
         }
         // Retry a failed clock restore without discarding the user's pending selection.
-        if (!PrepareActorVisibility(il, selected)) return true;
+        if (!PrepareActorVisibility(il, selected)) {
+            if (!engineLive && GetTickCount64() >= nextWakeTrace) {
+                CastEvent("wake_pending",0,selected[0]," sleeping=" + std::to_string(sleepingActors.size()));
+                nextWakeTrace = GetTickCount64() + 2000;
+            }
+            return true;
+        }
+        nextWakeTrace = 0;
         if (engineLive) {
             // Submit volume inputs to the bound cast. Never run the manual
             // graph, clock, placement or bone simulation paths below.
@@ -7095,7 +7161,10 @@ public:
                         photographyPlayback.SamplePlayers(il,true,true,0,getPosition,liveWind,bound,t,i,true);
                     }
                     ApplyPlacement(il,selected,seconds,settings,alignment,true,true);
-                    if(liveWind.enabled && !Evaluate(il,windPresentation,seconds)) return false;
+                    if(liveWind.enabled && !Evaluate(il,windPresentation,seconds)) {
+                        CastEvent("wind_failed",0,selected[0]);
+                        return false;
+                    }
                 }
                 if(comparisonFrame) initialResetComparison.beforeTimeline=snapshotComparisonActor();
                 const bool windPose=actorClock && !traceFirst && !comparisonFrame &&
@@ -7183,9 +7252,15 @@ public:
                 }
                 headHold.Apply(il);
                 pupilControl.ApplyBeforeRender(il);
+                if (photoChange && ActorsActive()) CastEvent("evaluated",0,selected[0],
+                    " time=" + std::to_string(seconds) + " held=" + std::to_string(keepSample));
                 return true;
             }
-        } else if (traceFirst) firstEvaluation.BindingFailed(il);
+            CastEvent("evaluation_failed",0,selected[0]," time=" + std::to_string(seconds));
+        } else {
+            CastEvent("configure_failed",0,selected[0]);
+            if (traceFirst) firstEvaluation.BindingFailed(il);
+        }
         liveWind.Clear(il);
         swingProbe.Stop(il, "actor_evaluation_failed");
         ConfigureActors(il, {});
@@ -7244,7 +7319,7 @@ public:
                 return false;
             }
             host.queryService(host.hostContext, GAKU_SERVICE_LOG, 1, sizeof(cameraLog), &cameraLog);
-            cameraDeadline = GetTickCount64() + 3000;
+            cameraWatchdog.Arm(GetTickCount64());
             cameraBridge = &il;
             cameraThread.store(GetCurrentThreadId(), std::memory_order_release);
             lightingProbe.ConnectStageDepth(il, host, camera);
@@ -7280,7 +7355,7 @@ public:
                 }
             }
         }
-        if (observingWrites && GetTickCount64() >= cameraDeadline) {
+        if (observingWrites && cameraWatchdog.Expired(GetTickCount64())) {
             cameraFailure = "没有在摄影渲染帧确认镜头写入，已交还相机。";
             ReleaseCamera(il);
             return false;

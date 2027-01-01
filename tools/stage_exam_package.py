@@ -5,6 +5,7 @@ from zipfile import ZipFile
 
 from prepared_bundle_source import WORKSPACE
 from stage_resources import Library, NAME
+from exam_profiles import LOCATIONS
 
 
 def merge_exam(previous, exam, work, index, replacements):
@@ -30,15 +31,13 @@ def merge_exam(previous, exam, work, index, replacements):
     (work / index.name).write_bytes(index.read_bytes())
     changes = {}
     profiles = sorted(assets.glob("*.performance.json"))
-    expected = {"env_3d_prod_hifstage-00-00-noon", "env_3d_live_audition-00-00-noon",
-                "env_3d_live_courtyard-00-00-noon-exam"}
-    expected.update(f"env_3d_prod_audition-0{i}-00-noon" for i in range(4))
+    expected = set(LOCATIONS)
     if {p.name.removesuffix(".performance.json") for p in profiles} != expected:
-        raise ValueError("Expected seven exam profiles in isolated output")
+        raise ValueError(f"Expected {len(expected)} exam profiles in isolated output")
     for path in profiles:
         data = path.read_bytes()
         profile = json.loads(data)
-        if profile["stage"] != path.name.removesuffix(".performance.json").removesuffix("-exam"):
+        if profile["stage"] != LOCATIONS[path.name.removesuffix(".performance.json")]:
             raise ValueError("Mismatched exam scene: "+path.name)
         changes[path.name] = data
         for bundle in (profile["stage"]+".bundle", profile["timeline"]):

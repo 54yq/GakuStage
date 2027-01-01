@@ -4,6 +4,36 @@
 
 namespace GakuStage {
 struct CameraFineTest {
+    static void ActorReadback() {
+        UnityIl2CppBridge il;
+        StageLightingProbe probe;
+        probe.bridge=&il;
+        assert(probe.ActorResult(nullptr)==R"({"additionalKeyword":null,"cookieKeyword":null,"controllersAfterExecute":null})");
+        static int count=2, indices[]{0,15}, id=-23;
+        static uint32_t data[]{42,0,0xffffffffu};
+        static int8_t enabled=1, disabled=0;
+        probe.boxedField=[](void* field,void*){return field;};
+        probe.keywordField=&enabled;
+        probe.cookieField=&disabled;
+        probe.keywordEnabled=const_cast<char*>("keyword");
+        probe.controllersField=&count;
+        probe.constantField=data;
+        probe.actorParts[0].offset=4;
+        probe.actorParts[0].bytes=8;
+        il.objectUnbox=il.objectGetClass=[](void* p){return p;};
+        il.classGetMethod=[](void*,const char* method,int)->void*{return const_cast<char*>(method);};
+        il.runtimeInvoke=[](void* method,void* obj,void** args,void**)->void*{
+            std::string_view key(static_cast<char*>(method));
+            if(key=="keyword")return args[0];
+            if(key=="get_Count"||key=="get_index")return obj;
+            if(key=="get_Item")return &indices[*static_cast<int*>(args[0])];
+            if(key=="GetInstanceID")return &id;
+            return nullptr;
+        };
+        assert(probe.ActorResult(nullptr)==R"({"additionalKeyword":true,"cookieKeyword":false,"controllersAfterExecute":[{"instance":-23,"index":0},{"instance":-23,"index":15}],"_LightData":[0,4294967295]})");
+        count=129;
+        assert(probe.ActorResult(nullptr).find(R"("controllersAfterExecute":null)")!=std::string::npos);
+    }
     static void Discovery() {
         ULONGLONG next{};
         int scans{};
@@ -47,6 +77,7 @@ struct CameraFineTest {
         return nullptr;
     }
     static void Run() {
+        ActorReadback();
         static NativePerformance p;
         UnityIl2CppBridge il;
         il.gcTarget=il.objectUnbox=[](void* v){return v;};

@@ -19,9 +19,13 @@ static void TestExamAssets(const std::filesystem::path& assets) {
             "env_3d_prod_audition-0"+std::to_string(i)+"-00-noon";
         assert(MountNativeStageVersion(id.c_str(),"",{},{},{},"sud_bgm_produce_2nd-audition-001"));
         constexpr const char* timelines[]={"exam-actor-nia-00.bundle","exam-actor-nia-01.bundle",
-            "exam-actor-only.bundle","exam-actor-only.bundle","exam-actor-mid-00.bundle",
+            "env_3d_live_audition-00-00-noon-venue-effects.bundle",
+            "env_3d_live_audition-00-00-noon-exam-veryhard-venue-effects.bundle","exam-actor-mid-00.bundle",
             "-venue-effects.bundle","-actor-stage-timeline.bundle"};
         assert(runtime.roarBundle.ends_with(timelines[i]));
+        const bool battle=i==2 || i==3 || i==5 || i==6;
+        assert(runtime.performanceProfile.BoolPath("nativeLightingMaster",false)==battle);
+        assert(runtime.performanceProfile.BoolPath("offscreenMonitor",false)==battle);
         auto& clock=runtime.hifActor;
         assert(runtime.ExamActorTrack() && clock.autoCastPending);
         assert(!clock.ChooseOnce(std::array<Candidate,0>{},eligible,primary));
@@ -64,6 +68,52 @@ static void TestExamAssets(const std::filesystem::path& assets) {
     assert(ReadStageProfile(NativeProfilePath(hif,""),hif,runtime.performanceProfile,error));
     assert(runtime.ExamActorTrack());
     const auto nia="env_3d_live_audition-00-00-noon";
+    const std::string second=std::string(hif)+"-exam-final02";
+    assert(!MountNativeStageVersion(second.c_str(),"ending-001-hski-all-002"));
+    assert(!MountNativeStageVersion((std::string(hif)+"-exam-final03").c_str(),""));
+    for (const auto& id : {second,std::string(hif),second}) {
+        const bool next=id==second;
+        assert(MountNativeStageVersion(id.c_str(),"",{},{},{},next ?
+            "sud_bgm_produce_3rd-final-audition-09" : "sud_bgm_produce_3rd-final-audition-01"));
+        assert(runtime.activeStageId==id && runtime.activeAssetKey==hif);
+        assert(runtime.roarBundle.ends_with(id+"-actor-stage-timeline.bundle"));
+        assert(runtime.hifActor.autoCastPending && runtime.PlaybackLoop());
+        const auto& profile=runtime.performanceProfile;
+        assert(profile.Find("hifActorMarks")->Size()==(next?1:5));
+        assert(profile.Find("hifActorMotions")->Size()==4);
+        assert(std::abs(profile.FloatPath("hifActorDuration",0)-(next?26.466667:22.033333))<.001);
+        assert(std::abs(profile.FloatPath("durationSeconds",0)-(next?26.5:22.066667))<.001);
+        assert(runtime.SwitchExamMusic(""));
+    }
+    for (const auto* suffix : {"-exam-easy","-exam-hard","-exam-veryhard",""}) {
+        const auto id=std::string(nia)+suffix;
+        assert(MountNativeStageVersion(id.c_str(),""));
+        assert(runtime.activeStageId==id && runtime.activeAssetKey==nia);
+        assert(runtime.roarBundle.ends_with(id+"-venue-effects.bundle"));
+        assert(runtime.ExamActorTrack() && runtime.hifActor.autoCastPending);
+    }
+    const std::string common="env_3d_prod_audition-02-00-noon";
+    const std::string veryHard="env_3d_prod_audition-03-00-noon";
+    assert(!MountNativeStageVersion((common+"-exam-veryhard").c_str(),""));
+    assert(!MountNativeStageVersion((veryHard+"-exam-easy").c_str(),""));
+    for (const auto* suffix : {"-exam-easy","-exam-hard","","-exam-veryhard","-exam-easy"}) {
+        const bool highest=std::string_view(suffix)=="-exam-veryhard";
+        const auto id=highest?veryHard:common+suffix;
+        assert(MountNativeStageVersion(id.c_str(),""));
+        assert(runtime.activeStageId==id && runtime.activeAssetKey==(highest?veryHard:common));
+        assert(runtime.roarBundle.ends_with(std::string(nia)+suffix+"-venue-effects.bundle"));
+        const auto& p=runtime.performanceProfile;
+        assert(p.BoolPath("nativeLightingMaster",false) && p.BoolPath("offscreenMonitor",false));
+        assert(std::abs(p.FloatPath("durationSeconds",0)-72.466667)<.001);
+        assert(runtime.ExamActorTrack() && runtime.hifActor.autoCastPending && runtime.PlaybackLoop());
+    }
+    for (const auto* id : {"env_3d_live_courtyard-00-00-evening","env_3d_live_courtyard-00-01-noon"}) {
+        assert(MountNativeStageVersion(id,""));
+        assert(runtime.activeStageId==id && runtime.activeAssetKey==id);
+        assert(runtime.ExamActorTrack() && runtime.hifActor.autoCastPending);
+        assert(runtime.roarBundle.ends_with(std::string_view(id).ends_with("evening") ?
+            "exam-actor-fin-00.bundle" : "exam-actor-hif-00.bundle"));
+    }
     assert(ReadStageProfile(NativeProfilePath(nia,"-ending-001-hski-all-002"),nia,runtime.performanceProfile,error));
     assert(!runtime.ExamActorTrack());
     std::puts("Exam actor selection, re-entry, HIF and ending separation OK");
@@ -72,8 +122,76 @@ static void TestExamAssets(const std::filesystem::path& assets) {
     std::puts("Exam mounts and native cue selection OK");
 }
 
+// test_exam_release.py supplies an isolated tree with two modified base files.
+// A custom first battle or normal screen must not block a sibling selector.
+static void TestExamSelectors(const std::filesystem::path& assets) {
+    using namespace GakuStage;
+    const auto plugins=assets.parent_path().parent_path();
+    assert(assets==plugins/"GakuStage"/"Assets");
+    auto accepts=[&](const std::string& key) {
+        StageOctoCacheRepair repair;
+        assert(repair.Start(assets,plugins,true,key));
+        for (int i=0; i<500 && repair.Preparing(); ++i) Sleep(10);
+        assert(!repair.Preparing());
+        return repair.Status().find(R"("error":"")")!=std::string::npos;
+    };
+    const std::string hif="env_3d_prod_hifstage-00-00-noon";
+    const std::string nia="env_3d_live_audition-00-00-noon";
+    assert(!accepts(hif) && accepts(hif+"-exam-final02"));
+    assert(!accepts(nia));
+    const std::string common="env_3d_prod_audition-02-00-noon";
+    assert(!accepts(common) && accepts(common+"-exam-easy") && accepts(common+"-exam-hard"));
+    assert(accepts("env_3d_prod_audition-03-00-noon"));
+    for (auto suffix : {"easy","hard","veryhard"}) assert(accepts(nia+"-exam-"+suffix));
+    std::puts("Exam sibling preparations isolated from custom base files OK");
+}
+
+static void TestVenueProbes() {
+    using namespace GakuStage;
+    static LiveBundleMountRunner runner;
+    UnityIl2CppBridge il{};
+    LiveBundleMountRunner::VenueHost host{runner, il, nullptr};
+    static int probes=272, cells=0, calls=0;
+    static bool fail=false;
+    assert(!host.RefreshProbes(7).rebuilt);
+    il.domainGet=[]()->void* { return &probes; };
+    il.domainGetAssemblies=[](void* domain,size_t* count) {
+        static void* assembly=domain;
+        *count=1;
+        return &assembly;
+    };
+    il.assemblyGetImage=il.objectUnbox=[](void* p){return p;};
+    il.classFromName=[](void* image,const char*,const char*){return image;};
+    il.classGetMethod=[](void*,const char* name,int argc)->void* {
+        assert(!argc); return const_cast<char*>(name);
+    };
+    il.runtimeInvoke=[](void* method,void* object,void** args,void** error)->void* {
+        std::string_view key(static_cast<char*>(method));
+        assert(!args);
+        if(key=="get_lightProbes"){assert(!object); return &probes;}
+        if(key=="get_count"){assert(object==&probes); return &probes;}
+        if(key=="get_cellCount"){assert(object==&probes); return &cells;}
+        assert(key=="Tetrahedralize" && !object);
+        ++calls;
+        if(fail) *error=&cells;
+        else cells=1000;
+        return nullptr;
+    };
+    auto state=host.RefreshProbes(7);
+    assert(state.rebuilt && state.count==272 && state.cellsBefore==0 && state.cellsAfter==1000 && calls==1);
+    probes=0;
+    assert(!host.RefreshProbes(8).rebuilt && calls==1);
+    probes=968; fail=true;
+    assert(!host.RefreshProbes(9).rebuilt && calls==2);
+    il.runtimeThread=GetCurrentThreadId()+1;
+    assert(!host.RefreshProbes(9).rebuilt && calls==2);
+}
+
 int main(int argc,char** argv) {
-    if(argc==3)TestExamAssets(std::filesystem::absolute(argv[2]));
+    TestVenueProbes();
+    if(argc==3 && std::string_view(argv[1])=="--exam-selectors")
+        TestExamSelectors(std::filesystem::absolute(argv[2]));
+    else if(argc==3)TestExamAssets(std::filesystem::absolute(argv[2]));
     using Runner = GakuStage::LiveBundleMountRunner;
     using Phase = GakuStage::StageVenueSession::Phase;
     using Action = Runner::SceneAction;

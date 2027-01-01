@@ -10,6 +10,13 @@ struct Photo {
     int owner=1, room=2, active=2, environment=2;
     bool safe=true, removeOK=true, loadOK=true, activateOK=true;
     int removes{}, restores{};
+    int refreshes{}, lastScene{};
+    Session::ProbeState RefreshProbes(int scene) {
+        assert(scene && scene == environment && paused);
+        ++refreshes;
+        lastScene = scene;
+        return {272, 0, 1000, true};
+    }
     bool paused{}, pauseOK=true;
     bool PauseObserver(int scene) {
         assert(!paused && scene==owner && room && active==scene);
@@ -49,6 +56,7 @@ int main(int argc,char** argv){
         assert(s.Removed(h));
         h.environment=3;
         assert(s.Commit(h,3) && h.active==3);
+        assert(h.refreshes==1 && h.lastScene==3);
     }
     const std::array<float,3> saved{2,.025f,-3};
     assert(!Session::RestoreObserverPosition(saved,saved));
@@ -71,8 +79,10 @@ int main(int argc,char** argv){
             assert(s.phase==Session::Phase::Environment);
             assert(s.BindPerformance(1,7,8,{true,true,true,true,true}));
             assert(s.phase==Session::Phase::Live);
+            assert(h.refreshes==1 && h.lastScene==7 && s.probes.count==272 && s.probes.rebuilt);
             h.environment=0;assert(s.Restore(h)==Result::Wait);
             h.room=h.environment=17;assert(s.Restore(h)==Result::Done);
+            assert(h.refreshes==2 && h.lastScene==17 && s.probes.count==-1);
             ++count;
         }
         assert(count>0);
@@ -148,12 +158,14 @@ int main(int argc,char** argv){
         assert(s.Restore(h)==Result::Wait);
         h.room=h.environment=42; h.ready=false;
         assert(s.Restore(h)==Result::Wait && h.paused && h.checks==1);
+        assert(!h.refreshes);
         if (changeOwner) ++h.owner;
         h.ready=true;
         assert(s.Restore(h)==Result::Done && !h.paused && h.resumes==1);
         assert(h.checks==(changeOwner?1:2));
         for (int i=0;i<3600;++i) assert(s.Restore(h)==Result::Done);
         assert(h.resumes==1 && h.checks==(changeOwner?1:2));
+        assert(h.refreshes==(changeOwner?0:1));
     }
     {
         Photo h; Session s; vacate(s,h);
@@ -162,6 +174,7 @@ int main(int argc,char** argv){
         h.loaderMatches=false;
         assert(s.Restore(h)==Result::Failed);
         assert(h.restores==1 && h.checks==0 && !h.paused && h.active==1);
+        assert(!h.refreshes);
     }
     std::puts("StageVenueSession OK");
 }

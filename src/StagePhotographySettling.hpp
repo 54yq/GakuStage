@@ -19,7 +19,10 @@ public:
         *this = {};
     }
 
-    bool Capture(UnityIl2CppBridge& il, void* root) {
+    unsigned StableFrames() const { return stableFrames; }
+
+    bool Capture(UnityIl2CppBridge& il, void* root, int* activeBones = nullptr) {
+        if (activeBones) *activeBones = -1;
         auto* go = il.FindClass("UnityEngine", "GameObject");
         auto* component = il.FindClass("UnityEngine", "Component");
         auto* transform = il.FindClass("UnityEngine", "Transform");
@@ -35,6 +38,7 @@ public:
         auto* pin = array ? il.gcNew(array, true) : nullptr;
         if (!pin) return false;
         const auto count = il.arrayLength(array);
+        if (activeBones) *activeBones = static_cast<int>(count);
         bool ok = count > 0 && count <= 2048;
         auto** items = reinterpret_cast<void**>(static_cast<char*>(array) + 32);
         const auto wanted = std::min<uintptr_t>(count, bones.size());

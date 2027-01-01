@@ -10,8 +10,10 @@ int main(){
     auto clip=_wgetenv(L"STAGE_GPU_CLIP");
     const bool offline=_wgetenv(L"STAGE_GPU_OFFLINE")!=nullptr;
     const bool bili=_wgetenv(L"STAGE_GPU_BILI")!=nullptr;
-    const unsigned peak=bili?120:_wgetenv(L"STAGE_GPU_VBR")?100:0;
-    const unsigned mbps=bili?80:peak || _wgetenv(L"STAGE_GPU_CBR")?60:0;
+    const bool sharpen=bili && _wgetenv(L"STAGE_GPU_SHARPEN")!=nullptr;
+    const bool compact=sharpen && _wgetenv(L"STAGE_GPU_BILI60")!=nullptr;
+    const unsigned peak=compact?90:bili?120:_wgetenv(L"STAGE_GPU_VBR")?100:0;
+    const unsigned mbps=compact?60:bili?80:peak || _wgetenv(L"STAGE_GPU_CBR")?60:0;
     const int custom=_wgetenv(L"STAGE_GPU_CQ")?11:0;
     const bool fourK=_wgetenv(L"STAGE_GPU_4K")!=nullptr;
     for(bool local:{false,true})for(bool hevc:{true,false}){
@@ -27,9 +29,34 @@ int main(){
             if(!hevc)color=(color&0xff00ff00)|((color&255)<<16)|((color>>16)&255);
             data[y*d.Width+x]=color;
         }
+        auto sample=_wgetenv(L"STAGE_GPU_SAMPLE");
+        if(bili && sample){
+            std::ifstream input(sample,std::ios::binary);
+            if(!input.read(reinterpret_cast<char*>(data.data()),data.size()*4))return 10;
+        }
         D3D11_SUBRESOURCE_DATA pixels{data.data(),d.Width*4,0};
         winrt::check_hresult(device->CreateTexture2D(&d,&pixels,texture.put()));
 
+        if(bili && sample){
+            GakuStage::MovieGpu raw;
+            if(!raw.OpenRaw(texture.get(),d.Width,d.Height,false,sharpen)){
+                printf("sample open failed %s\n",raw.error.c_str());return 11;
+            }
+            raw.Start(0)->Copy();
+            if(!raw.Receive(0))return 12;
+            const auto& rgba=raw.Pixels();
+            std::ofstream frame(sharpen?"enhanced.rgba":"standard.rgba",std::ios::binary);
+            if(!frame.write(reinterpret_cast<const char*>(rgba.data()),rgba.size()))return 13;
+            GakuStage::MovieOverlay layer;
+            layer.aspect=2.4f;
+            if(!raw.SetOverlay(layer))return 14;
+            raw.Start(1)->Copy();
+            if(!raw.Receive(1))return 15;
+            if(sharpen){
+                for(unsigned i=0;i<d.Width*4;++i)
+                    if(rgba[i]!=(i%4==3?255:0))return 16;
+            }
+        }
         std::vector<winrt::com_ptr<ID3D11Texture2D>> scene;
         if(clip){
             if(local!=fourK || !hevc)continue;
@@ -44,7 +71,7 @@ int main(){
             for(unsigned frames:{0u,1u,5u,7u,13u}){
                 GakuStage::MovieGpu shortJob;
                 unsigned packets=0;
-                if(!shortJob.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili))return 6;
+                if(!shortJob.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili,sharpen))return 6;
                 const bool fail=frames==13;
                 shortJob.StartOutput([&](const void*,size_t size){++packets;return size && !fail;});
                 for(unsigned i=0;i<frames;++i){
@@ -61,7 +88,7 @@ int main(){
         }
         std::ofstream output(std::string(clip?"scene":local?"window":"test")+(hevc?".hevc":".h264"),std::ios::binary);
         GakuStage::MovieGpu gpu;
-        if(!gpu.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili)){
+        if(!gpu.Open(texture.get(),fourK?3840:2560,fourK?2160:1440,120,hevc,custom?custom:(hevc?14:18),local,mbps,false,offline,peak,bili,sharpen)){
             printf("open failed %s\n",gpu.error.c_str());return 2;
         }
         gpu.StartOutput([&](const void* bytes,size_t size){

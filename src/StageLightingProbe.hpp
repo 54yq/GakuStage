@@ -335,6 +335,74 @@ private:
         originalVisibleLights(array, method);
     }
 
+    // Observe the enclosing pass. GakuActors owns SetupActorLighting and
+    // restores temporary controller indices before Execute returns.
+    inline static SetupLightsFn originalActorPass{};
+    void* actorPassTarget{};
+    VisibleSample actorPassSample;
+    std::string actorResult{"null"};
+    void* (*boxedField)(void*,void*){};
+    void *controllersField{}, *constantField{}, *keywordField{}, *cookieField{}, *keywordEnabled{};
+    struct BufferPart { const char* name; size_t offset{}, bytes{}; };
+    std::array<BufferPart,5> actorParts{{{"_LightData"},{"_LightColors"},{"_LightPositions"},
+                                       {"_LightDirections"},{"_LightAttenuations"}}};
+
+    std::string ActorResult(void* pass) {
+        auto& il = *bridge;
+        auto keyword = [&](void* field) -> std::string {
+            auto* value = field ? boxedField(field,pass) : nullptr;
+            if (!value || !keywordEnabled) return "null";
+            void* args[]{value};
+            int8_t enabled = il.ReadValue<int8_t>(keywordEnabled,nullptr,-1,args);
+            return enabled < 0 ? "null" : enabled ? "true" : "false";
+        };
+        std::string result = R"({"additionalKeyword":)" + keyword(keywordField) +
+            R"(,"cookieKeyword":)" + keyword(cookieField) + R"(,"controllersAfterExecute":)";
+        auto* list = controllersField ? boxedField(controllersField,pass) : nullptr;
+        auto* cls = list ? il.objectGetClass(list) : nullptr;
+        int count = cls ? il.ReadValue<int>(il.classGetMethod(cls,"get_Count",0),list,-1) : -1;
+        auto* item = cls ? il.classGetMethod(cls,"get_Item",1) : nullptr;
+        if (!item || count < 0 || count > 128) result += "null";
+        else {
+            result += "[";
+            for (int i=0;i<count;++i) {
+                if (i) result += ",";
+                void* args[]{&i};
+                auto* actor = il.Invoke(item,list,args);
+                if (!actor) { result += "null"; continue; }
+                auto* type = il.objectGetClass(actor);
+                auto read = [&](const char* name) {
+                    return std::to_string(il.ReadValue<int>(il.classGetMethod(type,name,0),actor,-1));
+                };
+                result += R"({"instance":)" + read("GetInstanceID") + R"(,"index":)" + read("get_index") + "}";
+            }
+            result += "]";
+        }
+        auto* boxed = constantField ? boxedField(constantField,pass) : nullptr;
+        auto* data = boxed ? il.objectUnbox(boxed) : nullptr;
+        if (data) for (const auto& part : actorParts) {
+            if (!part.bytes) continue;
+            // Preserve integer counts and float bits without emitting NaN in JSON.
+            result += ",\"" + std::string(part.name) + "\":[";
+            for (size_t i=0;i<part.bytes;i+=4) {
+                if (i) result += ",";
+                result += std::to_string(ReadRenderField<uint32_t>(data,part.offset+i));
+            }
+            result += "]";
+        }
+        return result + "}";
+    }
+
+    static void ActorPassDetour(void* pass, void* context, const void* renderingData, const void* method) {
+        originalActorPass(pass,context,renderingData,method);
+        auto* self = observer.load(std::memory_order_acquire);
+        if (!self || !self->IsTargetRenderCamera(renderingData,self->actorPassSample)) return;
+        try {
+            self->actorPassSample.frame = self->bridge->ReadValue<int>(self->frameCount,nullptr,-1);
+            self->actorResult = self->ActorResult(pass);
+        } catch (...) { self->actorResult = "null"; }
+    }
+
     bool InstallVisibleLights(UnityIl2CppBridge& il) {
         if (setupLightsTarget) return true;
         auto* assembly = GetModuleHandleW(L"GameAssembly.dll");
@@ -411,6 +479,48 @@ private:
                 *static_cast<void**>(method) : nullptr;
             return target && hooks.acquire(hooks.context, target, detour, trampoline) == GAKU_OK ? target : nullptr;
         };
+        auto nested = reinterpret_cast<void*(*)(void*,void**)>(GetProcAddress(assembly,"il2cpp_class_get_nested_types"));
+        auto name = reinterpret_cast<const char*(*)(void*)>(GetProcAddress(assembly,"il2cpp_class_get_name"));
+        boxedField = reinterpret_cast<decltype(boxedField)>(GetProcAddress(assembly,"il2cpp_field_get_value_object"));
+        auto* feature = il.FindClass("Campus.Common","CampusActorRendererFeature");
+        auto* shader = il.FindClass("UnityEngine","Shader");
+        if (feature && nested && name && boxedField && il.objectGetClass && il.objectUnbox) {
+            void* it = nullptr;
+            while (auto* pass = nested(feature,&it)) {
+                if (std::strcmp(name(pass),"CampusActorRenderPass")) continue;
+                auto* execute = il.FindMethodWithParams(pass,"Execute",2,"ScriptableRenderContext","RenderingData");
+                if (!execute || !IsType(il,il.methodGetParam(execute,1),"UnityEngine.Rendering.Universal.RenderingData&")) break;
+                controllersField = field(pass,"_visibleActorControllers");
+                auto stringField = [&](const char* key) -> void* {
+                    auto* f = field(pass,key);
+                    return f && IsType(il,fieldType(f),"System.String") ? f : nullptr;
+                };
+                keywordField = stringField("AdditionalActorLightsKeyword");
+                cookieField = stringField("ActorLightCookieKeyword");
+                keywordEnabled = il.FindMethodWithParams(shader,"IsKeywordEnabled",1,"System.String");
+                auto* block = field(pass,"_constantData");
+                auto* layout = il.FindClass("Campus.Rendering.Shaders","ShaderVariablesActorLighting");
+                if (layout && block && typeClass(fieldType(block)) == layout) {
+                    const int size = valueSize(layout,&alignment);
+                    if (size > 0 && size <= 16384) {
+                        constantField = block;
+                        for (auto& part : actorParts) {
+                            auto* member = field(layout,part.name);
+                            auto* fixed = member ? typeClass(fieldType(member)) : nullptr;
+                            if (!fixed || offset(member) < sizeof(void*)*2) continue;
+                            const auto start = offset(member) - sizeof(void*)*2;
+                            const int bytes = valueSize(fixed,&alignment);
+                            if (bytes <= 0 || bytes%4 || bytes > size || start > size_t(size-bytes)) continue;
+                            part.offset = start;
+                            part.bytes = bytes;
+                        }
+                    }
+                }
+                actorPassTarget = attach(execute,reinterpret_cast<void*>(&ActorPassDetour),
+                                         reinterpret_cast<void**>(&originalActorPass));
+                break;
+            }
+        }
         auto* renderGeometry = geometry ?
             il.FindMethodWithParams(geometry, "RenderGeometry", 2, "ScriptableRenderContext", "RenderingData") : nullptr;
         renderGeometryTarget = attach(renderGeometry, reinterpret_cast<void*>(&RenderGeometryDetour),
@@ -1557,6 +1667,8 @@ public:
         otherLightsInventory = "[]";
         sampledCameraPipeline = "null";
         visibleTargetId = 0;
+        actorPassSample.Reset();
+        actorResult = "null";
         setupLightsSample.Reset();
         rendererSetupSample.Reset();
         initializeRenderingDataSample.Reset();
@@ -1650,10 +1762,10 @@ public:
     void Shutdown() {
         DisconnectStageDepth();
         Stop();
-        for (auto* hook : {stencilSpotTarget, executeDeferredTarget, renderGeometryTarget, debugPassTarget,
+        for (auto* hook : {actorPassTarget, stencilSpotTarget, executeDeferredTarget, renderGeometryTarget, debugPassTarget,
                            updateVisibleTarget, initializeRenderingDataTarget, rendererSetupTarget, setupLightsTarget, target})
             if (hook) hooks.release(hooks.context, hook);
-        stencilSpotTarget = executeDeferredTarget = renderGeometryTarget = debugPassTarget =
+        actorPassTarget = stencilSpotTarget = executeDeferredTarget = renderGeometryTarget = debugPassTarget =
             updateVisibleTarget = initializeRenderingDataTarget = rendererSetupTarget = setupLightsTarget = target = nullptr;
     }
 
@@ -1718,6 +1830,9 @@ public:
         if (visibleTargetId) {
             out += R"(,"visibleLights":{"targetId":)" + std::to_string(visibleTargetId) +
                 R"(,"setupLights":)" + setupLightsSample.Json() +
+                R"(,"actorPassHooked":)" + (actorPassTarget ? "true" : "false") +
+                R"(,"actorPass":)" + actorPassSample.Json() +
+                R"(,"actorLighting":)" + actorResult +
                 R"(,"rendererSetupHooked":)" + (rendererSetupTarget ? "true" : "false") +
                 R"(,"rendererSetup":)" + rendererSetupSample.Json() +
                 R"(,"initializeRenderingDataHooked":)" + (initializeRenderingDataTarget ? "true" : "false") +

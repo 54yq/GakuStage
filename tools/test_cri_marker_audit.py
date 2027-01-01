@@ -1,5 +1,29 @@
 import unittest
-from cri_marker_audit import verify_cuts
+from cri_marker_audit import verify_cuts, verify_exam_binding
+from exam_profiles import LOCATIONS
+
+
+class ExamBindings(unittest.TestCase):
+    def test_request_and_scene_are_both_required(self):
+        for entry, scene in LOCATIONS.items():
+            with self.subTest(entry=entry):
+                label = entry + ".performance.json"
+                selector = (scene if entry.endswith("-exam") else entry) + ".bundle"
+                profile = {"stage": scene, "timeline": "selected.bundle"}
+                bindings = {selector: {"selected.bundle"}}
+                verify_exam_binding(label, profile, bindings)
+                with self.assertRaisesRegex(ValueError, "mismatched scene"):
+                    verify_exam_binding(label, dict(profile, stage="other"), bindings)
+                with self.assertRaisesRegex(ValueError, "no scene binding"):
+                    verify_exam_binding(label, dict(profile, timeline="other.bundle"), bindings)
+                if selector != scene + ".bundle":
+                    with self.assertRaisesRegex(ValueError, "no scene binding"):
+                        verify_exam_binding(label, profile, {scene + ".bundle": {"selected.bundle"}})
+
+    def test_unregistered_exam(self):
+        profile = {"stage": "unknown", "timeline": "selected.bundle"}
+        with self.assertRaisesRegex(ValueError, "unknown exam entry"):
+            verify_exam_binding("unknown.performance.json", profile, {"unknown.bundle": {"selected.bundle"}})
 
 
 class MarkerParity(unittest.TestCase):

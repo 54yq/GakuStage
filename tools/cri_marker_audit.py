@@ -161,6 +161,18 @@ def audit_profiles(profiles, requests, game, corrected=None):
     return total, videos, markers
 
 
+def verify_exam_binding(label, profile, selectors):
+    """The request selects the performance. Several requests can share a Unity scene."""
+    from exam_profiles import LOCATIONS, request_key
+    key = label.removesuffix(".performance.json")
+    if key not in LOCATIONS or LOCATIONS[key] != profile["stage"]:
+        raise ValueError(f"{label}: unknown exam entry or mismatched scene")
+    selector = request_key(key) + ".bundle"
+    target = profile["timeline"]
+    if target not in selectors.get(selector, ()):
+        raise ValueError(f"{label}: no scene binding for {target} under {selector}")
+
+
 def audit_archive(archive, game=None):
     """Check the assembled ZIP including loose overrides, before publishing it."""
     import json
@@ -200,10 +212,11 @@ def audit_archive(archive, game=None):
                 records = json.loads(patches.read("targets.json"))
                 for label, profile in profiles():
                     target = profile["timeline"]
+                    # Legacy Live profiles can also have actor durations but use
+                    # a pinned native timeline instead of the correction archive.
                     if target not in records or not profile.get("hifActorDuration"):
                         continue
-                    if target not in selectors.get(profile["stage"]+".bundle", ()):
-                        raise ValueError(f"{label}: no scene binding for {target}")
+                    verify_exam_binding(label, profile, selectors)
                     if target not in corrected:
                         corrected[target] = restore(target, records[target], patches, game/"octo/v1/400")
         return audit_profiles(profiles(), archive.read("GakuStage/Prepare/requests.tsv").decode("utf-8-sig"), game, corrected)

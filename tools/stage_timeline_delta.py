@@ -129,6 +129,8 @@ def rebuild(header, data):
 def source_name(name):
     import re
     key = Path(name).stem.rsplit("-stage-", 1)[0]
+    if key == "env_3d_prod_hifstage-00-00-noon-exam-final02-actor":
+        return "tln_hif_final-002_battle"
     if key in ("env_3d_prod_hifstage-00-00-noon-actor", "env_3d_live_hifstage-00-00-noon", "env_3d_live_hifstage-00-00-noon-actor"):
         return "tln_hif_final-001_battle"
     if key == "roar":

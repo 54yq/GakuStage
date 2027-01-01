@@ -13,6 +13,7 @@
 | ScreenshotManager Contributors | StagePhoto 使用 include/ScreenshotManager/WicImageWriter.hpp，MIT，见同目录 LICENSE |
 | VideoExporter Contributors | StageMovie 改编 include/VideoExporter/FfmpegPipeline.hpp，MIT，见同目录 LICENSE |
 | NVIDIA | nvEncodeAPI.h 头文件许可见 licenses/NVIDIA.txt，不涵盖驱动或 SDK 其他内容 |
+| GakuLoader Contributors · https://github.com/Gaku-Mod-Tools/GakuLoader/tree/v1.2.2 | 更新流程参考 src/UpdateStaging.hpp、src/UpdateStaging.cpp 与 src/Main.cpp 中的 gakuloader-staging/1 文件格式和启动顺序。Stage 独立实现下载与队列写入，仅调用已安装宿主的标准更新流程，未复制或分发 Loader 或更新器代码。上游 GPL-3.0 和插件例外见上游仓库。 |
 | GakuLoader Contributors · https://github.com/Gaku-Mod-Tools/GakuLoader/tree/2d8a1bd86e333110b439ccdfae220b9e84896c81/include | GakuSwingPhysics.h、GakuSwingPolicy.h 公共 ABI 头文件，保留接口，MIT 全文见 licenses/GakuLoader-API-MIT.txt。Stage 独立实现宿主调用和优先级管理 |
 | chinosk、Abstergo_Ezios 与 gkms-localify-dmm 贡献者 · https://gitee.com/Abstergo_Ezios/gkms-localify-dmm/tree/c5b5f314c8974cefa40ce823795756f32945b2c2 | 3.6.3+gaku.1 及本机 2026-12-15 Stage 修正版的 src/GakumasLocalify/SwingPhysicsFix.cpp、SwingOutput.cpp/.hpp、StageSwingScope.hpp。2026-12-20 移植到 src/swing，改用 Stage 元数据和 Loader 生命周期，仅保留舞台固定步进、插值、绑定修复和入口识别。GPLv3 代码按第 13 条与 AGPLv3 组合，原许可见 licenses/Localify-GPL.txt |
 

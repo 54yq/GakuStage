@@ -356,11 +356,11 @@ class StageMovie {
                 while(!end && !events.observed->load() && GetTickCount64()<deadline)Sleep(2);
                 if(!end && events.observed->load()){
                     auto candidate=std::make_unique<MovieGpu>();
-                    if(settings.DirectCandidate() && candidate->Open(events.source.get(),w,h,fps,actual=="hevc_nvenc",settings.Quality(actual),false,settings.bitrateMbps,fitClean,settings.offline,settings.peakMbps,settings.nvencP7)){
+                    if(settings.DirectCandidate() && candidate->Open(events.source.get(),w,h,fps,actual=="hevc_nvenc",settings.Quality(actual),false,settings.bitrateMbps,fitClean,settings.offline,settings.peakMbps,settings.nvencP7,settings.lightSharpen)){
                         gpu=std::move(candidate);gpuStatus="d3d11_nvenc";
                     }else{
                         candidate=std::make_unique<MovieGpu>();
-                        if(candidate->OpenRaw(events.source.get(),w,h,fitClean)){
+                        if(candidate->OpenRaw(events.source.get(),w,h,fitClean,settings.lightSharpen)){
                             gpu=std::move(candidate);gpuStatus="d3d11_ffmpeg";
                         }else gpuStatus=candidate->error;
                     }
@@ -703,7 +703,7 @@ class StageMovie {
             " swapFallback="+s.swapFallback+" captureInterval100ns="+std::to_string(s.captureInterval)+
             " rateControl="+s.settings.rateControl+" peakMbps="+std::to_string(s.settings.peakMbps)+" customCq="+std::to_string(s.settings.customCq)+
             " bitrateMbps="+std::to_string(s.settings.bitrateMbps)+" audioCodec="+(s.audio?s.settings.audioCodec:"mute")+" audioKbps="+std::to_string(s.audio&&s.settings.audioCodec=="aac"?s.settings.audioKbps:0)+
-            " gpu="+s.gpuStatus+(s.settings.offline && (s.actual=="hevc_nvenc" || s.actual=="h264_nvenc") ?
+            (s.settings.lightSharpen?" lightSharpen=5x5@0.22":"")+" gpu="+s.gpuStatus+(s.settings.offline && (s.actual=="hevc_nvenc" || s.actual=="h264_nvenc") ?
                 std::string(s.settings.nvencP7?" nvencPreset=P7":" nvencPreset=P3")+" nvencMultipass=fullres requestedLookahead="+std::to_string(s.Direct()?s.gpu->lookahead:(s.settings.nvencP7?31:16)) : "")+" readback="+(s.Direct()?"none":std::to_string(s.gpu?s.outW:s.w)+"x"+std::to_string(s.gpu?s.outH:s.h))+
             " output="+std::to_string(s.outW)+"x"+std::to_string(s.outH)+
             " pipe="+(s.Direct()?"bitstream":s.packed?"i420":s.settings.window && !s.gpu?"bgra":"rgba")+
@@ -1063,7 +1063,7 @@ public:
             "\",\"size\":\""+settings.size+"\",\"customW\":"+std::to_string(settings.width)+
             ",\"customH\":"+std::to_string(settings.height)+
             ",\"audioCodec\":\""+settings.audioCodec+"\""+
-            ",\"nvencP7\":"+std::string(settings.nvencP7?"true":"false")+",\"rateControl\":\""+settings.rateControl+"\",\"peakMbps\":"+std::to_string(settings.peakMbps)+",\"customCq\":"+std::to_string(settings.customCq)+
+            ",\"lightSharpen\":"+std::string(settings.lightSharpen?"true":"false")+",\"nvencP7\":"+std::string(settings.nvencP7?"true":"false")+",\"rateControl\":\""+settings.rateControl+"\",\"peakMbps\":"+std::to_string(settings.peakMbps)+",\"customCq\":"+std::to_string(settings.customCq)+
             ",\"bitrateMbps\":"+std::to_string(settings.bitrateMbps)+",\"audioKbps\":"+std::to_string(settings.audioCodec=="aac"?settings.audioKbps:0)+
             ",\"readbackFailures\":"+std::to_string(faults)+",\"lastFault\":"+ExternalPackages::JsonString(lastFault)+
             ",\"gpuTransport\":"+ExternalPackages::JsonString(s && s->ready?s->gpuStatus:lastGpuStatus)+

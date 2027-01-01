@@ -29,6 +29,7 @@ class StagePhotographyPlayback {
         std::vector<BonePose> pose;
         std::vector<PlayableTime> times;
         int resumeMode{-1};
+        bool resumePlaying{}, playPending{};
         std::vector<void*> hair;
         void* readRotation{};
         std::vector<Quat> previous;
@@ -361,11 +362,25 @@ class StagePhotographyPlayback {
 public:
     // Never disable CampusActorController: OnDisable may dispose the photography graph.
     // Only take ownership of a running automatic clock, not a stopped/manual player.
+    // Unity 6000.0.77f1 stops a playing graph on entry to Manual. Returning
+    // to GameTime alone leaves it stopped. Only repay our own transition.
+    template<class G>
+    static bool RestoreClock(G& graph, int manual, int original, bool wasPlaying, bool& playPending) {
+        const int current = graph.UpdateMode();
+        if (current < 0) return false;
+        if (current != manual && !(playPending && current == original)) return true;
+        if (original == manual) return true;
+        if (current == manual && !graph.SetMode(original)) return false;
+        playPending = wasPlaying && !graph.Resume(original);
+        return !playPending;
+    }
+
     struct HiddenClock {
         int id{};
         void* player{};
         GraphIdentity identity{};
         int original{-1}, manual{-1};
+        bool playPending{};
 
         template<class G> bool Hold(G& graph, int mode) {
             const int current=graph.UpdateMode();
@@ -373,12 +388,12 @@ public:
             identity=graph.identity;
             original=current;
             manual=mode;
+            playPending=false;
             return graph.SetMode(mode);
         }
-        template<class G> bool Restore(G& graph) const {
+        template<class G> bool Restore(G& graph) {
             if (identity!=graph.identity) return true; // never write to a replacement graph
-            const int current=graph.UpdateMode();
-            return current>=0 && (current!=manual || graph.SetMode(original));
+            return RestoreClock(graph,manual,original,true,playPending);
         }
         bool Capture(UnityIl2CppBridge& il, int actor, void* source) {
             if (!source) return false;
@@ -398,6 +413,14 @@ public:
             return true;
         }
     };
+    static std::string DescribeGraph(UnityIl2CppBridge& il, void* player) {
+        Graph graph(il, player);
+        return " player=" + std::to_string(player != nullptr) +
+            " graphValid=" + std::to_string(graph.identity.handle != nullptr) +
+            " graphVersion=" + std::to_string(graph.identity.version) +
+            " playing=" + std::to_string(graph.Playing()) + " mode=" + std::to_string(graph.UpdateMode());
+    }
+
     static bool IsPlaying(UnityIl2CppBridge& il, void* player) {
         return Graph(il, player).Playing();
     }
@@ -489,18 +512,24 @@ public:
     void HoldGraphs(UnityIl2CppBridge& il, bool paused, bool drive) {
         for(auto& lease:leases){
             const bool manualRequested=paused || (drive && !lease.failed);
-            if(manualRequested == (lease.resumeMode>=0)) continue;
+            if(manualRequested == (lease.resumeMode>=0) && !lease.playPending) continue;
             Graph graph(il,il.gcTarget(lease.player));
-            if(graph.identity!=lease.graph){lease.resumeMode=-1;continue;}
+            if(graph.identity!=lease.graph){lease.resumeMode=-1;lease.playPending=false;continue;}
             int manual=StageActorRuntime::ManualMode(il);
-            int current=graph.UpdateMode();
-            if(manual<0 || current<0) continue;
-            if(!manualRequested && current!=manual){lease.resumeMode=-1;continue;}
-            int desired=manualRequested?manual:lease.resumeMode;
-            void* args[]{&desired};
-            if(current==desired || (il.InvokeSetter(il.classGetMethod(graph.klass,"SetTimeUpdateMode",1),
-                    graph.Raw(),args) && graph.UpdateMode()==desired))
-                lease.resumeMode=manualRequested?current:-1;
+            if(manual<0) continue;
+            if(!manualRequested){
+                if(RestoreClock(graph,manual,lease.resumeMode,lease.resumePlaying,lease.playPending))
+                    lease.resumeMode=-1;
+                continue;
+            }
+            const int current=graph.UpdateMode();
+            if(current<0) continue;
+            const bool playing=current!=manual && (graph.Playing() || (lease.playPending && current==lease.resumeMode));
+            if(current==manual || graph.SetMode(manual)){
+                lease.resumeMode=current;
+                lease.resumePlaying=playing;
+                lease.playPending=false;
+            }
         }
     }
 

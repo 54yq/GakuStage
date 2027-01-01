@@ -9,7 +9,10 @@ const repeat=(n,draw)=>Array.from({length:n},(_,i)=>draw(i)).join('')
 export function examCover(id){
  const index=id.includes('courtyard')?1:id.includes('hifstage')?2:
    id.includes('_prod_')?3+Number(id.split('audition-')[1].slice(0,2)):0
- const [dark,mid,light]=palettes[index]
+ const tint=id.endsWith('evening')?6:id.includes('courtyard-00-01')?5:
+   id.endsWith('-exam-final02')?0:id.endsWith('-exam-easy')?3:
+   id.endsWith('-exam-hard')?4:id.endsWith('-exam-veryhard')?2:index
+ const [dark,mid,light]=palettes[tint]
  const school=index===1
  const indoor=index===3||index===4
  const emblem=index===2?'H.I.F':school?'': 'N.I.A'

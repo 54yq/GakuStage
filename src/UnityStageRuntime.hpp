@@ -888,6 +888,51 @@ struct LiveBundleMountRunner {
             return c ? il.classGetMethod(c, name, argc) : nullptr;
         }
         int Active() { return il.ReadValue<int>(Method("GetActiveScene", 0), nullptr); }
+        StageVenueSession::ProbeState RefreshProbes(int scene) {
+            StageVenueSession::ProbeState result;
+            if (!il.OnRuntimeThread() || !il.runtimeInvoke || !il.classGetMethod) return result;
+            auto* type = il.FindClass("UnityEngine", "LightProbes");
+            auto* settings = il.FindClass("UnityEngine", "LightmapSettings");
+            auto* current = settings ? il.classGetMethod(settings, "get_lightProbes", 0) : nullptr;
+            auto* count = type ? il.classGetMethod(type, "get_count", 0) : nullptr;
+            auto* cells = type ? il.classGetMethod(type, "get_cellCount", 0) : nullptr;
+            auto* rebuild = type ? il.classGetMethod(type, "Tetrahedralize", 0) : nullptr;
+            auto* data = il.Invoke(current, nullptr);
+            if (data) {
+                result.count = il.ReadValue<int>(count, data, -1);
+                result.cellsBefore = il.ReadValue<int>(cells, data, -1);
+            }
+            // Activation selects RenderSettings, but additive scene operations
+            // invalidate the spatial interpolation independently of that choice.
+            if (result.count != 0) {
+                if (rebuild) {
+                    void* exception = nullptr;
+                    il.runtimeInvoke(rebuild, nullptr, nullptr, &exception);
+                    result.rebuilt = !exception;
+                } else if (auto* module = GetModuleHandleW(L"GameAssembly.dll")) {
+                    // Same fallback as NativeStageProbes for stripped managed metadata.
+                    auto resolve = reinterpret_cast<void*(*)(const char*)>(
+                        GetProcAddress(module, "il2cpp_resolve_icall"));
+                    if (resolve) {
+                        auto refresh = reinterpret_cast<void(*)()>(resolve("UnityEngine.LightProbes::Tetrahedralize"));
+                        if (refresh) { refresh(); result.rebuilt = true; }
+                    }
+                }
+            }
+            if (auto* after = il.Invoke(current, nullptr)) {
+                result.count = il.ReadValue<int>(count, after, -1);
+                result.cellsAfter = il.ReadValue<int>(cells, after, -1);
+            }
+            if (log && log->write) {
+                const auto message = std::string("[GakuStage] venue probes scene=") + std::to_string(scene) +
+                    " active=" + std::to_string(Active()) + " count=" + std::to_string(result.count) +
+                    " cells=" + std::to_string(result.cellsBefore) + "->" + std::to_string(result.cellsAfter) +
+                    " status=" + result.Status();
+                log->write(log->context, result.rebuilt || !result.count ? GAKU_LOG_INFO : GAKU_LOG_WARNING,
+                    message.c_str());
+            }
+            return result;
+        }
         bool Activate(int id) {
             if (!id || !Loaded(id)) return false;
             if (Active() == id) return true;

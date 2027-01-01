@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import runpy
 import sqlite3
+import subprocess
+import tempfile
 
 import UnityPy
 from native_stage_import import track_inventory
@@ -74,7 +76,15 @@ def main():
                     "resource": resource, "locations": locations}
             except (OSError, KeyError, ValueError, RuntimeError) as error:
                 print(f"{file.name}: {error}")
-    args.output.write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
+    # Use the same decoder and FFmpeg as Stage. Never publish a partial scan.
+    prepare = args.game / "GakuLoader/plugins/GakuStage/Prepare"
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
+        candidate = Path(tmp) / "NativeAudio.json"
+        candidate.write_bytes((json.dumps(index, separators=(",", ":")) + "\n").encode())
+        subprocess.run([prepare/"python.exe", "-B", "-X", "utf8",
+                        Path(__file__).with_name("normalize_native_audio.py"),
+                        args.game, "--index", candidate, "--apply"], check=True)
+        candidate.replace(args.output)
     print(f"Indexed {len(index)} audio profiles")
 
 

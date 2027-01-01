@@ -66,7 +66,7 @@ class MovieGpu {
     Ptr<ID3D11ComputeShader> transform;
     Ptr<ID3D11SamplerState> sampler;
     MovieOverlayRenderer overlay;
-    bool windowInput{},fitClean{};
+    bool windowInput{},fitClean{},lightSharpen{};
     HMODULE library{};
     NV_ENCODE_API_FUNCTION_LIST nv{};
     void* encoder{};
@@ -216,11 +216,30 @@ class MovieGpu {
         static constexpr char fittedShader[]=R"(
             Texture2D<float4> lyrics:register(t1);
             cbuffer Gate:register(b0){float aspect;}
+#ifdef LIGHT_SHARPEN
+            // Output-space 5x5 binomial blur. Shared halo is fetched before
+            // masking or lyrics, so their edges never feed the high pass.
+            groupshared int luma[20][20];
+            static const int weights[5]={1,4,6,4,1};
+#endif
             Texture2D<float4> src:register(t0);
             RWTexture2D<float4> dst:register(u0);
             SamplerState linearClamp:register(s0);
             [numthreads(16,16,1)] void main(uint3 p:SV_DispatchThreadID){
                 uint w,h,sw,sh;dst.GetDimensions(w,h);src.GetDimensions(sw,sh);
+#ifdef LIGHT_SHARPEN
+                int2 local=int2(p.xy%16);
+                float2 fitSize=float2(sw,sh)*min(float(w)/sw,float(h)/sh);
+                for(int i=local.y*16+local.x;i<400;i+=256){
+                    int2 q=int2(i%20,i/20);
+                    int2 at=clamp(int2(p.xy)-local+q-2,0,int2(w,h)-1);
+                    float2 sampleUV=(float2(at)+0.5-0.5*float2(w,h))/fitSize+0.5;
+                    sampleUV.y=1.0-sampleUV.y;
+                    float3 rgb=src.SampleLevel(linearClamp,sampleUV,0).rgb;
+                    luma[q.y][q.x]=int(round(219.0*dot(rgb,float3(0.2126,0.7152,0.0722))));
+                }
+                GroupMemoryBarrierWithGroupSync();
+#endif
                 if(p.x>=w || p.y>=h)return;
                 // Keep the clean frame's UVs unchanged. Mask output pixels before compositing lyrics.
                 float2 size=float2(sw,sh)*min(float(w)/sw,float(h)/sh);
@@ -228,12 +247,25 @@ class MovieGpu {
                 uv.y=1.0-uv.y;
                 bool masked=abs(2.0*(p.y+0.5)-float(h))*aspect>float(w);
                 float4 base=(masked||any(uv<0.0)||any(uv>=1.0))?float4(0,0,0,1):src.SampleLevel(linearClamp,uv,0);
+#ifdef LIGHT_SHARPEN
+                if(!masked && all(uv>=0.0) && all(uv<1.0)){
+                    int sum=0;
+                    [unroll] for(int j=0;j<5;j++)
+                        [unroll] for(int i=0;i<5;i++)
+                            sum+=weights[j]*weights[i]*luma[local.y+j][local.x+i];
+                    int detail=luma[local.y+2][local.x+2]-((sum+128)>>8);
+                    // Match the 8-bit limited-range unsharp amount in Q16.
+                    int delta=(detail*int(0.22*65536.0))>>16;
+                    base.rgb=saturate(base.rgb+float(delta)/219.0);
+                }
+#endif
                 float4 label=lyrics.Load(int3(p.xy,0));
                 dst[p.xy]=float4(base.rgb*(1-label.a)+label.rgb,1);
             })";
         Ptr<ID3DBlob> code;
         const auto* program=fitClean?fittedShader:windowInput?windowShader:shader;
-        Dx(D3DCompile(program,strlen(program),nullptr,nullptr,nullptr,"main","cs_5_0",
+        const D3D_SHADER_MACRO defines[]={{"LIGHT_SHARPEN","1"},{nullptr,nullptr}};
+        Dx(D3DCompile(program,strlen(program),nullptr,lightSharpen?defines:nullptr,nullptr,"main","cs_5_0",
             D3DCOMPILE_OPTIMIZATION_LEVEL3,0,code.put(),nullptr),"compile");
         Dx(device->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,transform.put()),"shader");
     }
@@ -331,12 +363,13 @@ public:
         }
         if(library)FreeLibrary(library);
     }
-    bool Open(ID3D11Texture2D* texture,unsigned width,unsigned height,unsigned rate,bool hevc,int cq,bool window=false,unsigned mbps=0,bool fit=false,bool offline=false,unsigned peak=0,bool p7=false){
+    bool Open(ID3D11Texture2D* texture,unsigned width,unsigned height,unsigned rate,bool hevc,int cq,bool window=false,unsigned mbps=0,bool fit=false,bool offline=false,unsigned peak=0,bool p7=false,bool sharpen=false){
         peakMbps=peak;
         useP7=offline && hevc && p7;
+        lightSharpen=sharpen && useP7 && !window;
         // NVENC limits lookahead to 31 minus B frames (frameIntervalP = 1).
         lookahead=useP7?31:offline?16:0;
-        windowInput=window;fitClean=fit && !window;
+        windowInput=window;fitClean=(fit || lightSharpen) && !window;
         source.copy_from(texture);w=width;h=height;fps=rate;
         Ptr<ID3D11Device> game;texture->GetDevice(game.put());
         D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
@@ -345,7 +378,7 @@ public:
     bool Raw()const{return bool(staging);}
     const std::vector<uint8_t>& Pixels()const{return pixels;}
     bool OpenRaw(Ptr<ID3D11Device> game,D3D11_TEXTURE2D_DESC desc,unsigned width,unsigned height,bool window,bool fit){
-        windowInput=window;fitClean=fit && !window;w=width;h=height;
+        windowInput=window;fitClean=(fit || lightSharpen) && !window;w=width;h=height;
         try{
             Devices(game,desc,true);
             dest->GetDesc(&desc);
@@ -356,7 +389,8 @@ public:
             return true;
         }catch(...){if(error.empty())error="readback_device";return false;}
     }
-    bool OpenRaw(ID3D11Texture2D* texture,unsigned width,unsigned height,bool fit){
+    bool OpenRaw(ID3D11Texture2D* texture,unsigned width,unsigned height,bool fit,bool sharpen=false){
+        lightSharpen=sharpen;
         source.copy_from(texture);
         Ptr<ID3D11Device> game;texture->GetDevice(game.put());
         D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);

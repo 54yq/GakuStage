@@ -113,6 +113,12 @@ class NativeLiveOverride {
         return !children || Each(il,children,[&](void* child){return Visit(il,child,path,actor,depth+1,mute);});
     }
 public:
+    template<class F>
+    bool VisitChildren(IL& il, void* track, F visit) {
+        if (!track || (!arrayItem && !Resolve(il))) return false;
+        return Each(il,Member(track,"m_Children"),visit);
+    }
+
     void Release(IL& il) {
         for (auto it=changes.rbegin();it!=changes.rend();++it) {
             if (auto* asset=il.gcTarget(it->asset))

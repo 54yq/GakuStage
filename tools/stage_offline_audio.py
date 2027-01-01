@@ -137,15 +137,21 @@ def main(game, stage, version, start, end, output, ffmpeg):
     result = bytearray(count*4)
     if hi > lo:
         first = trim + lo-offset
+        # Attenuate loud sources in floating point before s16 clipping. Keep
+        # the legacy PCM path byte-identical for all unadjusted recipes.
+        filters = "atrim=start_sample=%d:end_sample=%d,asetpts=N/SR/TB" % (first, first+hi-lo)
+        normalized = "authoredGain" in recipe
+        if normalized:
+            filters += ",volume=" + str(float(recipe["gain"]))
         cmd = [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-f", "ogg", "-i", "pipe:0",
-               "-af", "atrim=start_sample=%d:end_sample=%d,asetpts=N/SR/TB" % (first, first+hi-lo),
+               "-af", filters,
                "-f", "s16le", "-ac", "2", "-ar", str(HZ), "pipe:1"]
         pcm = subprocess.run(cmd, input=b"".join(ogg(bank, samples, setup)),
                              stdout=subprocess.PIPE, check=True, timeout=32,
                              creationflags=subprocess.CREATE_NO_WINDOW).stdout
         if len(pcm) != (hi-lo)*4:
             raise ValueError("decoded audio length mismatch: %d vs %d" % (len(pcm), (hi-lo)*4))
-        if recipe["gain"] != 1:
+        if not normalized and recipe["gain"] != 1:
             pcm = array("h", (min(32767, max(-32768, round(v*recipe["gain"])))
                               for v in array("h", pcm))).tobytes()
         result[(lo-begin)*4:(hi-begin)*4] = pcm

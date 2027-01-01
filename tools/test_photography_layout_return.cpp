@@ -52,6 +52,30 @@ struct PhotographyLayoutTest {
             a.id=i+10; a.controller=&controllers[i];
             perf.actors.push_back(a);
         }
+        // Exercise real preparation failures without a running Unity graph.
+        std::string event;
+        perf.actorReturnLog.context=&event;
+        perf.actorReturnLog.write=[](void* context,GakuLogLevel,const char* message){
+            *static_cast<std::string*>(context)=message;
+        };
+        const auto prepare=[&] {
+            return perf.PreparePhotographyPlacement(il,{10},0.,{},{});
+        };
+        assert(prepare()==NativePerformance::PhotographyPreparation::Failed);
+        assert(event.find("[PhotoCast] phase=root_missing slot=0 actor=10")!=std::string::npos);
+        assert(event.find("activeBones=-1 player=0 graphValid=0")!=std::string::npos);
+        perf.CancelPhotographyPreparation(il);
+        perf.actors[0].root=&controllers[0];
+        assert(prepare()==NativePerformance::PhotographyPreparation::Failed);
+        assert(event.find("phase=player_unavailable")!=std::string::npos);
+        perf.CancelPhotographyPreparation(il);
+        perf.actors[0].root=nullptr;
+        event.clear();
+        perf.engineLive=true;
+        perf.CastEvent("request",0,10);
+        assert(event.empty());
+        perf.engineLive=false;
+        perf.actorReturnLog={};
         perf.bound={12,10,11};
         perf.ReturnPhotographyLayout(il,{});
         assert(calls[0]==1 && calls[1]==1 && calls[2]==1);

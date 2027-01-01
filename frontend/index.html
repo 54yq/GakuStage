@@ -145,6 +145,8 @@
       <label class="movie-export-profile">导出预设<select id="movie-profile">
         <option value="custom">自定义</option>
         <option value="bili">B站 4K120 · HEVC 80 / 120 Mbps</option>
+        <option value="bili-light">B站 4K120 轻锐化 · 80 / 120 Mbps</option>
+        <option value="bili-light-60">B站 4K120 轻锐化 · 60 / 90 Mbps</option>
       </select></label>
       <label>画面来源<select id="movie-source"><option value="game">游戏窗口直录</option><option value="clean">演出净画面（纹理读取）</option></select></label>
       <label>输出分辨率<select id="movie-size">
@@ -323,6 +325,19 @@
 </div>
 </div></div>
 </div>
+<dialog id="stage-upgrade" aria-labelledby="upgrade-title">
+  <div class="heading row"><h2 id="upgrade-title">发现新版本</h2><button type="button" class="soft" id="upgrade-close">关闭</button></div>
+  <div class="inside">
+    <div id="upgrade-versions"></div>
+    <div class="group" id="upgrade-notes"></div>
+    <progress id="upgrade-progress" hidden></progress>
+    <div id="upgrade-state" role="status" aria-live="polite"></div>
+  </div>
+  <footer class="row">
+    <a class="soft" id="upgrade-manual" target="_blank" rel="noopener">前往 GitHub 手动安装 ↗</a>
+    <button class="primary" type="button" id="upgrade-direct">下载并安装</button>
+  </footer>
+</dialog>
 <dialog id="cache-confirm" aria-labelledby="cache-confirm-title" aria-describedby="cache-estimate">
   <div class="heading"><h2 id="cache-confirm-title">全游戏资源修补</h2></div>
   <div class="inside"><strong id="cache-estimate"></strong>包含所有内置舞台缺失或损坏的游戏资源，包括尚未播放的舞台。</div>
